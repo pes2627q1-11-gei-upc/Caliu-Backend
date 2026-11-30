@@ -7,21 +7,26 @@ export function noStore(_req, res, next) {
   next();
 }
 
+// Valida el JWT i comprova a MongoDB que l'usuari i la sessió segueixen vigents. Retorna null si la sessió
+// no és vàlida; llança l'httpError de verifyAccessToken si el token no ho és. També l'usa src/sockets (#262).
+export async function authenticateAccessToken(token) {
+  const payload = verifyAccessToken(token);
+  const user = await User.findById(payload.sub).lean();
+  if (!user || (user.sessionVersion ?? 0) !== (payload.sessionVersion ?? 0)) return null;
+  const session = await Session.exists({
+    jti: payload.jti, userId: user._id, expiresAt: { $gt: new Date() },
+  });
+  return session ? { user, payload } : null;
+}
+
 export async function requireAuth(req, res, next) {
   const match = /^Bearer ([^\s]+)$/i.exec(req.get('Authorization') ?? '');
   if (!match) return res.status(401).json({ error: 'Autenticació requerida' });
   try {
-    const payload = verifyAccessToken(match[1]);
-    const user = await User.findById(payload.sub).lean();
-    if (!user || (user.sessionVersion ?? 0) !== (payload.sessionVersion ?? 0)) return res.status(401).json({ error: 'Sessió no vàlida' });
-    const session = await Session.exists({
-      jti: payload.jti, userId: user._id, expiresAt: { $gt: new Date() },
-    });
-    if (!session) {
-      return res.status(401).json({ error: 'Sessió no vàlida' });
-    }
-    req.user = user;
-    req.authSession = { jti: payload.jti };
+    const auth = await authenticateAccessToken(match[1]);
+    if (!auth) return res.status(401).json({ error: 'Sessió no vàlida' });
+    req.user = auth.user;
+    req.authSession = { jti: auth.payload.jti };
     next();
   } catch (err) {
     next(err);
