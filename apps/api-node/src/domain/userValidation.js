@@ -51,9 +51,26 @@ export function normalizeUsername(value) {
   return username;
 }
 
+// Segments fixos de GET /users/<segment>: el perfil públic d'un usuari amb aquest nom seria inaccessible.
+// Express no distingeix majúscules a les rutes, així que la comparació tampoc. "me" ja queda fora per
+// mida mínima, però es manté per si aquesta canvia.
+export const RESERVED_USERNAMES = Object.freeze(['me', 'search']);
+
+export function isReservedUsername(username) {
+  return RESERVED_USERNAMES.includes(username.toLocaleLowerCase('ca'));
+}
+
+// Per a noms nous (registre i canvi de nom). No es comprova a normalizeUsername perquè també valida
+// comptes existents (model i auditoria d'arrencada); aquests es revisen amb `npm run users:audit`.
+export function normalizeNewUsername(value) {
+  const username = normalizeUsername(value);
+  if (isReservedUsername(username)) throw invalid('Aquest username està reservat; tria’n un altre');
+  return username;
+}
+
 export function validateUsername(body) {
   validateFields(body, ['username']);
-  return normalizeUsername(body.username);
+  return normalizeNewUsername(body.username);
 }
 
 const categoryKey = (value) => value.trim().normalize('NFC').toLocaleLowerCase('ca');

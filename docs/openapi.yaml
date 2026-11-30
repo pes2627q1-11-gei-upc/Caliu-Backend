@@ -190,7 +190,7 @@ paths:
           description: |
             Text a cercar dins del username, de 2 a 30 caràcters: lletres, números, punts, guions o guions
             baixos. S'ignoren els espais del voltant.
-          schema: { type: string, minLength: 2, maxLength: 30, pattern: '^[\p{L}\p{N}_.-]{2,30}$' }
+          schema: { type: string, minLength: 2, maxLength: 30 }
           example: anna
         - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
         - name: limit

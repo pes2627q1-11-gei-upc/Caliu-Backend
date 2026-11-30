@@ -255,3 +255,36 @@ it('els endpoints d’esdeveniments continuen públics amb persistència real', 
   expect((await request(app).get(`/events/${event.id}`)).body.title).toBe('Concert de prova');
   expect((await request(app).get('/events/search?q=concert')).body.total).toBe(1);
 });
+
+// #355/#356: la cerca contra MongoDB real (el regex l'avalua Mongo, no JavaScript).
+it('GET /users/search troba coincidències parcials amb la semàntica real de MongoDB', async () => {
+  const me = await register('jo@example.cat', 'Anna');
+  for (const [email, username] of [['a@example.cat', 'MariAnna'], ['b@example.cat', 'ANNALISA'],
+    ['c@example.cat', 'pere.anna'], ['d@example.cat', 'Àngel'], ['e@example.cat', 'a.b'], ['f@example.cat', 'axb']]) {
+    expect((await register(email, username)).status).toBe(201);
+  }
+  const search = (query) => auth(request(app).get('/users/search').query(query), me.body.token);
+
+  const res = await search({ q: 'aNNa' });
+  expect(res.status).toBe(200);
+  expect(res.body.items.map((item) => item.username)).toEqual(['ANNALISA', 'MariAnna', 'pere.anna']);
+  expect(res.body.total).toBe(3);
+  expect(Object.keys(res.body.items[0]).sort()).toEqual(['avatarUrl', 'id', 'username']);
+
+  // Majúscules amb accent: Mongo les iguala sense distingir majúscules, però no ignora l'accent.
+  expect((await search({ q: 'àn' })).body.items.map((item) => item.username)).toEqual(['Àngel']);
+  expect((await search({ q: 'ÀN' })).body.items.map((item) => item.username)).toEqual(['Àngel']);
+  expect((await search({ q: 'ang' })).body.total).toBe(0);
+  expect((await search({ q: 'a.b' })).body.items.map((item) => item.username)).toEqual(['a.b']);
+
+  const page = await search({ q: 'anna', page: '2', limit: '2' });
+  expect(page.body).toMatchObject({ page: 2, limit: 2, total: 3 });
+  expect(page.body.items.map((item) => item.username)).toEqual(['pere.anna']);
+});
+
+it('l’auditoria informa dels usernames reservats sense bloquejar l’arrencada', async () => {
+  const { insertedId } = await User.collection.insertOne({ email: 'legacy@example.cat', username: 'Search', preferences: [] });
+  const report = await initializeUserIndexes();
+  expect(report.reservedUsernameIds).toEqual([String(insertedId)]);
+  expect(report.invalidUserIds).toEqual([]);
+});

@@ -2,7 +2,7 @@ import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import User, { USERNAME_COLLATION } from '../models/User.js';
 import Session from '../models/Session.js';
-import { validateCredentials, normalizeUsername } from '../domain/userValidation.js';
+import { validateCredentials, normalizeNewUsername } from '../domain/userValidation.js';
 import { getAuthConfig } from '../config/auth.js';
 import { prepareSession, sessionResponse } from '../domain/session.js';
 import { userConflict, usernameConflict } from '../domain/userConflict.js';
@@ -13,7 +13,7 @@ const DUMMY_HASH = '$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6Ttx0ft0XDsVYQ6XN8F1Jk79HZf7K
 export async function register(req, res, next) {
   try {
     const { email, password } = validateCredentials(req.body, true);
-    const username = normalizeUsername(req.body.username);
+    const username = normalizeNewUsername(req.body.username);
     const existingUsername = await User.exists({ username }).collation(USERNAME_COLLATION);
     if (existingUsername) throw usernameConflict();
     const config = getAuthConfig();
