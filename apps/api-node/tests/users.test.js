@@ -113,6 +113,18 @@ describe('#34 perfil propi', () => {
     expect(User.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
+  it.each(['search', 'Search', 'SEARCH', 'search  '])('rebutja el username reservat %p (#355)', async (username) => {
+    const res = await auth(request(app).patch('/users/me').send({ username }));
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'Aquest username està reservat; tria’n un altre' });
+    expect(User.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('accepta noms que només contenen una paraula reservada', async () => {
+    expect((await auth(request(app).patch('/users/me').send({ username: 'searcher' }))).status).toBe(200);
+    expect((await auth(request(app).patch('/users/me').send({ username: 'mel' }))).status).toBe(200);
+  });
+
   it('no exposa cap ruta per modificar un altre usuari', async () => {
     expect((await auth(request(app).patch(`/users/${OTHER_ID}`).send({ username: 'atac' }))).status).toBe(404);
     expect(User.findOneAndUpdate).not.toHaveBeenCalled();

@@ -8,7 +8,8 @@ try {
   await connectDB();
   const report = await auditUsers();
   console.log(JSON.stringify(report, null, 2));
-  if (report.duplicateGroups.length || report.invalidUserIds.length || report.nonCanonicalPreferencesIds.length) {
+  if (report.duplicateGroups.length || report.invalidUserIds.length || report.nonCanonicalPreferencesIds.length
+    || report.reservedUsernameIds.length) {
     process.exitCode = 1;
   }
 } catch {

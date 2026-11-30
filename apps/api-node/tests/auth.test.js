@@ -74,6 +74,14 @@ describe('#39 registre', () => {
     expect(Session.deleteOne).toHaveBeenCalledWith({ userId: session.userId, jti: session.jti });
   });
 
+  it.each(['search', 'SeArCh'])('rebutja el username reservat %p sense crear cap compte ni sessió (#355)', async (username) => {
+    const res = await request(app).post('/auth/register').send({ ...registration, username });
+    assertError(res, 400);
+    expect(res.body.error).toBe('Aquest username està reservat; tria’n un altre');
+    expect(Session.create).not.toHaveBeenCalled();
+    expect(User.create).not.toHaveBeenCalled();
+  });
+
   it('retorna 409 abans de crear la sessió si el username ja existeix', async () => {
     User.exists.mockReturnValue({ collation: jest.fn().mockResolvedValue({ _id: 'existing-user' }) });
     const res = await request(app).post('/auth/register').send({ ...registration, email: 'nou@example.cat' });

@@ -1,5 +1,5 @@
 import User, { USERNAME_COLLATION } from '../models/User.js';
-import { normalizeUsername, validatePreferences } from '../domain/userValidation.js';
+import { isReservedUsername, normalizeUsername, validatePreferences } from '../domain/userValidation.js';
 
 // Auditoria de només lectura. No imprimeix noms, correus, hashes ni documents.
 export async function auditUsers() {
@@ -9,12 +9,17 @@ export async function auditUsers() {
     { $match: { count: { $gt: 1 } } },
     { $project: { _id: 0, ids: 1 } },
   ]).collation(USERNAME_COLLATION);
-  const report = { duplicateGroups, invalidUserIds: [], nonCanonicalPreferencesIds: [], legacyUsernameIds: [] };
+  const report = {
+    duplicateGroups, invalidUserIds: [], nonCanonicalPreferencesIds: [], legacyUsernameIds: [],
+    // Informatiu: no bloqueja l'arrencada. Aquests comptes no poden obrir el seu perfil públic (#355).
+    reservedUsernameIds: [],
+  };
   for await (const user of User.find().select('username preferences').lean().cursor()) {
     if (user.username == null) report.legacyUsernameIds.push(String(user._id));
     else {
       try {
         if (normalizeUsername(user.username) !== user.username) report.invalidUserIds.push(String(user._id));
+        else if (isReservedUsername(user.username)) report.reservedUsernameIds.push(String(user._id));
       } catch { report.invalidUserIds.push(String(user._id)); }
     }
     try {
