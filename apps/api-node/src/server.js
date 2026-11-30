@@ -8,6 +8,7 @@ import Session from './models/Session.js';
 import SessioXatbot from './models/SessioXatbot.js';
 import MissatgeXatbot from './models/MissatgeXatbot.js';
 import { initializeUserIndexes } from './config/userIndexes.js';
+import { attachRealtimeServer } from './sockets/realtime.js';
 
 const PORT = process.env.PORT || 3000;
 
@@ -21,7 +22,9 @@ async function start() {
   await Session.init();
   await SessioXatbot.init();
   await MissatgeXatbot.init();
-  app.listen(PORT, () => console.log(`api-node escoltant al port ${PORT}`));
+  const server = app.listen(PORT, () => console.log(`api-node escoltant al port ${PORT}`));
+  // WebSocket (/ws) al mateix port que l'API REST (#262).
+  attachRealtimeServer(server);
 }
 
 start().catch((err) => {

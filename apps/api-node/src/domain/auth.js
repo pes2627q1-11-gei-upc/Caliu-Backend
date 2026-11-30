@@ -17,7 +17,8 @@ export function verifyAccessToken(token) {
     });
   } catch (err) {
     if (err instanceof jwt.JsonWebTokenError || err instanceof jwt.NotBeforeError) {
-      throw httpError(401, 'Sessió no vàlida');
+      // La causa no surt a la resposta HTTP; el servidor de temps real la fa servir per distingir un token caducat.
+      throw httpError(401, 'Sessió no vàlida', undefined, err);
     }
     throw err;
   }
