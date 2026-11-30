@@ -269,7 +269,7 @@ it('GET /users/search troba coincidències parcials amb la semàntica real de Mo
   expect(res.status).toBe(200);
   expect(res.body.items.map((item) => item.username)).toEqual(['ANNALISA', 'MariAnna', 'pere.anna']);
   expect(res.body.total).toBe(3);
-  expect(Object.keys(res.body.items[0]).sort()).toEqual(['avatarUrl', 'id', 'username']);
+  expect(Object.keys(res.body.items[0])).toEqual(['id', 'username', 'avatarUrl']);
 
   // Majúscules amb accent: Mongo les iguala sense distingir majúscules, però no ignora l'accent.
   expect((await search({ q: 'àn' })).body.items.map((item) => item.username)).toEqual(['Àngel']);

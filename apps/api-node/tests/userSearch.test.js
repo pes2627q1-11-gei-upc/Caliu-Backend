@@ -93,7 +93,7 @@ describe('#356 cerca d’usuaris: resultats', () => {
 
   it('només exposa el DTO públic: id, username i avatarUrl (RNF-12)', async () => {
     const res = await search({ q: 'anna' });
-    for (const item of res.body.items) expect(Object.keys(item).sort()).toEqual(['avatarUrl', 'id', 'username']);
+    for (const item of res.body.items) expect(Object.keys(item)).toEqual(['id', 'username', 'avatarUrl']);
     expect(JSON.stringify(res.body)).not.toMatch(/privat|private-hash|Música|sessionVersion/);
     expect(res.body.items.find((item) => item.username === 'MariAnna').avatarUrl)
       .toBe('http://localhost:3000/users/x/avatar/1');
