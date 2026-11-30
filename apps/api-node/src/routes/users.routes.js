@@ -1,5 +1,6 @@
 import { readAvatar, saveAvatar, getAvatar } from '../controllers/avatar.controller.js';
 import { getPublicProfile } from '../controllers/publicProfile.controller.js';
+import { searchUsers } from '../controllers/userSearch.controller.js';
 import {
   follow, listFollowers, listFollowing, unfollow, validateFollowTarget,
 } from '../controllers/follows.controller.js';
@@ -29,6 +30,8 @@ router.delete('/:id/follow', validateFollowTarget, unfollow);
 router.get('/:id/followers', listFollowers);
 router.get('/:id/following', listFollowing);
 
+// Abans de /:username perquè "search" no es prengui com un nom d'usuari.
+router.get('/search', searchUsers);
 router.get('/:username', getPublicProfile);
 
 export default router;
