@@ -1,46 +1,32 @@
 import { jest } from '@jest/globals';
-import http from 'node:http';
-import { randomBytes } from 'node:crypto';
-import jwt from 'jsonwebtoken';
 import { WebSocket } from 'ws';
 import User from '../src/models/User.js';
 import Session from '../src/models/Session.js';
 import Interaction from '../src/models/Interaction.js';
-import app from '../src/app.js';
-import { attachRealtimeServer, REALTIME_PATH } from '../src/sockets/realtime.js';
+import { REALTIME_PATH } from '../src/sockets/realtime.js';
 import { CHAT_ERRORS, MAX_TEXT_LENGTH } from '../src/sockets/chatRooms.js';
+import { signTestToken, useRealtimeServer } from './realtimeTestServer.js';
 
 // #263: difusió dels missatges nous als membres connectats d'una sala (sala = esdeveniment, membres =
 // assistents). Servidor HTTP real en un port efímer; models simulats, cap MongoDB.
-const SECRET = 'caliu-test-only-secret-with-at-least-32-bytes';
 const ALICE = '64b7f0c2a1b2c3d4e5f60701';
 const BOB = '64b7f0c2a1b2c3d4e5f60702';
 const CARLA = '64b7f0c2a1b2c3d4e5f60703';
 const EVENT = '6710f1c2a1b2c3d4e5f60718';
 const OTHER_EVENT = '6710f1c2a1b2c3d4e5f60719';
-const originalSecret = process.env.JWT_SECRET;
-const originalTtl = process.env.JWT_TTL_SECONDS;
-
-let server;
-let realtime;
-let url;
+const rt = useRealtimeServer({ heartbeatIntervalMs: 60_000, authTimeoutMs: 1000 });
 let users;
 let interactions;
-const clients = [];
 
 const sameId = (a, b) => String(a) === String(b);
 const attendees = (filter) => interactions.filter((row) => row.type === filter.type
   && sameId(row.eventId, filter.eventId) && (filter.userId === undefined || sameId(row.userId, filter.userId)));
 
-function token(userId) {
-  return jwt.sign({ jti: randomBytes(32).toString('hex'), sessionVersion: 0 }, SECRET, {
-    algorithm: 'HS256', subject: userId, issuer: 'caliu-api', audience: 'caliu-android', expiresIn: 3600,
-  });
-}
+const token = (userId) => signTestToken({ subject: userId });
 
 // Client de prova: guarda tots els missatges rebuts i permet esperar el següent d'un tipus.
 async function connectAs(userId) {
-  const ws = new WebSocket(`${url}${REALTIME_PATH}`, { headers: { Authorization: `Bearer ${token(userId)}` } });
+  const ws = new WebSocket(`${rt.url}${REALTIME_PATH}`, { headers: { Authorization: `Bearer ${token(userId)}` } });
   ws.on('error', () => {});
   ws.inbox = [];
   ws.waiters = [];
@@ -54,7 +40,7 @@ async function connectAs(userId) {
       ws.inbox.push(message);
     }
   });
-  clients.push(ws);
+  rt.clients.push(ws);
   await next(ws, 'auth_ok');
   return ws;
 }
@@ -72,12 +58,7 @@ const sendJson = (ws, payload) => ws.send(JSON.stringify(payload));
 const chat = (ws, text, extra = {}) => sendJson(ws, { type: 'message', eventId: EVENT, text, ...extra });
 const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 
-beforeAll(() => {
-  process.env.JWT_SECRET = SECRET;
-  process.env.JWT_TTL_SECONDS = '3600';
-});
-
-beforeEach(async () => {
+beforeEach(() => {
   users = {
     [ALICE]: { _id: ALICE, username: 'Alice', avatarUrl: 'http://localhost:3000/users/a/avatar/1', email: 'alice@example.cat', sessionVersion: 0 },
     [BOB]: { _id: BOB, username: 'Bob', email: 'bob@example.cat', sessionVersion: 0 },
@@ -96,24 +77,6 @@ beforeEach(async () => {
   jest.spyOn(Interaction, 'distinct').mockImplementation(async (field, filter) =>
     [...new Set(attendees(filter).map((row) => row[field]))]);
   jest.spyOn(console, 'error').mockImplementation(() => {});
-  server = http.createServer(app);
-  realtime = attachRealtimeServer(server, { heartbeatIntervalMs: 60_000, authTimeoutMs: 1000 });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  url = `ws://127.0.0.1:${server.address().port}`;
-});
-
-afterEach(async () => {
-  for (const ws of clients.splice(0)) ws.terminate();
-  await realtime.close();
-  await new Promise((resolve) => server.close(resolve));
-  jest.restoreAllMocks();
-});
-
-afterAll(() => {
-  if (originalSecret === undefined) delete process.env.JWT_SECRET;
-  else process.env.JWT_SECRET = originalSecret;
-  if (originalTtl === undefined) delete process.env.JWT_TTL_SECONDS;
-  else process.env.JWT_TTL_SECONDS = originalTtl;
 });
 
 describe('#263 difusió als membres connectats', () => {
@@ -212,7 +175,7 @@ describe('#263 difusió als membres connectats', () => {
   it('broadcastToRoom es pot fer servir des d’altres mòduls i retorna quants sockets ha arribat', async () => {
     const alice = await connectAs(ALICE);
     await connectAs(CARLA);
-    await expect(realtime.broadcastToRoom(EVENT, { type: 'message', message: { text: 'des de REST' } })).resolves.toBe(1);
+    await expect(rt.realtime.broadcastToRoom(EVENT, { type: 'message', message: { text: 'des de REST' } })).resolves.toBe(1);
     await expect(next(alice, 'message')).resolves.toEqual({ type: 'message', message: { text: 'des de REST' } });
   });
 });
@@ -297,9 +260,9 @@ describe('#263 validació i errors sense tancar el socket', () => {
   });
 
   it('abans d’autenticar-se, enviar un missatge de xat tanca la connexió (#262)', async () => {
-    const ws = new WebSocket(`${url}${REALTIME_PATH}`);
+    const ws = new WebSocket(`${rt.url}${REALTIME_PATH}`);
     ws.on('error', () => {});
-    clients.push(ws);
+    rt.clients.push(ws);
     await new Promise((resolve) => ws.once('open', resolve));
     sendJson(ws, { type: 'message', eventId: EVENT, text: 'hola' });
     const code = await new Promise((resolve) => ws.once('close', resolve));

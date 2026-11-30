@@ -3,6 +3,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { authenticateAccessToken } from '../middlewares/auth.js';
 import { ConnectionRegistry } from './connectionRegistry.js';
 import { createChatRooms } from './chatRooms.js';
+import { logRealtimeError as logError } from './logRealtimeError.js';
 
 // Servidor de temps real (#262): WebSocket a /ws amb el mateix JWT que l'API REST.
 //
@@ -39,11 +40,6 @@ function closeWith(ws, { code, reason }) {
 function classifyAuthError(err) {
   if (err?.status !== 401) return CLOSE.INTERNAL_ERROR;
   return err.cause instanceof jwt.TokenExpiredError ? CLOSE.TOKEN_EXPIRED : CLOSE.INVALID_SESSION;
-}
-
-// Només el tipus i el codi: els missatges poden contenir dades internes (vegeu errorHandler.js).
-function logError(context, err) {
-  console.error(`Temps real: ${context}`, JSON.stringify({ name: err?.name ?? 'Error', code: err?.code ?? null }));
 }
 
 // Retorna el token de l'auth inicial o null si el missatge no ho és.

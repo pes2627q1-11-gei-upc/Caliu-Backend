@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { WebSocket } from 'ws';
 import Interaction from '../models/Interaction.js';
+import { logRealtimeError as logError } from './logRealtimeError.js';
 
 // Difusió dels missatges nous als membres connectats d'una sala (#263, èpica #19).
 //
@@ -33,10 +34,6 @@ class ChatError extends Error {
     super(CHAT_ERRORS[code]);
     this.chatCode = code;
   }
-}
-
-function logError(context, err) {
-  console.error(`Temps real: ${context}`, JSON.stringify({ name: err?.name ?? 'Error', code: err?.code ?? null }));
 }
 
 function send(ws, payload) {
