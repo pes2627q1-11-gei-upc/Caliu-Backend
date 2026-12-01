@@ -46,6 +46,10 @@ const eventSchema = new Schema(
     phone: { type: String, default: '' },
 
     source: { type: String, default: 'ingest' }, // 'ingest' (dades reals) o 'seed' (dades de prova)
+
+    // Data en què la tasca diària (#285, src/jobs/archiveEvents.js) l'ha arxivat; sense valor = actiu.
+    // El gestiona només api-node: el trigger d'Atlas no el toca.
+    archivedAt: { type: Date },
   },
   { timestamps: true },
 );
