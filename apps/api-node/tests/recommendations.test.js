@@ -138,6 +138,17 @@ describe('#120 GET /recommendations', () => {
     expect(logged.mock.calls.flat().join(' ')).not.toContain('mongodb://');
   });
 
+  it('#287 només recomana esdeveniments no arxivats, amb ubicació i sense', async () => {
+    find.mockReturnValue(chain([JAZZ]));
+    await get();
+    expect(find.mock.calls[0][0].archivedAt).toBeNull();
+
+    aggregate.mockResolvedValue([{ items: [JAZZ], total: [{ n: 1 }] }]);
+    await get({ lat: 41.98, lng: 2.82 });
+    const [[{ $geoNear: geoNear }]] = aggregate.mock.calls[0];
+    expect(geoNear.query.archivedAt).toBeNull();
+  });
+
   it('pagina després d\'ordenar', async () => {
     find.mockReturnValue(chain([ART, THEATRE, JAZZ]));
     const res = await get({ page: 2, limit: 1 });

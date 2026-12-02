@@ -457,6 +457,36 @@ describe('#371 preferits d’un altre usuari', () => {
   });
 });
 
+describe('#287 les llistes personals conserven els esdeveniments arxivats', () => {
+  const archived = {
+    _id: '64b7f0c2a1b2c3d4e5f60724', title: 'Concert ja arxivat',
+    endDate: new Date('2026-11-01T22:00:00Z'), archivedAt: new Date('2026-11-02T04:30:00Z'),
+  };
+  // Cadena de consulta que admet qualsevol ordre de sort/populate abans de lean().
+  const interactionsQuery = (rows) => {
+    const query = { sort: () => query, populate: () => query, lean: async () => rows };
+    return query;
+  };
+
+  beforeEach(() => {
+    jest.spyOn(User, 'exists').mockResolvedValue({ _id: OTHER_ID });
+    jest.spyOn(Interaction, 'find').mockImplementation(() => interactionsQuery([
+      { _id: '64b7f0c2a1b2c3d4e5f60725', eventId: archived, createdAt: new Date('2026-11-01T20:00:00Z') },
+    ]));
+  });
+
+  it.each([
+    ['els preferits propis', '/users/me/favorites', (body) => body.items[0]],
+    ['els preferits d’un altre usuari', `/users/${OTHER_ID}/favorites`, (body) => body.items[0]],
+    ['l’historial d’assistència', '/users/me/attended', (body) => body.items[0]],
+    ['l’activitat', '/users/me/activity', (body) => body.items[0].event],
+  ])('%s: hi surt l’arxivat, amb archivedAt', async (_name, path, pick) => {
+    const res = await auth(request(app).get(path));
+    expect(res.status).toBe(200);
+    expect(pick(res.body)).toMatchObject({ id: archived._id, archivedAt: archived.archivedAt.toISOString() });
+  });
+});
+
 describe('#168 historial d’assistència', () => {
   const path = '/users/me/attended';
   let populate;
