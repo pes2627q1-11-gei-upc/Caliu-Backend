@@ -803,10 +803,15 @@ paths:
         Si s'envien lat i lng, s'ordenen per distància i cada resultat inclou "distanceMeters".
         Amb una sessió vàlida, cada resultat inclou isFavorite per a l'usuari autenticat.
         Si no s'envia Authorization, la llista és pública i omet el camp.
+        `lang=ca|es|en` té prioritat sobre Accept-Language (variants regionals i pesos q).
+        Sense idioma compatible es retorna l'original. Les traduccions absents o desactualitzades
+        fan fallback per camp; la cerca i els filtres continuen operant sobre els originals.
       security:
         - bearerAuth: []
         - {}
       parameters:
+        - { $ref: '#/components/parameters/EventLanguage' }
+        - { $ref: '#/components/parameters/EventAcceptLanguage' }
         - { name: q, in: query, schema: { type: string }, description: "Text lliure: títol, lloc, municipi o etiqueta" }
         - { name: category, in: query, schema: { type: string }, description: "Una o més categories separades per coma (vegeu /events/categories)", example: "Música,Teatre" }
         - { name: tag, in: query, schema: { type: string }, description: "Una o més etiquetes separades per coma" }
@@ -841,6 +846,37 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '401':
           description: Credencial invàlida o sessió revocada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /events/search:
+    get:
+      summary: Cerca d'esdeveniments per títol i etiquetes originals
+      description: |
+        Retorna la mateixa pàgina que /events. El text retornat es localitza amb lang o Accept-Language,
+        però els termes de cerca s'apliquen al títol i etiquetes originals.
+        Cada camp sense traducció vigent conserva el text original. No es crida el traductor.
+      parameters:
+        - { $ref: '#/components/parameters/EventLanguage' }
+        - { $ref: '#/components/parameters/EventAcceptLanguage' }
+        - { name: q, in: query, required: true, schema: { type: string }, description: "Text de cerca; també admet els filtres de /events" }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: Resultats paginats
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Event' } }
+                  page: { type: integer }
+                  limit: { type: integer }
+                  total: { type: integer }
+        '400':
+          description: Consulta o idioma invàlid
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -938,10 +974,14 @@ paths:
         Retorna també els esdeveniments arxivats (#285), per exemple per obrir-los des de l'historial.
         Amb una sessió vàlida, inclou isFavorite per a l'usuari autenticat.
         Si no s'envia Authorization, la fitxa és pública i omet el camp.
+        Localitza title, description i schedule amb lang o Accept-Language.
+        Si falta una traducció vigent, retorna l'original del camp.
       security:
         - bearerAuth: []
         - {}
       parameters:
+        - { $ref: '#/components/parameters/EventLanguage' }
+        - { $ref: '#/components/parameters/EventAcceptLanguage' }
         - { name: id, in: path, required: true, schema: { type: string } }
       responses:
         '200':
@@ -1367,6 +1407,17 @@ components:
       in: header
       name: X-API-Key
       description: Clau pròpia de cada client extern (altres equips de PES). La facilita l'equip de Caliu.
+  parameters:
+    EventLanguage:
+      name: lang
+      in: query
+      description: Idioma de resposta; prioritari respecte d'Accept-Language. Un valor invàlid dona 400.
+      schema: { type: string, enum: [ca, es, en] }
+    EventAcceptLanguage:
+      name: Accept-Language
+      in: header
+      description: Preferències ca/es/en amb variants regionals i pesos q; sense coincidència es retorna l'original.
+      schema: { type: string, example: 'en-GB,es;q=0.8,ca;q=0.5' }
   schemas:
     Error:
       type: object

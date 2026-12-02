@@ -3,10 +3,13 @@ import Event from '../models/Event.js';
 import Interaction from '../models/Interaction.js';
 import { EVENT_CATEGORIES } from '../domain/eventCategories.js';
 import { parseEventQuery, parseNearbyQuery, parseSearchQuery } from '../domain/eventQuery.js';
+import { eventLanguage } from '../domain/eventLanguage.js';
+import { localizeEvent } from '../domain/eventTranslation.js';
 
 // Document de Mongo (lean) -> JSON de l'API: _id passa a "id" i s'amaguen camps interns.
-export function toApi(doc, favoriteIds = null) {
-  const { _id, __v, createdAt, updatedAt, isFavorite: _isFavorite, ...rest } = doc;
+export function toApi(doc, favoriteIds = null, language = null) {
+  const { _id, __v, createdAt, updatedAt, isFavorite: _isFavorite,
+    sourceLanguage, sourceHash, translations, translationJob, ...rest } = localizeEvent(doc, language);
   const out = { id: String(_id), ...rest };
   if (typeof out.distanceMeters === 'number') out.distanceMeters = Math.round(out.distanceMeters);
   if (favoriteIds) out.isFavorite = favoriteIds.has(out.id);
@@ -52,10 +55,11 @@ export async function findEvents({ filter, geo, limit, skip }) {
 
 export async function listEvents(req, res, next) {
   try {
+    const language = eventLanguage(req, res);
     const parsed = parseEventQuery(req.query);
     const { items, total } = await findEvents(parsed);
     const favoriteIds = await favoriteIdsFor(req.user, items);
-    res.json({ items: items.map((doc) => toApi(doc, favoriteIds)), page: parsed.page, limit: parsed.limit, total });
+    res.json({ items: items.map((doc) => toApi(doc, favoriteIds, language)), page: parsed.page, limit: parsed.limit, total });
   } catch (err) {
     next(err);
   }
@@ -64,9 +68,10 @@ export async function listEvents(req, res, next) {
 // GET /events/search?q=...: cerca per text al títol i a les etiquetes (vegeu parseSearchQuery).
 export async function searchEvents(req, res, next) {
   try {
+    const language = eventLanguage(req, res);
     const parsed = parseSearchQuery(req.query);
     const { items, total } = await findEvents(parsed);
-    res.json({ items: items.map((doc) => toApi(doc)), page: parsed.page, limit: parsed.limit, total });
+    res.json({ items: items.map((doc) => toApi(doc, null, language)), page: parsed.page, limit: parsed.limit, total });
   } catch (err) {
     next(err);
   }
@@ -85,10 +90,11 @@ export async function nearbyEvents(req, res, next) {
 
 export async function getEvent(req, res, next) {
   try {
+    const language = eventLanguage(req, res);
     const { id } = req.params;
     const doc = mongoose.isValidObjectId(id) ? await Event.findById(id).lean() : null;
     if (!doc) return res.status(404).json({ error: 'Esdeveniment no trobat' });
-    res.json(toApi(doc, await favoriteIdsFor(req.user, [doc])));
+    res.json(toApi(doc, await favoriteIdsFor(req.user, [doc]), language));
   } catch (err) {
     next(err);
   }
