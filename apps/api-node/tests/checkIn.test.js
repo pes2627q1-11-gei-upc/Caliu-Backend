@@ -142,3 +142,67 @@ describe('#244 POST /events/{id}/check-in', () => {
     expect(Interaction.findOneAndUpdate).not.toHaveBeenCalled();
   });
 });
+
+// #245: validació de l'assistència a través de l'endpoint (dins/fora del radi i de l'horari). Els límits
+// exactes i la fórmula de la distància es proven a tests/checkInValidation.test.js.
+describe('#245 POST /events/{id}/check-in: dins i fora del radi i de l’horari', () => {
+  const METERS_PER_DEGREE = (Math.PI / 180) * 6_371_008.8;
+  const north = (meters) => ({ lat: VENUE.lat + meters / METERS_PER_DEGREE, lng: VENUE.lng });
+  const shiftEvent = (startHours, endHours) => {
+    event.startDate = new Date(Date.now() + startHours * HOUR);
+    event.endDate = new Date(Date.now() + endHours * HOUR);
+  };
+
+  it.each([0, 120, 199])('accepta el check-in a %i m durant l’esdeveniment i desa l’assistència', async (meters) => {
+    const res = await checkIn(north(meters));
+    expect(res.status).toBe(201);
+    expect(res.body.distanceMeters).toBe(meters);
+    expect(Interaction.findOneAndUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a 250 m', () => north(250), 'CHECK_IN_TOO_FAR'],
+    ['a 2 km', () => north(2_000), 'CHECK_IN_TOO_FAR'],
+    ['amb GPS imprecís', () => ({ ...VENUE, accuracy: 150 }), 'CHECK_IN_LOW_ACCURACY'],
+  ])('rebutja el check-in %s amb 422', async (_name, position, code) => {
+    const res = await checkIn(position());
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe(code);
+    expect(Interaction.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['comença d’aquí a 20 min (dins del marge)', 1 / 3, 2, 201],
+    ['ha acabat fa 20 min (dins del marge)', -2, -1 / 3, 201],
+    ['comença d’aquí a 2 h', 2, 4, 422],
+    ['ha acabat fa 1 h', -3, -1, 422],
+    ['és d’aquí a una setmana', 7 * 24, 7 * 24 + 2, 422],
+  ])('quan l’esdeveniment %s, respon %i', async (_name, startHours, endHours, status) => {
+    shiftEvent(startHours, endHours);
+    const res = await checkIn(VENUE);
+    expect(res.status).toBe(status);
+    if (status === 422) {
+      expect(res.body.code).toBe('CHECK_IN_OUTSIDE_TIME_WINDOW');
+      expect(Interaction.findOneAndUpdate).not.toHaveBeenCalled();
+    }
+  });
+
+  it('fora del radi i de l’horari, el motiu és l’horari', async () => {
+    shiftEvent(-5, -4);
+    const res = await checkIn(north(1_000));
+    expect(res.body.code).toBe('CHECK_IN_OUTSIDE_TIME_WINDOW');
+  });
+
+  it('un esdeveniment sense ubicació respon CHECK_IN_NO_LOCATION', async () => {
+    delete event.location;
+    const res = await checkIn(VENUE);
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe('CHECK_IN_NO_LOCATION');
+  });
+
+  it('un intent rebutjat no impedeix un check-in vàlid després', async () => {
+    expect((await checkIn(north(400))).status).toBe(422);
+    expect((await checkIn(north(40))).status).toBe(201);
+    expect(attendance).toMatchObject({ userId: USER_ID, eventId: EVENT_ID, type: 'attended' });
+  });
+});
