@@ -141,14 +141,23 @@ function unescapeHtml(text) {
   });
 }
 
-// Treu HTML, desfà entitats (&amp;...) i normalitza espais.
+// Caràcters que no es veuen però trenquen cerques i comparacions: amplada zero, guionet tou, BOM i
+// caràcters de control (menys el salt de línia).
+const INVISIBLE_CHARS = /[\u200b-\u200d\u2060\ufeff\u00ad\u0000-\u0008\u000b\u000e-\u001f\u007f]/g;
+// Espais no separables i altres espais Unicode: es tracten com un espai normal.
+const UNICODE_SPACES = /[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/g;
+
+// Treu HTML, desfà entitats (&amp;...), unifica la codificació Unicode (NFC), elimina caràcters
+// invisibles i normalitza espais i salts de línia.
 function cleanText(value) {
   if (value === null || value === undefined) return "";
   let text = String(value).replace(/<br\s*\/?>|<\/p>/gi, "\n");
   text = text.replace(/<[^>]+>/g, "");
-  text = unescapeHtml(text);
-  text = text.replace(/[ \t\r\f\v]+/g, " ");
-  text = text.replace(/\n\s*\n+/g, "\n\n");
+  text = unescapeHtml(text).normalize("NFC");
+  text = text.replace(/\r\n?/g, "\n").replace(INVISIBLE_CHARS, "").replace(UNICODE_SPACES, " ");
+  text = text.replace(/[ \t\f\v]+/g, " ");
+  text = text.replace(/ *\n */g, "\n"); // sense espais a l'inici o al final de cada línia
+  text = text.replace(/\n{2,}/g, "\n\n");
   return text.trim();
 }
 
@@ -253,6 +262,17 @@ function hourFromSchedule(text) {
 }
 
 // ---------------------------------------------------------------- preu, ubicació, imatges, url
+// Import en format català: "12,50" -> 12.5, "1.200" -> 1200, "1.200,50" -> 1200.5, "12.5" -> 12.5.
+const AMOUNT = "(\\d{1,3}(?:\\.\\d{3})+(?:,\\d+)?|\\d+(?:[.,]\\d+)?)";
+const PRICE_AFTER = new RegExp(AMOUNT + "\\s*(?:€|euros?\\b)");
+const PRICE_BEFORE = new RegExp("€\\s*" + AMOUNT);
+
+function parseAmount(text) {
+  const thousands = /^\d{1,3}(?:\.\d{3})+(?:,\d+)?$/.test(text);
+  const value = parseFloat((thousands ? text.replace(/\./g, "") : text).replace(",", "."));
+  return Math.round(value * 100) / 100; // cèntims
+}
+
 // 0 = gratuït; null = desconegut. `isFree` és el camp `gratuita` ("Sí"/"No").
 function parsePrice(value, isFree) {
   if (typeof isFree === "string" && stripAccents(isFree).trim().toLowerCase() === "si") return 0;
@@ -261,15 +281,37 @@ function parsePrice(value, isFree) {
   if (!text) return null;
   if (text.indexOf("gratu") !== -1 || text.indexOf("entrada lliure") !== -1) return 0;
   // Només es fia d'un número acompanyat de moneda: "938 123 456" o "a les 18 h" NO són preus.
-  const m = /(\d+(?:[.,]\d+)?)\s*(?:€|euros?\b)/.exec(text) || /€\s*(\d+(?:[.,]\d+)?)/.exec(text);
-  return m ? parseFloat(m[1].replace(",", ".")) : null;
+  const m = PRICE_AFTER.exec(text) || PRICE_BEFORE.exec(text);
+  return m ? parseAmount(m[1]) : null;
+}
+
+// "41.3851" o "41,3851" -> número; null si no és un número sencer ("41.38abc", "", null).
+function parseCoordinate(value) {
+  if (value === null || value === undefined) return null;
+  const text = String(value).trim().replace(/\s+/g, "");
+  if (!/^[+-]?\d+(?:[.,]\d+)?$/.test(text)) return null;
+  return parseFloat(text.replace(",", "."));
+}
+
+const COORD_DECIMALS = 1e6; // 6 decimals ≈ 11 cm: la resta és soroll de la font
+const roundCoordinate = (value) => Math.round(value * COORD_DECIMALS) / COORD_DECIMALS;
+const inWideCatalonia = (lat, lon) => lat >= 40.0 && lat <= 43.5 && lon >= 0.0 && lon <= 4.0;
+
+// Adreça de correu en minúscules. Si n'hi ha diverses ("a@x.cat; b@y.cat"), la primera vàlida; si cap
+// no ho és, buit.
+function normalizeEmail(value) {
+  for (const part of cleanText(value).split(/[\s,;\/]+/)) {
+    const email = part.replace(/^mailto:/i, "").toLowerCase();
+    if (/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email)) return email;
+  }
+  return "";
 }
 
 function parsePlace(municipalityRaw, comarcaRaw) {
   const one = (raw, table) => {
-    const text = raw ? String(raw).trim() : "";
+    const text = cleanText(raw);
     if (!text) return "";
-    if (text.indexOf("agenda:") === -1 && text.indexOf("/") === -1) return text; // text pla: es respecta
+    if (text.indexOf("agenda:") === -1 && text.indexOf("/") === -1) return text; // text pla: es respecta (net)
     const slug = lastSlug(text);
     return (table && table[slug]) || slugToLabel(slug);
   };
@@ -288,11 +330,17 @@ function parseImages(value) {
   return out;
 }
 
+// Etiquetes sense repetir; "Teatre" i "teatre" compten com la mateixa (es queda la primera).
 function tagsFrom(value) {
   const tags = [];
+  const seen = new Set();
   for (const raw of splitList(value)) {
-    const label = raw.indexOf("agenda:") !== -1 || raw.indexOf("/") !== -1 ? slugToLabel(lastSlug(raw)) : raw;
-    if (label && tags.indexOf(label) === -1) tags.push(label);
+    const label = raw.indexOf("agenda:") !== -1 || raw.indexOf("/") !== -1 ? slugToLabel(lastSlug(raw)) : cleanText(raw);
+    const key = label.toLowerCase();
+    if (label && !seen.has(key)) {
+      seen.add(key);
+      tags.push(label);
+    }
   }
   return tags;
 }
@@ -395,10 +443,11 @@ function normalizeItem(item) {
   const code = item.codi ? String(item.codi).trim() : "";
   if (!code) return { skip: "sense_codi" };
 
-  const lat = parseFloat(item.latitud);
-  const lon = parseFloat(item.longitud);
-  if (isNaN(lat) || isNaN(lon)) return { skip: "sense_coordenades" };
-  if (lat < 40.0 || lat > 43.5 || lon < 0.0 || lon > 4.0) return { skip: "fora_de_catalunya" };
+  let lat = parseCoordinate(item.latitud);
+  let lon = parseCoordinate(item.longitud);
+  if (lat === null || lon === null) return { skip: "sense_coordenades" };
+  if (!inWideCatalonia(lat, lon) && inWideCatalonia(lon, lat)) [lat, lon] = [lon, lat]; // latitud i longitud invertides
+  if (!inWideCatalonia(lat, lon)) return { skip: "fora_de_catalunya" };
 
   const title = cleanText(item.denominaci || "Sense títol");
   if (!title) return { skip: "sense_titol" };
@@ -446,12 +495,12 @@ function normalizeItem(item) {
     tags,
     url: pickEventUrl(urlRaw),
     images: parseImages(item.imatges),
-    email: String(item.email || "").trim(),
+    email: normalizeEmail(item.email),
     phone: cleanText(item.tel_fon),
     source: "ingest",
   };
   if (lat >= LAT_RANGE[0] && lat <= LAT_RANGE[1] && lon >= LNG_RANGE[0] && lon <= LNG_RANGE[1]) {
-    doc.location = { type: "Point", coordinates: [lon, lat] }; // GeoJSON: [longitud, latitud]
+    doc.location = { type: "Point", coordinates: [roundCoordinate(lon), roundCoordinate(lat)] }; // GeoJSON: [longitud, latitud]
   }
   const price = parsePrice(item.entrades, item.gratuita);
   if (price !== null) doc.price = price;
