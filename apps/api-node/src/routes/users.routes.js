@@ -6,7 +6,9 @@ import {
 } from '../controllers/follows.controller.js';
 import { Router } from 'express';
 import { getMe, updateMe, getPreferences, replacePreferences } from '../controllers/users.controller.js';
-import { addFavorite, listActivity, listAttended, listFavorites, removeFavorite, updateFavoriteAlerts } from '../controllers/favorites.controller.js';
+import {
+  addFavorite, listActivity, listAttended, listFavorites, listUserFavorites, removeFavorite, updateFavoriteAlerts,
+} from '../controllers/favorites.controller.js';
 import { noStore, requireAuth } from '../middlewares/auth.js';
 
 const router = Router();
@@ -29,6 +31,7 @@ router.post('/:id/follow', validateFollowTarget, follow);
 router.delete('/:id/follow', validateFollowTarget, unfollow);
 router.get('/:id/followers', listFollowers);
 router.get('/:id/following', listFollowing);
+router.get('/:id/favorites', listUserFavorites); // preferits d'un altre usuari (#371)
 
 // Abans de /:username perquè "search" no es prengui com un nom d'usuari.
 router.get('/search', searchUsers);
