@@ -16,8 +16,8 @@ const lean = (value) => ({ lean: () => Promise.resolve(value) });
 
 const RESULTS = [
   { type: 'bike_station', point_id: 'bicing_1', name: 'Estació lluny', address: 'C/ A', distance_meters: 800.2, maps_url: 'https://maps/1', available_electric_bikes: 1, available_mechanical_bikes: 1, available_slots: 10, system: 'Bicing' },
-  { type: 'charging_point', point_id: 'ev_1', name: 'Carregador', address: 'Pl. Catalunya', distance_meters: 4.73, maps_url: 'https://maps/2', number_of_chargers: 3, status: 'OPEN', speed_category: 'Fast', current_type: 'AC/DC' },
-  { type: 'bike_station', point_id: 'bicing_2', name: 'PL. CATALUNYA, 20', address: 'PL. CATALUNYA, 20', distance_meters: 72.01, maps_url: 'https://maps/3', available_electric_bikes: 11, available_mechanical_bikes: 0, available_slots: 19, system: 'Bicing' },
+  { type: 'charging_point', point_id: 'ev_1', name: 'Carregador', address: 'Pl. Catalunya', distance_meters: 4.73, maps_url: 'https://www.google.com/maps/dir/?api=1&destination=41.387,2.17', number_of_chargers: 3, status: 'OPEN', speed_category: 'Fast', current_type: 'AC/DC', available_chargers: 2 },
+  { type: 'bike_station', point_id: 'bicing_2', name: 'PL. CATALUNYA, 20', address: 'PL. CATALUNYA, 20', distance_meters: 72.01, maps_url: 'https://www.google.com/maps/dir/?api=1&destination=41.3864,2.1705', available_electric_bikes: 11, available_mechanical_bikes: 0, available_slots: 19, system: 'Bicing' },
   { type: 'bike_station', point_id: 'ambici_1', name: 'AMBici', address: 'C/ B', distance_meters: 450, maps_url: 'javascript:alert(1)', available_electric_bikes: 2, available_mechanical_bikes: 3, available_slots: 23, system: 'AMBici' },
   { type: 'charging_point', point_id: 'ev_2', name: 'Carregador 2', address: 'C/ C', distance_meters: 300, maps_url: 'https://maps/4', number_of_chargers: 1, status: 'CLOSE', speed_category: 'Slow', current_type: 'AC' },
   { type: 'taxi', point_id: 'x', name: 'Desconegut', distance_meters: 10 },
@@ -46,7 +46,7 @@ afterEach(() => {
 });
 
 const get = (id = ID) => request(app).get(`/events/${id}/mobility`);
-const UNAVAILABLE = { available: false, summary: null, points: [] };
+const UNAVAILABLE = { available: false, origin: null, summary: null, total: 0, points: [] };
 
 describe('#226 GET /events/{id}/mobility', () => {
   it.each([['no-és-un-id'], [ID]])('retorna 404 si l\'esdeveniment %p no existeix', async (id) => {
@@ -90,15 +90,19 @@ describe('#226 GET /events/{id}/mobility', () => {
     expect(options.headers['X-API-Key']).toBe(KEY);
 
     expect(res.body.available).toBe(true);
+    expect(res.body.origin).toEqual({ lat: 41.387, lng: 2.1701 });
     expect(res.body.summary).toEqual({ bikeStations: 2, freeSlots: 42, chargingPoints: 2, withinMeters: 500 });
+    expect(res.body.total).toBe(5);
     expect(res.body.points.map((point) => point.distanceMeters)).toEqual([5, 72, 300, 450, 800]);
     expect(res.body.points[1]).toEqual({
-      type: 'bike_station', name: 'PL. CATALUNYA, 20', address: 'PL. CATALUNYA, 20', distanceMeters: 72,
-      mapsUrl: 'https://maps/3', system: 'Bicing', electricBikes: 11, mechanicalBikes: 0, freeSlots: 19,
+      id: 'bicing_2', type: 'bike_station', name: 'PL. CATALUNYA, 20', address: 'PL. CATALUNYA, 20', distanceMeters: 72,
+      mapsUrl: 'https://www.google.com/maps/dir/?api=1&destination=41.3864,2.1705', lat: 41.3864, lng: 2.1705,
+      system: 'Bicing', electricBikes: 11, mechanicalBikes: 0, freeSlots: 19,
     });
     expect(res.body.points[0]).toEqual({
-      type: 'charging_point', name: 'Carregador', address: 'Pl. Catalunya', distanceMeters: 5,
-      mapsUrl: 'https://maps/2', chargers: 3, status: 'OPEN', speed: 'Fast', current: 'AC/DC',
+      id: 'ev_1', type: 'charging_point', name: 'Carregador', address: 'Pl. Catalunya', distanceMeters: 5,
+      mapsUrl: 'https://www.google.com/maps/dir/?api=1&destination=41.387,2.17', lat: 41.387, lng: 2.17,
+      chargers: 3, availableChargers: 2, status: 'OPEN', speed: 'Fast', current: 'AC/DC',
     });
     expect(res.body.points.find((point) => point.system === 'AMBici').mapsUrl).toBe('');
     expect(JSON.stringify(res.body)).not.toContain(KEY);
@@ -133,5 +137,46 @@ describe('#226 GET /events/{id}/mobility', () => {
     process.env.WAYGO_TIMEOUT_MS = 'molt';
     await get();
     expect(timeout.mock.calls.map(([ms]) => ms)).toEqual([5000, 2000, 5000]);
+  });
+
+  describe('#347 coordenades i límit de resultats', () => {
+    it('per defecte retorna els 10 punts més propers, però el resum i el total els compten tots', async () => {
+      const many = Array.from({ length: 12 }, (_, i) => ({
+        type: 'bike_station', point_id: `b${i}`, name: `Estació ${i}`, address: '', distance_meters: 100 + i,
+        maps_url: 'https://maps/x', available_electric_bikes: 0, available_mechanical_bikes: 0, available_slots: 1, system: 'Bicing',
+      }));
+      fetchSpy.mockResolvedValue(jsonResponse(200, { results: many }));
+      const res = await get();
+      expect(res.body.total).toBe(12);
+      expect(res.body.summary.bikeStations).toBe(12);
+      expect(res.body.points.map((point) => point.id)).toEqual(many.slice(0, 10).map((point) => point.point_id));
+    });
+
+    it('accepta "limit" entre 1 i 30', async () => {
+      const res = await request(app).get(`/events/${ID}/mobility?limit=2`);
+      expect(res.status).toBe(200);
+      expect(res.body.points.map((point) => point.distanceMeters)).toEqual([5, 72]);
+      expect(res.body.total).toBe(5);
+    });
+
+    it.each([['0'], ['31'], ['2.5'], ['molts']])('rebutja limit=%s amb 400 sense consultar res', async (limit) => {
+      const res = await request(app).get(`/events/${ID}/mobility?limit=${limit}`);
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/limit/);
+      expect(findById).not.toHaveBeenCalled();
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['sense destination', { maps_url: 'https://maps/1' }, null],
+      ['amb destination no numèric', { maps_url: 'https://www.google.com/maps/dir/?api=1&destination=Barcelona' }, null],
+      ['amb coordenades fora de rang', { maps_url: 'https://www.google.com/maps/dir/?api=1&destination=141,2' }, null],
+      ['sense maps_url', { maps_url: undefined }, null],
+      ['amb lat/lon explícits (tenen prioritat)', { lat: 41.4, lon: 2.18, maps_url: 'https://www.google.com/maps/dir/?api=1&destination=1,1' }, { lat: 41.4, lng: 2.18 }],
+    ])('un punt %s té les coordenades esperades', async (_label, extra, expected) => {
+      fetchSpy.mockResolvedValue(jsonResponse(200, { results: [{ ...RESULTS[2], ...extra }] }));
+      const [point] = (await get()).body.points;
+      expect({ lat: point.lat, lng: point.lng }).toEqual(expected ?? { lat: null, lng: null });
+    });
   });
 });
