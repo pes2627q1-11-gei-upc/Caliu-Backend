@@ -2,6 +2,8 @@ import jwt from 'jsonwebtoken';
 import { WebSocket, WebSocketServer } from 'ws';
 import { authenticateAccessToken } from '../middlewares/auth.js';
 import { ConnectionRegistry } from './connectionRegistry.js';
+import { createChatRooms } from './chatRooms.js';
+import { logRealtimeError as logError } from './logRealtimeError.js';
 
 // Servidor de temps real (#262): WebSocket a /ws amb el mateix JWT que l'API REST.
 //
@@ -40,11 +42,6 @@ function classifyAuthError(err) {
   return err.cause instanceof jwt.TokenExpiredError ? CLOSE.TOKEN_EXPIRED : CLOSE.INVALID_SESSION;
 }
 
-// Només el tipus i el codi: els missatges poden contenir dades internes (vegeu errorHandler.js).
-function logError(context, err) {
-  console.error(`Temps real: ${context}`, JSON.stringify({ name: err?.name ?? 'Error', code: err?.code ?? null }));
-}
-
 // Retorna el token de l'auth inicial o null si el missatge no ho és.
 function parseAuthMessage(data, isBinary) {
   if (isBinary) return null;
@@ -58,11 +55,13 @@ function parseAuthMessage(data, isBinary) {
 
 /**
  * Enganxa el servidor WebSocket a un servidor HTTP ja creat (el d'Express a server.js).
- * Retorna el registre de connexions per a les històries següents i `close()` per aturar-lo.
+ * Retorna el registre de connexions, `broadcastToRoom` (#263) per difondre a una sala des d'altres mòduls
+ * i `close()` per aturar-lo.
  */
 export function attachRealtimeServer(httpServer, options = {}) {
   const { heartbeatIntervalMs, authTimeoutMs, maxPayloadBytes } = { ...DEFAULTS, ...options };
   const registry = new ConnectionRegistry();
+  const chatRooms = createChatRooms(registry);
   const wss = new WebSocketServer({ noServer: true, maxPayload: maxPayloadBytes });
 
   function onUpgrade(req, socket, head) {
@@ -94,6 +93,8 @@ export function attachRealtimeServer(httpServer, options = {}) {
     ws.authState = 'authenticated';
     ws.userId = String(auth.user._id);
     ws.sessionJti = auth.payload.jti;
+    // Perfil públic de l'emissor per als missatges del xat (#263); mai el correu.
+    ws.profile = { id: ws.userId, username: auth.user.username ?? null, avatarUrl: auth.user.avatarUrl ?? null };
     registry.add(ws.userId, ws);
     // El socket no pot sobreviure al token: es tanca quan caduca i el client s'ha de reconnectar amb un de nou.
     ws.expiryTimer = setTimeout(() => closeWith(ws, CLOSE.TOKEN_EXPIRED), Math.max(0, auth.payload.exp * 1000 - Date.now()));
@@ -125,8 +126,10 @@ export function attachRealtimeServer(httpServer, options = {}) {
         const token = parseAuthMessage(data, isBinary);
         if (!token) return closeWith(ws, CLOSE.AUTH_REQUIRED);
         startAuthentication(ws, token);
+      } else if (ws.authState === 'authenticated') {
+        chatRooms.handleClientMessage(ws, data, isBinary);
       }
-      // 'authenticating': es descarta. 'authenticated': la gestió de missatges arriba a #263.
+      // 'authenticating': es descarta.
     });
 
     const header = req.headers.authorization;
@@ -155,6 +158,7 @@ export function attachRealtimeServer(httpServer, options = {}) {
   return {
     registry,
     wss,
+    broadcastToRoom: chatRooms.broadcastToRoom,
     close() {
       clearInterval(heartbeat);
       httpServer.off('upgrade', onUpgrade);
