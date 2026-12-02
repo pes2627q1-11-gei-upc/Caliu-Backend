@@ -112,6 +112,47 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+  /users/{id}/favorites:
+    get:
+      summary: Llista els preferits d'un usuari
+      description: |
+        Esdeveniments que l'usuari `id` ha guardat com a preferits (#371), del més recent al més antic.
+        Qualsevol usuari autenticat la pot consultar, també la pròpia. Mateix format `Event` que
+        `GET /users/me/favorites`, però sense `notificacionsActives` (les alertes són privades) ni
+        `isFavorite`. Es descarten els esdeveniments que ja no existeixen. Sense paginació.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string }, example: "6710f1c2a1b2c3d4e5f60718" }
+      responses:
+        '200':
+          description: Llista (buida si no en té cap)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Event' }
+              example:
+                items:
+                  - { id: "6710f1c2a1b2c3d4e5f60722", title: "Concert al Parc", startDate: "2026-12-20T19:00:00.000Z" }
+        '400':
+          description: Id invàlid
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Sessió no vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Usuari no trobat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /achievements:
     get:
       summary: Catàleg i progrés de l'usuari autenticat

@@ -378,6 +378,85 @@ describe('#151 guardats i activitat', () => {
   });
 });
 
+describe('#371 preferits d’un altre usuari', () => {
+  const path = `/users/${OTHER_ID}/favorites`;
+  const recent = { _id: '64b7f0c2a1b2c3d4e5f60722', title: 'Concert al Parc', startDate: new Date('2026-12-20T19:00:00Z'), __v: 0 };
+  const older = { _id: '64b7f0c2a1b2c3d4e5f60723', title: 'Teatre', startDate: new Date('2026-12-10T19:00:00Z') };
+  let lean;
+  let sort;
+  let populate;
+
+  beforeEach(() => {
+    jest.spyOn(User, 'exists').mockResolvedValue({ _id: OTHER_ID });
+    lean = jest.fn().mockResolvedValue([
+      { eventId: recent, notificacionsActives: false },
+      { eventId: null }, // esdeveniment esborrat
+      { eventId: older, notificacionsActives: true },
+    ]);
+    populate = jest.fn().mockReturnValue({ lean });
+    sort = jest.fn().mockReturnValue({ populate });
+    jest.spyOn(Interaction, 'find').mockReturnValue({ sort });
+  });
+
+  it('retorna els preferits de l’usuari, del més recent al més antic, en format Event', async () => {
+    const res = await auth(request(app).get(path));
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body).toEqual({ items: [
+      { id: recent._id, title: 'Concert al Parc', startDate: '2026-12-20T19:00:00.000Z' },
+      { id: older._id, title: 'Teatre', startDate: '2026-12-10T19:00:00.000Z' },
+    ] });
+    expect(User.exists).toHaveBeenCalledWith({ _id: OTHER_ID });
+    expect(Interaction.find).toHaveBeenCalledWith({ userId: OTHER_ID, type: 'favorite' });
+    expect(sort).toHaveBeenCalledWith({ createdAt: -1, _id: -1 });
+    expect(populate).toHaveBeenCalledWith('eventId');
+  });
+
+  it('no exposa les alertes (privades) ni isFavorite, tampoc per a l’usuari mateix', async () => {
+    for (const id of [OTHER_ID, ID]) {
+      const res = await auth(request(app).get(`/users/${id}/favorites`));
+      for (const item of res.body.items) {
+        expect(item).not.toHaveProperty('notificacionsActives');
+        expect(item).not.toHaveProperty('isFavorite');
+      }
+    }
+    expect(Interaction.find).toHaveBeenLastCalledWith({ userId: ID, type: 'favorite' });
+  });
+
+  it('retorna una llista buida si no en té cap', async () => {
+    lean.mockResolvedValueOnce([]);
+    expect((await auth(request(app).get(path))).body).toEqual({ items: [] });
+  });
+
+  it('valida sessió, id i usuari abans de consultar els preferits', async () => {
+    expect((await request(app).get(path)).status).toBe(401);
+    const invalid = await auth(request(app).get('/users/no-es-un-id/favorites'));
+    expect(invalid.status).toBe(400);
+    expect(invalid.body).toEqual({ error: 'Identificador no vàlid' });
+    User.exists.mockResolvedValueOnce(null);
+    const missing = await auth(request(app).get(path));
+    expect(missing.status).toBe(404);
+    expect(missing.body).toEqual({ error: 'Usuari no trobat' });
+    expect(Interaction.find).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['comprovar l’usuari', () => User.exists.mockRejectedValueOnce(new Error('mongodb://user:secret@host'))],
+    ['llegir els preferits', () => lean.mockRejectedValueOnce(new Error('mongodb://user:secret@host'))],
+  ])('retorna 500 sense detalls si falla la BD en %s', async (_name, fail) => {
+    fail();
+    const res = await auth(request(app).get(path));
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: 'Error intern del servidor' });
+  });
+
+  it('/users/me/favorites continua sent la ruta pròpia, amb les alertes', async () => {
+    const res = await auth(request(app).get('/users/me/favorites'));
+    expect(res.body.items[0]).toMatchObject({ isFavorite: true, notificacionsActives: false });
+    expect(User.exists).not.toHaveBeenCalled();
+  });
+});
+
 describe('#168 historial d’assistència', () => {
   const path = '/users/me/attended';
   let populate;

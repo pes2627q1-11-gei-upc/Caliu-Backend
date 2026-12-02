@@ -2,6 +2,7 @@ import { toApi } from './events.controller.js';
 import mongoose from 'mongoose';
 import Event from '../models/Event.js';
 import Interaction from '../models/Interaction.js';
+import User from '../models/User.js';
 
 export async function addFavorite(req, res, next) {
   const { eventId } = req.body ?? {};
@@ -50,9 +51,10 @@ export async function removeFavorite(req, res, next) {
   }
 }
 
-async function listInteractions(req, res, next, type, serialize) {
+// Interaccions de `userId` (per defecte, l'usuari autenticat), de la més recent a la més antiga.
+async function listInteractions(req, res, next, type, serialize, userId = req.user._id) {
   try {
-    const interactions = await Interaction.find({ userId: req.user._id, type })
+    const interactions = await Interaction.find({ userId, type })
       .sort({ createdAt: -1, _id: -1 })
       .populate('eventId')
       .lean();
@@ -68,6 +70,19 @@ export function listFavorites(req, res, next) {
     ...toApi(eventId, new Set([String(eventId._id)])),
     notificacionsActives: notificacionsActives ?? true,
   }));
+}
+
+// GET /users/{id}/favorites (#371): preferits d'un altre usuari, amb el mateix format que /users/me/favorites
+// però sense `notificacionsActives` (les alertes són privades) ni `isFavorite` (que és de qui consulta).
+export async function listUserFavorites(req, res, next) {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isObjectIdOrHexString(id)) return res.status(400).json({ error: 'Identificador no vàlid' });
+    if (!await User.exists({ _id: id })) return res.status(404).json({ error: 'Usuari no trobat' });
+    return listInteractions(req, res, next, 'favorite', ({ eventId }) => toApi(eventId), id);
+  } catch (err) {
+    return next(err);
+  }
 }
 
 export function listActivity(req, res, next) {
