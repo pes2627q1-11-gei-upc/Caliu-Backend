@@ -9,6 +9,8 @@ import { authRateLimitStore } from '../../src/middlewares/authRateLimit.js';
 import app from '../../src/app.js';
 import User from '../../src/models/User.js';
 import Event from '../../src/models/Event.js';
+import Interaction from '../../src/models/Interaction.js';
+import { archiveFinishedEvents } from '../../src/jobs/archiveEvents.js';
 
 // Opt-in explícit i destí restringit: mai es reutilitza MONGO_URI ni es llegeix .env.
 const uri = process.env.TEST_MONGO_URI;
@@ -287,4 +289,59 @@ it('l’auditoria informa dels usernames reservats sense bloquejar l’arrencada
   const report = await initializeUserIndexes();
   expect(report.reservedUsernameIds).toEqual([String(insertedId)]);
   expect(report.invalidUserIds).toEqual([]);
+});
+
+// #287: arxivament d'esdeveniments amb la semàntica real de MongoDB (null també coincideix amb el camp absent,
+// updateMany amb timestamps: false, índexs geoespacials del mapa).
+describe('#287 arxivament d’esdeveniments', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const place = { municipality: 'Barcelona', comarca: 'Barcelonès', location: { type: 'Point', coordinates: [2.1701, 41.387] } };
+  const create = (code, startDays, endDays, extra = {}) => Event.create({
+    code, title: `Concert ${code}`, categories: ['Música'], ...place,
+    startDate: new Date(Date.now() + startDays * DAY), endDate: new Date(Date.now() + endDays * DAY), ...extra,
+  });
+  const titles = (res) => res.body.items.map((item) => item.title).sort((a, b) => a.localeCompare(b));
+
+  it('arxiva els acabats un sol cop, sense tocar updatedAt, i desarxiva els allargats', async () => {
+    const ended = await create('acabat', -3, -1);
+    await create('actiu', -1, 2);
+    const before = (await Event.findById(ended._id).lean()).updatedAt;
+
+    const now = new Date();
+    expect(await archiveFinishedEvents(now)).toEqual({ archived: 1, restored: 0 });
+    expect(await archiveFinishedEvents(new Date())).toEqual({ archived: 0, restored: 0 });
+    const archived = await Event.findById(ended._id).lean();
+    expect(archived.archivedAt).toEqual(now);
+    expect(archived.updatedAt).toEqual(before);
+    expect(await Event.countDocuments({ archivedAt: { $exists: true } })).toBe(1);
+
+    // El trigger d'Atlas allarga l'esdeveniment: la següent execució el desarxiva.
+    await Event.collection.updateOne({ _id: ended._id }, { $set: { endDate: new Date(Date.now() + 5 * DAY) } });
+    expect(await archiveFinishedEvents(new Date())).toEqual({ archived: 0, restored: 1 });
+    expect((await Event.findById(ended._id).lean()).archivedAt).toBeUndefined();
+  });
+
+  it('el catàleg, la cerca i el mapa exclouen els arxivats; el detall i l’historial els conserven', async () => {
+    await Event.init();
+    const old = await create('arxivat', -3, -1);
+    await create('actiu', 1, 2);
+    await archiveFinishedEvents(new Date());
+    // El trigger n'ha allargat un d'arxivat i la tasca diària encara no l'ha desarxivat: continua amagat.
+    await create('allargat', -1, 3, { archivedAt: new Date(Date.now() - DAY / 2) });
+    const from = new Date(Date.now() - 10 * DAY).toISOString();
+
+    expect(titles(await request(app).get('/events').query({ from }))).toEqual(['Concert actiu']);
+    expect(titles(await request(app).get('/events/search').query({ q: 'concert', from }))).toEqual(['Concert actiu']);
+    expect(titles(await request(app).get('/events/nearby').query({ lat: 41.387, lng: 2.1701, radiusKm: 5, from })))
+      .toEqual(['Concert actiu']);
+
+    const detail = await request(app).get(`/events/${old._id}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.archivedAt).toEqual(expect.any(String));
+
+    const { body: { token, user } } = await register('arxiu@example.cat', 'arxiu287');
+    await Interaction.create({ userId: user.id, eventId: old._id, type: 'attended' });
+    const attended = await auth(request(app).get('/users/me/attended'), token);
+    expect(attended.body.items.map((item) => item.title)).toEqual(['Concert arxivat']);
+  });
 });

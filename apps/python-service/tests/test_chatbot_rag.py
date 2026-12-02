@@ -478,6 +478,48 @@ def test_seed_events_are_hidden_outside_development(monkeypatch):
     assert collection.queries[0]["source"] == {"$ne": "seed"}
 
 
+# #287: els esdeveniments arxivats (tasca diària d'api-node) no es recomanen mai, tampoc si el trigger
+# d'Atlas n'ha allargat la data de fi i encara no s'han desarxivat.
+def test_archived_events_are_never_recommended(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "development")
+    archived_at = NOW - timedelta(hours=6)
+    collection = FakeCollection([
+        event("Pròxim", NOW + timedelta(days=1), NOW + timedelta(days=1, hours=2)),
+        event("Sense arxivar explícit", NOW + timedelta(hours=3), NOW + timedelta(hours=5), archivedAt=None),
+        event("Pròxim arxivat", NOW + timedelta(days=2), NOW + timedelta(days=2, hours=2), archivedAt=archived_at),
+        event("En curs arxivat", NOW - timedelta(hours=1), NOW + timedelta(hours=1), archivedAt=archived_at),
+        event("Exposició arxivada", NOW - timedelta(days=30), NOW + timedelta(days=5), archivedAt=archived_at),
+    ])
+
+    result, total = retrieve_upcoming_events(now=NOW, collection=collection)
+
+    assert [item["title"] for item in result] == ["Sense arxivar explícit", "Pròxim"]
+    assert total == 2
+    # Les tres consultes (pròxims, en curs curts i llargs) i el recompte porten el filtre.
+    assert [query["archivedAt"] for query, _ in collection.find_args] == [None, None, None]
+    assert all(query["archivedAt"] is None for query in collection.queries)
+
+
+@pytest.mark.parametrize("filters", [
+    EventFilters(),
+    EventFilters(municipality="Barcelona", categories=["Música"]),
+    EventFilters(from_=NOW, to=NOW + timedelta(days=3), time_of_day="tarda", max_price=0),
+])
+def test_event_query_always_excludes_archived_events(filters):
+    assert rag._event_query(filters, NOW)["archivedAt"] is None
+
+
+def test_archived_filter_does_not_hide_events_without_the_field(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "development")
+    collection = FakeCollection([event("Antic sense camp", NOW + timedelta(hours=1), NOW + timedelta(hours=2))])
+
+    result, total = retrieve_upcoming_events(now=NOW, collection=collection)
+
+    assert "archivedAt" not in collection.documents[0]
+    assert [item["title"] for item in result] == ["Antic sense camp"]
+    assert total == 1
+
+
 def test_retrieval_limits_context_and_reports_total(monkeypatch):
     monkeypatch.setenv("APP_ENV", "development")
     filters = EventFilters(from_=NOW, to=NOW + timedelta(days=40))

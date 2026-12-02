@@ -147,6 +147,18 @@ describe('#214 GET /ext/v1/events', () => {
     expect(aggregate).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['per comarca', { comarca: 'Gironès', from: '2020-01-01T00:00:00Z' }],
+    ['per radi', { lat: 41.98, lng: 2.82, radiusKm: 5, from: '2020-01-01T00:00:00Z' }],
+  ])('#287 no retorna mai esdeveniments arxivats (%s), encara que es demani un "from" passat', async (_name, query) => {
+    find.mockReturnValue(chain([DOC]));
+    countDocuments.mockResolvedValue(1);
+    aggregate.mockResolvedValue([{ items: [DOC], total: [{ n: 1 }] }]);
+    expect((await get(query)).status).toBe(200);
+    const filter = find.mock.calls[0]?.[0] ?? aggregate.mock.calls[0][0][0].$geoNear.query;
+    expect(filter).toMatchObject({ archivedAt: null });
+  });
+
   it('sense paràmetres demana una zona', () => {
     expect(() => parseExternalEventQuery()).toThrow(/zona/);
   });
