@@ -1,5 +1,9 @@
-// Atlas App Services -> Triggers -> daily_agenda_sync (Scheduled, cron "0 4 * * *" = 04:00 UTC)
+// Atlas App Services -> Triggers -> daily_agenda_sync (Scheduled, cron "*/30 4-6 * * *" = cada 30 min de 04:00 a 06:30 UTC)
 // Copia versionada. Si es toca el trigger a Atlas, actualitzeu també aquest fitxer.
+//
+// HORES VALL: la descàrrega es fa de matinada per no sobrecarregar els servidors de la Generalitat. El primer
+// intent és a les 04:00 UTC. Si l'API respon saturada, es reprograma més tard dins la mateixa franja (vegeu
+// "reintents" més avall); les altres execucions del cron no fan res si avui ja s'ha sincronitzat.
 //
 // ÚNICA COL·LECCIÓ: aquest trigger escriu directament a `Caliu.esdeveniments` amb el MATEIX
 // esquema que llegeix api-node (apps/api-node/src/models/Event.js): code, title, startDate,
@@ -470,37 +474,103 @@ function buildOperation(doc, now) {
   return { updateOne: { filter: { code: doc.code }, update, upsert: true } };
 }
 
-// ---------------------------------------------------------------- trigger
-exports = async function () {
-  let mongodb = context.services.get("Caliu");
-  if (!mongodb) {
-    mongodb = context.services.get("mongodb-atlas");
-  }
-  if (!mongodb) {
-    throw new Error("No s'ha trobat el servei de base de dades. Revisa Linked Data Sources.");
-  }
+// ---------------------------------------------------------------- reintents si la font està saturada
+// Si l'API de la Generalitat respon saturada, la sincronització no es fa i es reprograma per més tard,
+// sempre dins de la franja de matinada. Atlas no permet programar una execució puntual des d'una funció:
+// el trigger s'executa cada 30 minuts dins la franja i l'estat desat a `estatSincronitzacio` decideix si
+// toca descarregar (primer intent del dia o reintent pendent) o no (ja fet, esperant, o fins demà).
+const STATE_COLLECTION = "estatSincronitzacio";
+const STATE_ID = "daily_agenda_sync";
+const SATURATED_STATUSES = [429, 502, 503, 504];
+const RETRY_BASE_MINUTES = 30; // espera abans del 1r reintent; es dobla a cada intent (30, 60, 120...)
+const MAX_RETRY_AFTER_MINUTES = 180; // un Retry-After més llarg no es respecta sencer
+const RETRY_DEADLINE_UTC_HOUR = 7; // cap reintent a partir de les 07:00 UTC (08:00 o 09:00 a Barcelona)
+// El cron pot disparar uns segons abans de l'hora calculada (04:30:00 vs 04:30:05): marge per no perdre la franja.
+const RETRY_TOLERANCE_MS = 5 * 60000;
+const MINUTE_MS = 60000;
 
-  const eventsCol = mongodb.db("Caliu").collection("esdeveniments");
+function saturatedError(message, retryAfterMs) {
+  const err = new Error(message);
+  err.saturated = true;
+  err.retryAfterMs = retryAfterMs;
+  return err;
+}
 
-  const now = new Date();
-  const today = now.toISOString().split("T")[0];
+// Capçalera sense distingir majúscules. Atlas dona cada capçalera com a llista de valors.
+function headerValue(headers, name) {
+  if (!headers) return undefined;
+  for (const key of Object.keys(headers)) {
+    if (key.toLowerCase() === name.toLowerCase()) {
+      const value = headers[key];
+      return Array.isArray(value) ? value[0] : value;
+    }
+  }
+  return undefined;
+}
+
+// Retry-After en segons ("120") o com a data HTTP. null si no hi és o no és vàlid.
+function parseRetryAfterMs(value, nowMs) {
+  if (value === null || value === undefined) return null;
+  const text = String(value).trim();
+  if (/^\d+$/.test(text)) return parseInt(text, 10) * 1000;
+  const at = Date.parse(text);
+  return isNaN(at) ? null : Math.max(0, at - nowMs);
+}
+
+const isoDay = (date) => date.toISOString().split("T")[0];
+
+// Resultat a retornar sense descarregar res, o null si aquesta execució ha de sincronitzar.
+function skipReason(state, now) {
+  if (!state || state.day !== isoDay(now)) return null; // primer intent del dia
+  if (state.status === "success") return { status: "already_done" };
+  if (state.status === "retry_scheduled") {
+    const nextMs = new Date(state.nextRetryAt).getTime();
+    if (isNaN(nextMs) || now.getTime() >= nextMs - RETRY_TOLERANCE_MS) return null;
+    return { status: "waiting", proper_intent: new Date(nextMs).toISOString() };
+  }
+  return { status: "skipped", motiu: state.status }; // "failed" o "gave_up": es torna a provar demà
+}
+
+// Quan s'ha de fer el reintent després de `attempts` intents fallits, o null si ja surt de la franja.
+function planRetry(attempts, now, retryAfterMs) {
+  let delay = RETRY_BASE_MINUTES * MINUTE_MS * Math.pow(2, attempts - 1);
+  if (retryAfterMs) delay = Math.max(delay, Math.min(retryAfterMs, MAX_RETRY_AFTER_MINUTES * MINUTE_MS));
+  const next = new Date(now.getTime() + delay);
+  const deadline = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), RETRY_DEADLINE_UTC_HOUR);
+  return next.getTime() < deadline ? next : null;
+}
+
+// ---------------------------------------------------------------- sincronització
+// Descarrega i desa els esdeveniments. Llança un error amb `saturated` si la font està saturada.
+async function syncAgenda(eventsCol, now) {
+  const today = isoDay(now);
   // Fins al final del dia límit (sense l'hora, els esdeveniments d'aquell dia quedaven fora)
-  const windowEnd = new Date(now.getTime() + WINDOW_DAYS * 86400000).toISOString().split("T")[0] + "T23:59:59";
+  const windowEnd = isoDay(new Date(now.getTime() + WINDOW_DAYS * 86400000)) + "T23:59:59";
   // Data de fi màxima raonable (3 anys) per descartar errates com l'any 2924
   const maxEndDate = new Date(now.getTime());
   maxEndDate.setUTCFullYear(now.getUTCFullYear() + 3);
-  const maxEnd = maxEndDate.toISOString().split("T")[0];
+  const maxEnd = isoDay(maxEndDate);
 
   const whereFilter = `data_fi>='${today}' and data_fi<='${maxEnd}' and data_inici<='${windowEnd}'`;
   // Ordre determinista (amb desempat per codi) perquè la paginació no repeteixi ni perdi files.
   const order = encodeURIComponent("data_inici ASC, codi ASC");
 
+  // Totes les pàgines es descarreguen abans d'escriure: si una falla, no es desa res (ni parcialment).
   const rawItems = [];
   for (let page = 0; page < MAX_PAGES; page++) {
     const url = `${SOURCE_URL}?$limit=${PAGE_SIZE}&$offset=${page * PAGE_SIZE}&$order=${order}&$where=${encodeURIComponent(whereFilter)}`;
     console.log(`Descarregant esdeveniments (pàgina ${page + 1}): ${url}`);
 
-    const response = await context.http.get({ url });
+    let response;
+    try {
+      response = await context.http.get({ url });
+    } catch (err) { // temps esgotat o connexió tallada: el servidor no dona l'abast
+      throw saturatedError(`No s'ha pogut connectar amb l'API: ${(err && err.message) || err}`, null);
+    }
+    if (SATURATED_STATUSES.indexOf(response.statusCode) !== -1) {
+      const retryAfter = parseRetryAfterMs(headerValue(response.headers, "Retry-After"), now.getTime());
+      throw saturatedError(`L'API està saturada (${response.statusCode})`, retryAfter);
+    }
     if (response.statusCode !== 200) {
       throw new Error(`Error de l'API (${response.statusCode}): ${response.body.text()}`);
     }
@@ -555,4 +625,60 @@ exports = async function () {
     actualitzats: modified,
     saltats: skipped,
   };
+}
+
+// ---------------------------------------------------------------- trigger
+// `{ force: true }` (execució manual des d'Atlas) sincronitza encara que avui ja s'hagi fet o s'hagi desistit.
+exports = async function (options) {
+  let mongodb = context.services.get("Caliu");
+  if (!mongodb) {
+    mongodb = context.services.get("mongodb-atlas");
+  }
+  if (!mongodb) {
+    throw new Error("No s'ha trobat el servei de base de dades. Revisa Linked Data Sources.");
+  }
+
+  const db = mongodb.db("Caliu");
+  const eventsCol = db.collection("esdeveniments");
+  const stateCol = db.collection(STATE_COLLECTION);
+
+  const now = new Date();
+  const day = isoDay(now);
+  const state = await stateCol.findOne({ _id: STATE_ID });
+  if (!(options && options.force)) {
+    const skip = skipReason(state, now);
+    if (skip) {
+      console.log(`Sincronització no executada: ${JSON.stringify(skip)}`);
+      return skip;
+    }
+  }
+
+  const attempts = (state && state.day === day ? state.attempts || 0 : 0) + 1;
+  const saveState = (fields) => stateCol.updateOne(
+    { _id: STATE_ID },
+    { $set: Object.assign({ day, attempts, lastAttemptAt: now, nextRetryAt: null, lastError: null }, fields) },
+    { upsert: true },
+  );
+
+  let result;
+  try {
+    result = await syncAgenda(eventsCol, now);
+  } catch (err) {
+    const lastError = String((err && err.message) || err).slice(0, 500);
+    if (!err || !err.saturated) {
+      await saveState({ status: "failed", lastError }); // error no temporal: es torna a provar demà
+      throw err;
+    }
+    const nextRetryAt = planRetry(attempts, now, err.retryAfterMs);
+    if (!nextRetryAt) {
+      await saveState({ status: "gave_up", lastError });
+      throw new Error(`L'API continua saturada després de ${attempts} intents; es tornarà a provar demà. ${lastError}`);
+    }
+    await saveState({ status: "retry_scheduled", lastError, nextRetryAt });
+    console.log(`${lastError}. Intent ${attempts}: es reprograma per a les ${nextRetryAt.toISOString()}.`);
+    return { status: "retry_scheduled", intents: attempts, proper_intent: nextRetryAt.toISOString(), motiu: lastError };
+  }
+
+  await saveState({ status: "success" });
+  return Object.assign({ intents: attempts }, result);
 };

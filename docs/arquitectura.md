@@ -17,7 +17,7 @@ flowchart LR
 | api-node | `apps/api-node` | REST i proxy autenticat cap al servei Python |
 | python-service | `apps/python-service` | Servei auxiliar intern a Docker |
 | MongoDB | Compose o Atlas | Col·leccions `esdeveniments`, `sessionsXatbot` i `missatgesXatbot` |
-| Ingesta | Atlas Trigger + `docs/atlas/` | Omple la BD des de dades obertes |
+| Ingesta | Atlas Trigger + `docs/atlas/` | Omple la BD des de dades obertes, de matinada (04:00 UTC); si la font respon saturada, reintenta més tard dins la franja (fins a les 07:00 UTC) |
 
 ## Contracte
 
