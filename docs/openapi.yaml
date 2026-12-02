@@ -756,6 +756,9 @@ paths:
       summary: Llista d'esdeveniments (amb filtres i paginació)
       description: |
         Per defecte retorna els esdeveniments que encara no han acabat, ordenats per data d'inici.
+        Els esdeveniments arxivats (els que ja han acabat, vegeu la tasca diària de la #285) no hi surten
+        mai, encara que s'enviï un "from" anterior; també s'exclouen de la cerca, dels propers, de les
+        recomanacions, de les ubicacions i de l'API externa.
         Si s'envien lat i lng, s'ordenen per distància i cada resultat inclou "distanceMeters".
         Amb una sessió vàlida, cada resultat inclou isFavorite per a l'usuari autenticat.
         Si no s'envia Authorization, la llista és pública i omet el camp.
@@ -891,6 +894,7 @@ paths:
     get:
       summary: Detall d'un esdeveniment
       description: |
+        Retorna també els esdeveniments arxivats (#285), per exemple per obrir-los des de l'historial.
         Amb una sessió vàlida, inclou isFavorite per a l'usuari autenticat.
         Si no s'envia Authorization, la fitxa és pública i omet el camp.
       security:
@@ -1388,6 +1392,10 @@ components:
         email: { type: string }
         phone: { type: string }
         source: { type: string, description: "ingest = dades reals, seed = dades de prova" }
+        archivedAt:
+          type: string
+          format: date-time
+          description: "Quan la tasca diària l'ha arxivat (#285). Només als esdeveniments arxivats, que no surten als llistats però sí al detall i a l'historial."
         isFavorite:
           type: boolean
           description: Indica si l'usuari autenticat ha desat l'esdeveniment. Es retorna a GET /events i GET /events/{id} amb sessió vàlida, i a GET /users/me/favorites és sempre true.

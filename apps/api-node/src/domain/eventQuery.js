@@ -70,6 +70,8 @@ export function parseEventQuery(query = {}, now = new Date(), { maxLimit = MAX_L
   if (to && to < from) throw new QueryError('"to" ha de ser posterior a "from"');
   filter.endDate = { $gte: from };
   if (to) filter.startDate = { $lte: to };
+  // Els arxivats (#285) no surten al catàleg, ni amb un "from" passat; es poden consultar pel seu id.
+  filter.archivedAt = null;
 
   // --- Categories i etiquetes (coincidència exacta)
   const categories = toList(query.category);
