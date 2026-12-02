@@ -35,9 +35,10 @@ export async function unfollow(req, res, next) {
 }
 
 // Llistes de seguidors i seguits (#183, HU #62). `by` és el camp que identifica l'usuari consultat i
-// `other`, l'usuari de cada element de la llista. Només s'exposen l'id i el username (per obrir el
-// perfil públic). Es descarten les relacions amb comptes que ja no existeixen o sense username, de
-// manera que `total` sempre coincideix amb el nombre d'elements. Del seguiment més recent al més antic.
+// `other`, l'usuari de cada element de la llista. Només s'exposen l'id, el username (per obrir el
+// perfil públic) i l'avatar (#370; null si no en té), igual que a GET /users/search. Es descarten les
+// relacions amb comptes que ja no existeixen o sense username, de manera que `total` sempre coincideix
+// amb el nombre d'elements. Del seguiment més recent al més antic.
 function listFollows(by, other) {
   return async (req, res, next) => {
     try {
@@ -47,12 +48,12 @@ function listFollows(by, other) {
       const follows = await Follow.find({ [by]: id })
         .sort({ _id: -1 })
         .select(other)
-        .populate({ path: other, select: 'username' })
+        .populate({ path: other, select: 'username avatarUrl' })
         .lean();
       const items = follows
         .map((relation) => relation[other])
         .filter((user) => typeof user?.username === 'string')
-        .map(({ _id, username }) => ({ id: String(_id), username }));
+        .map(({ _id, username, avatarUrl }) => ({ id: String(_id), username, avatarUrl: avatarUrl ?? null }));
       return res.json({ items, total: items.length });
     } catch (err) {
       return next(err);

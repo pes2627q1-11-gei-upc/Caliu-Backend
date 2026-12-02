@@ -508,6 +508,7 @@ describe('#178 perfil públic', () => {
 describe('#183 seguidors i seguits', () => {
   const THIRD_ID = '64b7f0c2a1b2c3d4e5f6071a';
   const GONE_ID = '64b7f0c2a1b2c3d4e5f6071b';
+  const AVATAR = 'http://localhost:3000/users/64b7f0c2a1b2c3d4e5f6071a/avatar/3f2a';
   const relations = (rows) => {
     const chain = {
       sort: jest.fn().mockReturnThis(),
@@ -522,10 +523,10 @@ describe('#183 seguidors i seguits', () => {
   it.each([
     ['followers', 'followed', 'follower'],
     ['following', 'follower', 'followed'],
-  ])('GET /users/:id/%s retorna només id i username, del més recent al més antic', async (list, by, other) => {
+  ])('GET /users/:id/%s retorna només id, username i avatarUrl, del més recent al més antic', async (list, by, other) => {
     jest.spyOn(User, 'exists').mockResolvedValue({ _id: OTHER_ID });
     const chain = relations([
-      { _id: 'f2', [other]: { _id: THIRD_ID, username: 'Núria', email: 'privat@example.cat' } },
+      { _id: 'f2', [other]: { _id: THIRD_ID, username: 'Núria', avatarUrl: AVATAR, email: 'privat@example.cat' } },
       { _id: 'f1', [other]: { _id: ID, username: 'jordi' } },
     ]);
 
@@ -536,9 +537,10 @@ describe('#183 seguidors i seguits', () => {
     expect(User.exists).toHaveBeenCalledWith({ _id: OTHER_ID });
     expect(Follow.find).toHaveBeenCalledWith({ [by]: OTHER_ID });
     expect(chain.sort).toHaveBeenCalledWith({ _id: -1 });
-    expect(chain.populate).toHaveBeenCalledWith({ path: other, select: 'username' });
+    expect(chain.populate).toHaveBeenCalledWith({ path: other, select: 'username avatarUrl' });
+    // #370: avatarUrl com a GET /users/search, null si no en té; mai el correu.
     expect(res.body).toEqual({
-      items: [{ id: THIRD_ID, username: 'Núria' }, { id: ID, username: 'jordi' }],
+      items: [{ id: THIRD_ID, username: 'Núria', avatarUrl: AVATAR }, { id: ID, username: 'jordi', avatarUrl: null }],
       total: 2,
     });
   });
@@ -563,7 +565,7 @@ describe('#183 seguidors i seguits', () => {
 
     const res = await auth(request(app).get(`/users/${OTHER_ID}/followers`));
 
-    expect(res.body).toEqual({ items: [{ id: THIRD_ID, username: 'Núria' }], total: 1 });
+    expect(res.body).toEqual({ items: [{ id: THIRD_ID, username: 'Núria', avatarUrl: null }], total: 1 });
   });
 
   it('permet consultar les llistes pròpies', async () => {
