@@ -919,6 +919,75 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /events/{id}/check-in:
+    post:
+      summary: Verifica l'assistència a un esdeveniment amb la ubicació del dispositiu
+      description: |
+        Check-in amb geolocalització (#244, HU #42). Desa l'assistència de l'usuari autenticat si:
+        - és a 200 m o menys de la ubicació de l'esdeveniment (distància de Haversine);
+        - és dins de la franja de l'esdeveniment, amb 30 minuts de marge abans de l'inici i després de la fi;
+        - si envia `accuracy`, la precisió del GPS és de 100 m o millor.
+
+        És idempotent: el primer check-in respon 201 i els següents 200, amb l'hora del primer.
+        L'assistència compta per a l'historial, els assoliments i les assistències comunes del perfil públic
+        un cop l'esdeveniment ha acabat.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [lat, lng]
+              properties:
+                lat: { type: number, minimum: -90, maximum: 90 }
+                lng: { type: number, minimum: -180, maximum: 180 }
+                accuracy: { type: number, minimum: 0, description: "Radi d'incertesa del GPS, en metres (opcional)" }
+            example: { lat: 41.3871, lng: 2.1702, accuracy: 15 }
+      responses:
+        '201':
+          description: Assistència verificada i desada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckIn' }
+              example: { eventId: "6710f1c2a1b2c3d4e5f60740", checkedInAt: "2026-12-02T18:05:00.000Z", distanceMeters: 14, alreadyCheckedIn: false }
+        '200':
+          description: L'assistència ja estava verificada (es retorna la del primer check-in)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckIn' }
+        '400':
+          description: Cos no vàlid (coordenades absents, fora de rang o camps desconeguts)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Cal una sessió vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Esdeveniment no trobat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422':
+          description: |
+            No es pot verificar l'assistència. `code` indica el motiu:
+            `CHECK_IN_TOO_FAR` (a més de 200 m), `CHECK_IN_OUTSIDE_TIME_WINDOW` (fora de la franja),
+            `CHECK_IN_LOW_ACCURACY` (GPS massa imprecís) o `CHECK_IN_NO_LOCATION` (l'esdeveniment no té ubicació).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, code]
+                properties:
+                  error: { type: string }
+                  code: { type: string, enum: [CHECK_IN_TOO_FAR, CHECK_IN_OUTSIDE_TIME_WINDOW, CHECK_IN_LOW_ACCURACY, CHECK_IN_NO_LOCATION] }
+              example: { error: "Ets a 350 m de l’esdeveniment; cal ser a menys de 200 m", code: CHECK_IN_TOO_FAR }
   /events/{id}/mobility:
     get:
       summary: Com arribar-hi de manera sostenible (estacions de bici i carregadors propers)
@@ -1426,6 +1495,15 @@ components:
               example: [2.82, 41.98]
         tags: { type: array, items: { type: string }, example: ["música", "nadal"] }
         url: { type: string, description: "Enllaç a la pàgina oficial; buit si no n'hi ha" }
+    CheckIn:
+      type: object
+      description: Assistència verificada amb geolocalització (#244).
+      required: [eventId, checkedInAt, distanceMeters, alreadyCheckedIn]
+      properties:
+        eventId: { type: string }
+        checkedInAt: { type: string, format: date-time, description: "Hora del primer check-in" }
+        distanceMeters: { type: integer, minimum: 0, description: "Distància a l'esdeveniment en aquest check-in" }
+        alreadyCheckedIn: { type: boolean, description: "true si ja s'havia fet abans (resposta 200)" }
     Mobility:
       type: object
       description: "Com arribar-hi (dades de WayGo, només Barcelona). Si available és false, origin i summary són null, total és 0 i points buit."
