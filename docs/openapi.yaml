@@ -925,8 +925,15 @@ paths:
         - Si l'esdeveniment no és de Barcelona, no té coordenades o WayGo no respon, la resposta és
           `{ "available": false }` (200) i l'app no mostra la secció.
         - La clau de WayGo només es fa servir al servidor: mai arriba a l'app.
+        - Cada punt porta `lat`/`lng` (null si WayGo no en dona) i `origin` és l'esdeveniment, per al mini-mapa.
+        - `points` conté els `limit` punts més propers; `total` i `summary` compten tots els que ha retornat WayGo.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
+        - name: limit
+          in: query
+          required: false
+          description: Nombre màxim de punts a `points` (per defecte 10)
+          schema: { type: integer, minimum: 1, maximum: 30, default: 10 }
       responses:
         '200':
           description: Mobilitat propera (o no disponible)
@@ -935,10 +942,17 @@ paths:
               schema: { $ref: '#/components/schemas/Mobility' }
               example:
                 available: true
+                origin: { lat: 41.387, lng: 2.1701 }
                 summary: { bikeStations: 3, freeSlots: 42, chargingPoints: 2, withinMeters: 500 }
+                total: 5
                 points:
-                  - { type: bike_station, name: "PL. CATALUNYA, 20", address: "PL. CATALUNYA, 20", distanceMeters: 72, mapsUrl: "https://www.google.com/maps/dir/?api=1&destination=41.3864,2.1705", system: Bicing, electricBikes: 11, mechanicalBikes: 0, freeSlots: 19 }
-                  - { type: charging_point, name: "62126022680001", address: "Plaça de Catalunya, 08002 Barcelona", distanceMeters: 5, mapsUrl: "https://www.google.com/maps/dir/?api=1&destination=41.387,2.17", chargers: 3, status: OPEN, speed: Fast, current: "AC/DC" }
+                  - { id: "ev_62126022680001", type: charging_point, name: "62126022680001", address: "Plaça de Catalunya, 08002 Barcelona", distanceMeters: 5, mapsUrl: "https://www.google.com/maps/dir/?api=1&destination=41.387,2.17", lat: 41.387, lng: 2.17, chargers: 3, availableChargers: 2, status: OPEN, speed: Fast, current: "AC/DC" }
+                  - { id: "bicing_1", type: bike_station, name: "PL. CATALUNYA, 20", address: "PL. CATALUNYA, 20", distanceMeters: 72, mapsUrl: "https://www.google.com/maps/dir/?api=1&destination=41.3864,2.1705", lat: 41.3864, lng: 2.1705, system: Bicing, electricBikes: 11, mechanicalBikes: 0, freeSlots: 19 }
+        '400':
+          description: Paràmetre "limit" invàlid
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '404':
           description: No trobat
           content:
@@ -1406,10 +1420,18 @@ components:
         url: { type: string, description: "Enllaç a la pàgina oficial; buit si no n'hi ha" }
     Mobility:
       type: object
-      description: "Com arribar-hi (dades de WayGo, només Barcelona). Si available és false, summary és null i points buit."
-      required: [available, summary, points]
+      description: "Com arribar-hi (dades de WayGo, només Barcelona). Si available és false, origin i summary són null, total és 0 i points buit."
+      required: [available, origin, summary, total, points]
       properties:
         available: { type: boolean }
+        origin:
+          type: object
+          nullable: true
+          description: "Coordenades de l'esdeveniment (centre del mini-mapa)"
+          properties:
+            lat: { type: number }
+            lng: { type: number }
+        total: { type: integer, description: "Punts vàlids retornats per WayGo (abans d'aplicar limit)" }
         summary:
           type: object
           nullable: true
@@ -1423,18 +1445,22 @@ components:
           type: array
           items:
             type: object
-            required: [type, name, address, distanceMeters, mapsUrl]
+            required: [id, type, name, address, distanceMeters, mapsUrl, lat, lng]
             properties:
+              id: { type: string, description: "Identificador del punt a WayGo" }
               type: { type: string, enum: [bike_station, charging_point] }
               name: { type: string }
               address: { type: string }
               distanceMeters: { type: integer }
               mapsUrl: { type: string, description: "Ruta a Google Maps (només https; buit si no n'hi ha)" }
+              lat: { type: number, nullable: true, description: "Per al mini-mapa; null si no se'n coneixen les coordenades" }
+              lng: { type: number, nullable: true }
               system: { type: string, description: "Només estacions: Bicing o AMBici" }
               electricBikes: { type: integer, description: "Només estacions" }
               mechanicalBikes: { type: integer, description: "Només estacions" }
               freeSlots: { type: integer, description: "Només estacions: ancoratges lliures" }
               chargers: { type: integer, description: "Només carregadors" }
+              availableChargers: { type: integer, description: "Només carregadors: connectors disponibles ara" }
               status: { type: string, description: "Només carregadors: OPEN o CLOSE" }
               speed: { type: string, description: "Només carregadors" }
               current: { type: string, description: "Només carregadors" }
