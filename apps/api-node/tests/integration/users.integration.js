@@ -372,3 +372,38 @@ it('esborra les dades dependents i conserva les d’un altre compte', async () =
   expect((await auth(request(app).get('/users/me'), a.token)).status).toBe(401);
   expect((await auth(request(app).get('/users/me'), b.token)).status).toBe(200);
 });
+
+it('separa la previsió del check-in i inclou els actes que se solapen amb el mes', async () => {
+  const { token, user } = (await register('agenda@example.cat')).body;
+  const event = await Event.create({ code: 'CAL', title: 'Mostra', startDate: '2026-11-29', endDate: '2026-12-03' });
+  const going = '/events/' + event._id + '/going';
+  for (let i = 0; i < 2; i++) expect((await auth(request(app).put(going), token)).status).toBe(204);
+  expect((await auth(request(app).get(going), token)).body.going).toBe(true);
+  expect(await Interaction.countDocuments({ userId: user.id, type: 'attended' })).toBe(0);
+  const calendar = () => auth(request(app).get('/users/me/calendar?from=2026-12-01&to=2027-01-01'), token);
+  expect((await calendar()).body.items.map(x => x.title)).toEqual(['Mostra']);
+  await auth(request(app).delete(going), token);
+  expect((await calendar()).body.items).toEqual([]);
+});
+
+it('manté les preferències push independents i restringeix els avisos al destinatari', async () => {
+  const { sendNotification } = await import('../../src/services/notifications.js');
+  const a = (await register('admin@example.cat')).body;
+  const b = (await register('lector@example.cat')).body;
+  const settings = await auth(request(app).patch('/users/me/settings'), b.token).send({ language: 'es', chatMessages: false });
+  expect(settings.body).toEqual({ language: 'es', chatMessages: false, nearbyEvents: true });
+  const submit = jest.fn();
+  expect(await sendNotification(b.user.id, 'chatMessages', {}, submit)).toBe(false);
+  expect(await sendNotification(b.user.id, 'nearbyEvents', {}, submit)).toBe(true);
+  expect(submit).toHaveBeenCalledTimes(1);
+  const url = '/users/' + b.user.id + '/warnings';
+  expect((await auth(request(app).post(url), b.token).send({ text: 'prova' })).status).toBe(403);
+  await User.collection.updateOne({ _id: new mongoose.Types.ObjectId(a.user.id) }, { $set: { role: 'admin' } });
+  const warning = await auth(request(app).post(url), a.token).send({ text: 'prova' });
+  expect(warning.status).toBe(201);
+  expect((await auth(request(app).get('/users/me/warnings'), b.token)).body.items).toHaveLength(1);
+  const read = '/users/me/warnings/' + warning.body.id + '/read';
+  expect((await auth(request(app).put(read), a.token)).status).toBe(404);
+  expect((await auth(request(app).put(read), b.token)).status).toBe(204);
+  expect((await auth(request(app).get('/users/me/warnings'), b.token)).body.items).toEqual([]);
+});

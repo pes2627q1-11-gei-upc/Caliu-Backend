@@ -124,7 +124,8 @@ describe('#39 registre', () => {
     expect((await request(app).get('/users/me').auth(res.body.token, { type: 'bearer' })).status).toBe(200);
     expect(res.headers['cache-control']).toBe('no-store');
     const data = User.create.mock.calls[0][0];
-    expect(Object.keys(data).sort()).toEqual(['_id', 'email', 'passwordHash', 'username']);
+    expect(Object.keys(data).sort()).toEqual(['_id', 'email', 'passwordHash', 'terms', 'username']);
+    expect(data.terms).toEqual({ version: 'test-v1', acceptedAt: expect.any(Date) });
     expect(data.email).toBe(credentials.email);
     expect(data.passwordHash).not.toBe(PASSWORD);
     expect(bcrypt.getRounds(data.passwordHash)).toBe(12);
