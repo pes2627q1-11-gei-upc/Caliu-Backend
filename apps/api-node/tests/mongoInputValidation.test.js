@@ -72,7 +72,7 @@ it.each([
 });
 
 it.each([{ $ne: null }, ['token']])('rebutja un token no textual %p abans de Mongo', async (value) => {
-  await expect(authenticateAccessToken(value)).rejects.toMatchObject({ status: 400 });
+  await expect(authenticateAccessToken(value)).rejects.toMatchObject({ status: 401 });
   expect(User.findById).not.toHaveBeenCalled();
   expect(Session.exists).not.toHaveBeenCalled();
 });

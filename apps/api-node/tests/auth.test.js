@@ -280,7 +280,9 @@ describe('middleware Bearer JWT (a través de logout)', () => {
     const malformed = jwt.sign({ sub: ID, jti: JTI, [claim]: value }, SECRET, {
       algorithm: 'HS256', issuer: 'caliu-api', audience: 'caliu-android', expiresIn: 3600,
     });
-    assertError(await request(app).post('/auth/logout').auth(malformed, { type: 'bearer' }), 400);
+    const res = await request(app).post('/auth/logout').auth(malformed, { type: 'bearer' });
+    assertError(res, 401);
+    expect(res.body).toEqual({ error: 'Sessió no vàlida' });
     expect(User.findById).not.toHaveBeenCalled();
     expect(Session.exists).not.toHaveBeenCalled();
     expect(Session.deleteOne).not.toHaveBeenCalled();

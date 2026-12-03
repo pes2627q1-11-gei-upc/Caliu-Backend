@@ -7,8 +7,8 @@ info:
     - Les dates són ISO 8601 (si envieu zona horària, p. ex. +02:00, el filtre és exacte).
     - Les coordenades van en ordre [longitud, latitud] (GeoJSON).
     - Tots els errors tenen el format { "error": "missatge" }.
-    - Els objectes o arrays als claims sub o jti d'un JWT signat es rebutgen amb 400 abans de consultar MongoDB.
-      Els tokens absents, caducats o amb signatura incorrecta retornen 401.
+    - Els tokens absents o invàlids (inclosos els claims sub o jti amb tipus objecte o array)
+      es rebutgen amb 401 abans de consultar MongoDB.
 servers:
   - url: http://localhost:3000
     description: "Local (Docker Compose). Des de l'emulador Android: http://10.0.2.2:3000"

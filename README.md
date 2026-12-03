@@ -97,8 +97,9 @@ El login compara contrasenyes amb bcrypt (cost 12), també quan el correu no exi
 el hash de farciment es genera una sola vegada per procés abans d'acceptar peticions,
 amb dades aleatòries. No correspon a cap compte ni requereix configuració o secrets nous.
 Les consultes de preferits, xat i autenticació validen els identificadors abans de MongoDB.
-Els objectes o arrays en aquests camps (inclosos els claims `sub` i `jti` d'un JWT signat)
-es rebutgen amb 400; els tokens absents, caducats o amb signatura incorrecta retornen 401.
+Els objectes o arrays als identificadors de preferits i xat es rebutgen amb 400.
+Els tokens absents o invàlids (inclosos els claims `sub` o `jti` amb tipus objecte o array)
+retornen 401; al WebSocket, els claims invàlids tanquen la connexió amb 4004, sense error intern.
 
 El contracte compartit amb el front és [`docs/openapi.yaml`](docs/openapi.yaml).
 
