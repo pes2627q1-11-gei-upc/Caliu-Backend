@@ -16,6 +16,37 @@ servers:
     description: API de Caliu a Render
 
 paths:
+  /auth/register:
+    post:
+      summary: Crea el compte amb la versió dels termes acceptada
+      responses:
+        '201':
+          description: Operació completada
+        '400':
+          description: Dades o versió no vàlides
+        '503':
+          description: Versió sense configurar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                email:
+                  type: string
+                password:
+                  type: string
+                username:
+                  type: string
+                acceptedTermsVersion:
+                  type: string
+              required:
+              - email
+              - password
+              - username
+              - acceptedTermsVersion
   /users/me/settings:
     get:
       summary: Consulta idioma i notificacions

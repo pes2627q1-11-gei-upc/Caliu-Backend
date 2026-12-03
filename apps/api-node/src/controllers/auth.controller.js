@@ -1,3 +1,4 @@
+import { acceptedTerms } from '../domain/terms.js';
 import bcrypt from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
 import mongoose from 'mongoose';
@@ -17,6 +18,7 @@ export async function register(req, res, next) {
   try {
     const { email, password } = validateCredentials(req.body, true);
     const username = normalizeNewUsername(req.body.username);
+    const terms = acceptedTerms(req.body.acceptedTermsVersion);
     const existingUsername = await User.exists({ username }).collation(USERNAME_COLLATION);
     if (existingUsername) throw usernameConflict();
     const config = getAuthConfig();
@@ -28,7 +30,7 @@ export async function register(req, res, next) {
     await Session.create({ userId: _id, jti: session.jti, expiresAt: session.expiresAt });
     let user;
     try {
-      user = await User.create({ _id, email, username, passwordHash });
+      user = await User.create({ _id, email, username, passwordHash, terms });
     } catch (err) {
       try { await Session.deleteOne({ userId: _id, jti: session.jti }); }
       catch { console.error('No s’ha pogut netejar una sessió òrfena'); }
