@@ -35,7 +35,19 @@ de traducció ja identifica un document pendent. Els camps són opcionals al mod
 Un lease temporal per document evita crides duplicades si se solapen execucions.
 Abans de desar es comparen novament els tres originals i el token del lease.
 Una resposta antiga es descarta si el sync ha canviat el text mentrestant.
-Errors de traducció deixen només un codi segur i `nextAttemptAt` (una hora després).
+Errors de traducció deixen un codi segur, el recompte `attempts`, l'instant
+`lastAttemptAt` i `nextAttemptAt`. El primer error espera una hora; el segon,
+un dia; el tercer i els següents, una setmana. El recompte correspon a una
+versió dels originals (`translationJob.sourceHash`): un canvi del text el
+reinicia i permet tornar-ho a provar sense esperar la pausa de la versió antiga.
+Quan la traducció té èxit, s'esborren les metadades dels reintents.
+
+El cursor prioritza els documents sense `lastAttemptAt` (mai intentats) i,
+després, l'intent més antic, amb `_id` com a desempat. Així, deu errors permanents
+no poden consumir indefinidament el pressupost davant de cinc documents nous.
+Els documents antics que encara no tenen aquestes metadades continuen funcionant
+sense migració. Un intent interromput conserva el recompte i es pot recuperar
+quan caduca el lease.
 No s'esborra ni es reverteix l'esdeveniment importat. Un 429 atura la passada;
 no hi ha reintents HTTP ocults. Les passades següents recuperen els pendents.
 Els errors de MongoDB/configuració sí que fan acabar la comanda amb error.
