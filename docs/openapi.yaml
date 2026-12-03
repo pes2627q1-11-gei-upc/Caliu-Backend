@@ -70,14 +70,14 @@ paths:
     - name: from
       in: query
       required: true
-      description: Inici inclòs, UTC
+      description: Primer dia inclòs, en hora de Barcelona (Europe/Madrid)
       schema:
         type: string
         format: date
     - name: to
       in: query
       required: true
-      description: Final exclòs, UTC
+      description: Dia final exclòs, en hora de Barcelona (Europe/Madrid)
       schema:
         type: string
         format: date
