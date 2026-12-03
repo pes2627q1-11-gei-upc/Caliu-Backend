@@ -14,6 +14,57 @@ servers:
     description: API de Caliu a Render
 
 paths:
+  /users/me/settings:
+    get:
+      summary: Consulta idioma i notificacions
+      responses:
+        '200':
+          description: Operació completada
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  nearbyEvents:
+                    type: boolean
+                  chatMessages:
+                    type: boolean
+        '401':
+          description: Sessió no vàlida
+      security:
+      - bearerAuth: []
+    patch:
+      summary: Modifica els camps indicats
+      responses:
+        '200':
+          description: Operació completada
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  nearbyEvents:
+                    type: boolean
+                  chatMessages:
+                    type: boolean
+        '401':
+          description: Sessió no vàlida
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                nearbyEvents:
+                  type: boolean
+                chatMessages:
+                  type: boolean
   /users/me/calendar:
     parameters:
     - name: from
