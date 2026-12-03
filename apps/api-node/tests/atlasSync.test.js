@@ -214,7 +214,8 @@ describe('trigger d\'Atlas: execució completa (exports)', () => {
 
     expect(result.status).toBe('success');
     expect(calls.dbs).toEqual(['Caliu']);
-    expect(calls.collections).toEqual(['esdeveniments']);
+    expect(calls.collections.sort()).toEqual(['esdeveniments', 'estatSincronitzacio']); // dades + estat de la ingesta
+    expect(calls.bulk).toHaveLength(1);
     expect(calls.collections).not.toContain('events');
   });
 
@@ -258,10 +259,12 @@ describe('trigger d\'Atlas: execució completa (exports)', () => {
     expect(empty.calls.bulk).toHaveLength(0);
   });
 
-  it('si l\'API de la Generalitat falla, llança l\'error i no escriu res (ni parcialment)', async () => {
+  it('si l\'API de la Generalitat falla, llança l\'error, no escriu res (ni parcialment) i no reintenta fins demà', async () => {
     const { context, calls } = fakeContext([rawPage(1000), []], { statuses: [200, 500] });
     await expect(loadTrigger(context).run()).rejects.toThrow(/500/);
     expect(calls.bulk).toHaveLength(0);
+    expect(calls.state).toMatchObject({ status: 'failed', attempts: 1, nextRetryAt: null });
+    expect(calls.state.lastError).toMatch(/500/);
   });
 
   it('un element estrany no tomba tota la sincronització', async () => {
@@ -270,5 +273,150 @@ describe('trigger d\'Atlas: execució completa (exports)', () => {
     expect(result.esdeveniments_processats).toBe(2);
     expect(result.saltats).toEqual({ error_inesperat: 1 });
     expect(calls.bulk).toHaveLength(1);
+  });
+});
+
+describe('trigger d\'Atlas: reintents si l\'API de la Generalitat està saturada (#278)', () => {
+  const at = (hhmmss, day = '2026-12-02') => new Date(`${day}T${hhmmss}Z`);
+  const rawPage = (n) => Array.from({ length: n }, (_, i) => item(i));
+  const run = async (when, pages, options, args) => {
+    jest.setSystemTime(when);
+    const fake = fakeContext(pages, options);
+    const result = await loadTrigger(fake.context).run(args);
+    return { result, calls: fake.calls };
+  };
+
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate', 'setTimeout'] });
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it.each([429, 502, 503, 504])('un %i reprograma la ingesta 30 minuts més tard sense llançar error ni escriure res', async (status) => {
+    const { result, calls } = await run(at('04:00:05'), [[]], { statuses: [status] });
+
+    expect(result).toEqual({
+      status: 'retry_scheduled', intents: 1, proper_intent: '2026-12-02T04:30:05.000Z', motiu: `L'API està saturada (${status})`,
+    });
+    expect(calls.bulk).toHaveLength(0);
+    expect(calls.state).toMatchObject({
+      _id: 'daily_agenda_sync', day: '2026-12-02', status: 'retry_scheduled', attempts: 1, nextRetryAt: at('04:30:05'),
+    });
+    expect(calls.stateWrites[0].options).toEqual({ upsert: true });
+  });
+
+  it('una connexió tallada o un temps esgotat també es reprograma', async () => {
+    const { result } = await run(at('04:00:00'), [], { statuses: ['throw'] });
+    expect(result).toMatchObject({ status: 'retry_scheduled', motiu: expect.stringMatching(/No s'ha pogut connectar.*timeout/) });
+  });
+
+  it('si la saturació arriba a mitja paginació, no es desa res', async () => {
+    const { result, calls } = await run(at('04:00:00'), [rawPage(1000), []], { statuses: [200, 503] });
+    expect(result.status).toBe('retry_scheduled');
+    expect(calls.urls).toHaveLength(2);
+    expect(calls.bulk).toHaveLength(0);
+  });
+
+  it('abans de l\'hora del reintent, el cron no torna a cridar l\'API', async () => {
+    const state = { _id: 'daily_agenda_sync', day: '2026-12-02', status: 'retry_scheduled', attempts: 1, nextRetryAt: at('05:30:00') };
+    const { result, calls } = await run(at('05:00:00'), [rawPage(3)], { state });
+
+    expect(result).toEqual({ status: 'waiting', proper_intent: '2026-12-02T05:30:00.000Z' });
+    expect(calls.urls).toHaveLength(0);
+    expect(calls.stateWrites).toHaveLength(0);
+  });
+
+  it('el reintent es fa al tick del cron encara que arribi uns segons abans de l\'hora calculada', async () => {
+    const state = { _id: 'daily_agenda_sync', day: '2026-12-02', status: 'retry_scheduled', attempts: 1, nextRetryAt: at('04:30:05') };
+    const { result, calls } = await run(at('04:30:00'), [rawPage(3)], { state });
+
+    expect(result).toMatchObject({ status: 'success', intents: 2, esdeveniments_processats: 3 });
+    expect(calls.bulk).toHaveLength(1);
+    expect(calls.state).toMatchObject({ status: 'success', attempts: 2, nextRetryAt: null, lastError: null });
+  });
+
+  it('l\'espera es dobla a cada intent i es desisteix si el reintent sortiria de la franja de matinada', () => {
+    expect(T.planRetry(1, at('04:00:00'), null)).toEqual(at('04:30:00'));
+    expect(T.planRetry(2, at('04:30:00'), null)).toEqual(at('05:30:00'));
+    expect(T.planRetry(3, at('05:30:00'), null)).toBeNull(); // 07:30 UTC ja no és hora vall
+    expect(T.planRetry(1, at('06:30:00'), null)).toBeNull(); // 07:00 UTC: cap tick del cron no el faria
+  });
+
+  it('no programa cap reintent després de l\'últim tick del cron (06:30 UTC + el marge)', () => {
+    // Retry-After de 2 h 10 min a les 04:30 -> 06:40: el cron ja no s'executa i quedaria pendent per sempre.
+    expect(T.planRetry(2, at('04:30:00'), (2 * 60 + 10) * 60000)).toBeNull();
+    // 06:35 encara entra: el tick de les 06:30 el fa gràcies al marge de 5 minuts.
+    expect(T.planRetry(1, at('05:00:00'), (60 + 35) * 60000)).toEqual(at('06:35:00'));
+    expect(T.skipReason({ day: '2026-12-02', status: 'retry_scheduled', nextRetryAt: at('06:35:00') }, at('06:30:00')))
+      .toBeNull();
+  });
+
+  it('un Retry-After que cauria després de l\'últim tick desisteix i ho deixa als logs d\'Atlas', async () => {
+    const state = { _id: 'daily_agenda_sync', day: '2026-12-02', status: 'retry_scheduled', attempts: 1, nextRetryAt: at('04:30:00') };
+    jest.setSystemTime(at('04:30:00'));
+    const fake = fakeContext([[]], { statuses: [429], headers: [{ 'Retry-After': ['7800'] }], state });
+    await expect(loadTrigger(fake.context).run()).rejects.toThrow(/després de 2 intents; es tornarà a provar demà/);
+    expect(fake.calls.state).toMatchObject({ status: 'gave_up', attempts: 2, nextRetryAt: null });
+  });
+
+  it('respecta el Retry-After de l\'API, amb un màxim de 3 hores', () => {
+    expect(T.planRetry(1, at('04:00:00'), 3600 * 1000)).toEqual(at('05:00:00'));
+    expect(T.planRetry(1, at('04:00:00'), 60 * 1000)).toEqual(at('04:30:00')); // mai menys que l'espera base
+    expect(T.planRetry(1, at('00:00:00'), 24 * 3600 * 1000)).toEqual(at('03:00:00'));
+  });
+
+  it('llegeix el Retry-After en segons o com a data, sense distingir majúscules', async () => {
+    expect(T.parseRetryAfterMs('120', 0)).toBe(120000);
+    expect(T.parseRetryAfterMs('Wed, 02 Dec 2026 05:00:00 GMT', at('04:00:00').getTime())).toBe(3600000);
+    expect(T.parseRetryAfterMs('demà', 0)).toBeNull();
+    expect(T.parseRetryAfterMs(undefined, 0)).toBeNull();
+
+    const { result } = await run(at('04:00:00'), [[]], { statuses: [429], headers: [{ 'retry-after': ['3600'] }] });
+    expect(result.proper_intent).toBe('2026-12-02T05:00:00.000Z');
+  });
+
+  it('si l\'últim reintent de la franja també falla, llança l\'error i no ho torna a provar fins demà', async () => {
+    const state = { _id: 'daily_agenda_sync', day: '2026-12-02', status: 'retry_scheduled', attempts: 2, nextRetryAt: at('05:30:00') };
+    jest.setSystemTime(at('05:30:00'));
+    const first = fakeContext([[]], { statuses: [503], state });
+    await expect(loadTrigger(first.context).run()).rejects.toThrow(/després de 3 intents; es tornarà a provar demà/);
+    expect(first.calls.state).toMatchObject({ status: 'gave_up', attempts: 3, nextRetryAt: null });
+
+    const { result, calls } = await run(at('06:00:00'), [rawPage(3)], { state: first.calls.state });
+    expect(result).toEqual({ status: 'skipped', motiu: 'gave_up' });
+    expect(calls.urls).toHaveLength(0);
+  });
+
+  it('un cop sincronitzat, la resta de ticks del dia no fan res; l\'endemà es torna a començar', async () => {
+    const state = { _id: 'daily_agenda_sync', day: '2026-12-02', status: 'success', attempts: 2 };
+    const same = await run(at('06:30:00'), [rawPage(3)], { state });
+    expect(same.result).toEqual({ status: 'already_done' });
+    expect(same.calls.urls).toHaveLength(0);
+
+    const next = await run(at('04:00:00', '2026-12-03'), [rawPage(3)], { state });
+    expect(next.result).toMatchObject({ status: 'success', intents: 1 });
+    expect(next.calls.state).toMatchObject({ day: '2026-12-03', attempts: 1, status: 'success' });
+  });
+
+  it('un error no temporal del mateix dia tampoc es reintenta', async () => {
+    const state = { _id: 'daily_agenda_sync', day: '2026-12-02', status: 'failed', attempts: 1 };
+    const { result, calls } = await run(at('04:30:00'), [rawPage(3)], { state });
+    expect(result).toEqual({ status: 'skipped', motiu: 'failed' });
+    expect(calls.urls).toHaveLength(0);
+  });
+
+  it('una execució manual amb { force: true } sincronitza igualment', async () => {
+    const state = { _id: 'daily_agenda_sync', day: '2026-12-02', status: 'gave_up', attempts: 3 };
+    const { result, calls } = await run(at('12:00:00'), [rawPage(3)], { state }, { force: true });
+    expect(result).toMatchObject({ status: 'success', intents: 4 });
+    expect(calls.bulk).toHaveLength(1);
+  });
+
+  it('un estat amb una data de reintent no vàlida no bloqueja la ingesta', () => {
+    const state = { day: '2026-12-02', status: 'retry_scheduled', nextRetryAt: 'x' };
+    expect(T.skipReason(state, at('04:30:00'))).toBeNull();
   });
 });
