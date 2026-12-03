@@ -396,3 +396,29 @@ it('manté les preferències push independents i restringeix els avisos al desti
   expect((await auth(request(app).put(read), b.token)).status).toBe(204);
   expect((await auth(request(app).get('/users/me/warnings'), b.token)).body.items).toEqual([]);
 });
+
+it('esborra les dades dependents i conserva les d’un altre compte', async () => {
+  const { default: Follow } = await import('../../src/models/Follow.js');
+  const { default: Warning } = await import('../../src/models/Warning.js');
+  const { default: Chat } = await import('../../src/models/SessioXatbot.js');
+  const { default: Message } = await import('../../src/models/MissatgeXatbot.js');
+  const a = (await register('personaA@example.cat')).body;
+  const b = (await register('personaB@example.cat')).body;
+  const userId = a.user.id;
+  const other = b.user.id;
+  const eventId = new mongoose.Types.ObjectId();
+  await Interaction.create([{ userId, eventId, type: 'favorite' }, { userId: other, eventId, type: 'favorite' }]);
+  await Follow.create([{ follower: userId, followed: other }, { follower: other, followed: userId }]);
+  const chat = await Chat.create({ userId });
+  await Message.create({ sessionId: chat._id, role: 'user', content: 'privat' });
+  await Warning.create({ recipient: userId, sender: other, text: 'prova' });
+  expect((await auth(request(app).delete('/users/me'), a.token).send({ password: PASSWORD })).status).toBe(204);
+  for (const [model, filter] of [[User, { _id: userId }], [Session, { userId }], [Interaction, { userId }],
+    [Chat, { userId }], [Message, { sessionId: chat._id }], [Warning, { recipient: userId }],
+    [Follow, { $or: [{ follower: userId }, { followed: userId }] }]]) {
+    expect(await model.countDocuments(filter)).toBe(0);
+  }
+  expect(await Interaction.countDocuments({ userId: other })).toBe(1);
+  expect((await auth(request(app).get('/users/me'), a.token)).status).toBe(401);
+  expect((await auth(request(app).get('/users/me'), b.token)).status).toBe(200);
+});
