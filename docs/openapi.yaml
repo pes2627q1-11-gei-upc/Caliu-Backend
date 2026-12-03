@@ -1057,7 +1057,7 @@ paths:
         - si envia `accuracy`, la precisió del GPS és de 100 m o millor.
 
         És idempotent: el primer check-in respon 201 i els següents 200, amb l'hora del primer.
-        L'assistència compta per a l'historial, els assoliments i les assistències comunes del perfil públic
+        El check-in compta immediatament per als assoliments. Compta per a l’historial d’actes acabats i les assistències comunes
         un cop l'esdeveniment ha acabat.
       security: [{ bearerAuth: [] }]
       parameters:
