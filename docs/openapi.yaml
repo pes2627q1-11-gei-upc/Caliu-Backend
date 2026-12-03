@@ -14,6 +14,88 @@ servers:
     description: API de Caliu a Render
 
 paths:
+  /users/me/warnings/{id}/read:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+    put:
+      summary: Marca un avís propi com a llegit
+      responses:
+        '204':
+          description: Operació completada
+        '401':
+          description: Sessió no vàlida
+      security:
+      - bearerAuth: []
+  /users/me/warnings:
+    get:
+      summary: Llista els avisos pendents
+      responses:
+        '200':
+          description: Operació completada
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      properties:
+                        _id:
+                          type: string
+                        text:
+                          type: string
+                        createdAt:
+                          type: string
+        '401':
+          description: Sessió no vàlida
+      security:
+      - bearerAuth: []
+  /users/{id}/warnings:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+    post:
+      summary: Envia un avís com a administrador
+      responses:
+        '201':
+          description: Operació completada
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+        '403':
+          description: Cal ser administrador
+        '401':
+          description: Sessió no vàlida
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                text:
+                  type: string
+              required:
+              - text
   /auth/google:
     post:
       summary: Verifica el token i obre una sessió Caliu. Per a comptes nous calen username i acceptedTermsVersion.
