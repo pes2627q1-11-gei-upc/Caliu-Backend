@@ -9,6 +9,7 @@ import SessioXatbot from './models/SessioXatbot.js';
 import MissatgeXatbot from './models/MissatgeXatbot.js';
 import XatEsdeveniment from './models/XatEsdeveniment.js';
 import { initializeUserIndexes } from './config/userIndexes.js';
+import { initializeEventIndexes } from './config/eventIndexes.js';
 import { attachRealtimeServer } from './sockets/realtime.js';
 import { scheduleDailyEventArchive } from './jobs/archiveEvents.js';
 import { scheduleDailyEventChats } from './jobs/eventChats.js';
@@ -19,6 +20,8 @@ async function start() {
   getAuthConfig();
   await connectDB();
   await initializeUserIndexes();
+  // Índex únic del codi oficial: és el que impedeix duplicats si dues sincronitzacions coincideixen (#284).
+  await initializeEventIndexes();
   await Interaction.createIndexes();
   await Follow.createIndexes();
   await seedAchievements();
