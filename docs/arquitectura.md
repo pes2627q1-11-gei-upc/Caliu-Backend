@@ -16,7 +16,7 @@ flowchart LR
 | App mòbil | Caliu-FrontEnd | Mapa, cerca, fitxa; consumeix només l’API |
 | api-node | `apps/api-node` | REST i proxy autenticat cap al servei Python |
 | python-service | `apps/python-service` | Servei auxiliar intern a Docker |
-| MongoDB | Compose o Atlas | Col·leccions `esdeveniments`, `sessionsXatbot` i `missatgesXatbot` |
+| MongoDB | Compose o Atlas | Col·leccions `esdeveniments`, `xatsEsdeveniment`, `sessionsXatbot` i `missatgesXatbot` |
 | Ingesta | Atlas Trigger + `docs/atlas/` | Omple la BD des de dades obertes |
 
 ## Contracte
