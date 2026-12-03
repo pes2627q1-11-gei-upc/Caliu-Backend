@@ -358,3 +358,18 @@ it('separa la previsió del check-in i inclou els actes que se solapen amb el me
   await auth(request(app).delete(going), token);
   expect((await calendar()).body.items).toEqual([]);
 });
+
+it('un check-in verificat compta només una vegada i activa el llindar per etiqueta', async () => {
+  const { seedAchievements } = await import('../../src/domain/achievementCatalog.js');
+  await seedAchievements();
+  const { token } = (await register('museus@example.cat')).body;
+  for (let i = 1; i <= 3; i++) {
+    const event = await Event.create({ code: 'MUSEU' + i, title: 'Mostra', startDate: new Date(Date.now() - 60000),
+      endDate: new Date(Date.now() + 60000), location: { type: 'Point', coordinates: [2, 41] }, tags: ['exposició'] });
+    const check = () => auth(request(app).post('/events/' + event._id + '/check-in'), token).send({ lat: 41, lng: 2 });
+    expect((await check()).status).toBe(201);
+    expect((await check()).status).toBe(200);
+    const result = await auth(request(app).get('/achievements'), token);
+    expect(result.body.items.find(x => x.id === 'museums')).toMatchObject({ progress: i, unlocked: i === 3 });
+  }
+});
