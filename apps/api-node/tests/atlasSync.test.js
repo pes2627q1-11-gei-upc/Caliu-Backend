@@ -22,6 +22,71 @@ describe('trigger d\'Atlas: casos "golden"', () => {
   });
 });
 
+describe('trigger d\'Atlas: neteja de textos, preus i coordenades abans de desar (#282)', () => {
+  it('unifica la codificació Unicode (NFC) perquè les cerques trobin el mateix text', () => {
+    const decomposed = 'Exposicio\u0301 de cera\u0300mica';
+    expect(T.cleanText(decomposed)).toBe('Exposició de ceràmica');
+    expect(T.normalizeItem(item(1, { denominaci: decomposed })).doc.title).toBe('Exposició de ceràmica');
+  });
+
+  it('elimina els caràcters invisibles i converteix els espais especials en espais normals', () => {
+    expect(T.cleanText('\ufeffCon\u200bcert\u00ad de\u0007 Nadal')).toBe('Concert de Nadal');
+    expect(T.cleanText('Sant\u00a0Cugat\u202fdel\u2009Vallès')).toBe('Sant Cugat del Vallès');
+    expect(T.cleanText('Sant&nbsp;Cugat')).toBe('Sant Cugat');
+  });
+
+  it('normalitza els salts de línia sense espais als extrems de cada línia', () => {
+    expect(T.cleanText('Línia 1 \r\n  Línia 2\r\r\n\n\nLínia 3  ')).toBe('Línia 1\nLínia 2\n\nLínia 3');
+  });
+
+  it.each([
+    ['Preu: 1.200 €', 1200], ['1.200,50 €', 1200.5], ['Entrada: 12.50 €', 12.5], ['€ 1.500', 1500],
+    ['Preu: 12,555 €', 12.56], ['Preu: 21.200 €', 21200],
+  ])('parsePrice(%j) = %j (separador de milers i cèntims)', (text, expected) => {
+    expect(T.parsePrice(text, 'No')).toBe(expected);
+  });
+
+  it('accepta coordenades amb coma decimal i les arrodoneix a 6 decimals', () => {
+    const { doc } = T.normalizeItem(item(1, { latitud: '41,3851234', longitud: ' 2,1734035 ' }));
+    expect(doc.location.coordinates).toEqual([2.173404, 41.385123]);
+  });
+
+  it('corregeix la latitud i la longitud invertides', () => {
+    const { doc } = T.normalizeItem(item(1, { latitud: '2.1734', longitud: '41.3851' }));
+    expect(doc.location.coordinates).toEqual([2.1734, 41.3851]);
+  });
+
+  it.each([['41.38abc', '2.17'], ['', '2.17'], ['  ', '2.17'], ['41.38', null], ['41.38', '2.17.5']])(
+    'descarta coordenades que no són un número (%j, %j)',
+    (latitud, longitud) => {
+      expect(T.normalizeItem(item(1, { latitud, longitud }))).toEqual({ skip: 'sense_coordenades' });
+    },
+  );
+
+  it('una coordenada fora de Catalunya, encara que s\'inverteixi, es continua descartant', () => {
+    expect(T.normalizeItem(item(1, { latitud: '48.85', longitud: '2.35' }))).toEqual({ skip: 'fora_de_catalunya' });
+  });
+
+  it.each([
+    ['  Info@Museu.CAT ', 'info@museu.cat'], ['mailto:info@museu.cat', 'info@museu.cat'],
+    ['info@museu.cat; reserves@museu.cat', 'info@museu.cat'], ['no és un correu', ''], ['info@museu', ''],
+    [undefined, ''],
+  ])('normalitza el correu %j -> %j', (email, expected) => {
+    expect(T.normalizeItem(item(1, { email })).doc.email).toBe(expected);
+  });
+
+  it('neteja el municipi i la comarca en text pla', () => {
+    const { doc } = T.normalizeItem(item(1, { municipi: '  Sant&nbsp;Cugat  del Vallès ', comarca: 'Vallès\u200b Occidental' }));
+    expect(doc.municipality).toBe('Sant Cugat del Vallès');
+    expect(doc.comarca).toBe('Vallès Occidental');
+  });
+
+  it('no repeteix etiquetes que només canvien de majúscules o espais', () => {
+    const { doc } = T.normalizeItem(item(1, { tags_categor_es: 'Teatre, teatre ,agenda:categories/teatre,Infantil' }));
+    expect(doc.tags).toEqual(['Teatre', 'Infantil']);
+  });
+});
+
 describe('trigger d\'Atlas: normalització', () => {
   it('EVENT_CATEGORIES coincideix amb el que serveix l\'API', () => {
     expect(T.EVENT_CATEGORIES).toEqual(EVENT_CATEGORIES);

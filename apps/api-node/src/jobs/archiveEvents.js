@@ -1,4 +1,5 @@
 import Event from '../models/Event.js';
+import { msUntilNextDailyRun, scheduleDailyJob } from './dailySchedule.js';
 
 // Arxivat diari dels esdeveniments acabats (#285).
 //
@@ -10,7 +11,6 @@ import Event from '../models/Event.js';
 // sincronitza l'agenda (docs/atlas/daily_agenda_sync.js). En arrencar també, perquè el pla gratuït de
 // Render adorm el servei i el temporitzador no sempre arriba a l'hora.
 export const DAILY_RUN_UTC = Object.freeze({ hour: 4, minute: 30 });
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Arxiva els esdeveniments amb data de fi anterior a `now` i desarxiva els que el trigger ha allargat
@@ -34,21 +34,7 @@ export async function archiveFinishedEvents(now = new Date()) {
 
 // Mil·lisegons fins a la propera execució diària (sempre en el futur, mai 0).
 export function msUntilNextRun(now) {
-  const next = new Date(now);
-  next.setUTCHours(DAILY_RUN_UTC.hour, DAILY_RUN_UTC.minute, 0, 0);
-  if (next <= now) next.setTime(next.getTime() + DAY_MS);
-  return next - now;
-}
-
-// Una execució fallida (p. ex. MongoDB caigut) només es registra: es torna a provar l'endemà.
-async function runSafely(run, clock) {
-  try {
-    const { archived, restored } = await run(clock());
-    console.log(`Arxivat d'esdeveniments: ${archived} arxivats, ${restored} desarxivats`);
-  } catch (err) {
-    // Sense el missatge: els errors del driver poden contenir la URI de MongoDB.
-    console.error('Error en arxivar esdeveniments:', err?.name ?? 'Error');
-  }
+  return msUntilNextDailyRun(now, DAILY_RUN_UTC);
 }
 
 /**
@@ -56,26 +42,11 @@ async function runSafely(run, clock) {
  * Retorna `stop()` i `firstRun` (la promesa de l'execució immediata, útil per als tests).
  */
 export function scheduleDailyEventArchive({ run = archiveFinishedEvents, clock = () => new Date() } = {}) {
-  let timer;
-  let stopped = false;
-
-  function scheduleNext() {
-    if (stopped) return;
-    timer = setTimeout(async () => {
-      await runSafely(run, clock);
-      scheduleNext();
-    }, msUntilNextRun(clock()));
-    // El temporitzador no ha de mantenir viu el procés per si sol.
-    timer.unref();
-  }
-
-  const firstRun = runSafely(run, clock);
-  scheduleNext();
-  return {
-    firstRun,
-    stop() {
-      stopped = true;
-      clearTimeout(timer);
-    },
-  };
+  return scheduleDailyJob({
+    at: DAILY_RUN_UTC,
+    run,
+    clock,
+    describe: ({ archived, restored }) => `Arxivat d'esdeveniments: ${archived} arxivats, ${restored} desarxivats`,
+    errorMessage: 'Error en arxivar esdeveniments:',
+  });
 }
