@@ -77,7 +77,7 @@ const categoryKey = (value) => value.trim().normalize('NFC').toLocaleLowerCase('
 const categories = new Map(EVENT_CATEGORIES.map((value) => [categoryKey(value), value]));
 
 export function validatePreferences(body) {
-  validateFields(body, ['preferences', 'proximitatKm']);
+  validateFields(body, ['preferences', 'proximitatKm', 'tags']);
   if (!Array.isArray(body.preferences) || body.preferences.length > 30) {
     throw invalid('preferences ha de ser una llista de com a màxim 30 elements');
   }
@@ -106,4 +106,15 @@ export function validateProximitatKm(value) {
     throw invalid('proximitatKm ha de ser un número entre 0.1 i 500, o null');
   }
   return value;
+}
+
+export function validateTags(tags) {
+  if (!Array.isArray(tags) || tags.length > 30) throw invalid('Llista d’etiquetes no vàlida');
+  const normalized = tags.map(tag => {
+    if (typeof tag !== 'string') throw invalid('Etiqueta no vàlida');
+    const value = categoryKey(tag);
+    if (!value || [...value].length > 50 || /[\p{Cc}\p{Cf}]/u.test(value)) throw invalid('Etiqueta no vàlida');
+    return value;
+  });
+  return [...new Set(normalized)];
 }

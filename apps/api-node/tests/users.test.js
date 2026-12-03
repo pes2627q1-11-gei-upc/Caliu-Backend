@@ -133,14 +133,14 @@ describe('#34 perfil propi', () => {
 
 describe('#37 preferències', () => {
   it('consulta, substitueix, normalitza, deduplica i elimina les preferències pròpies', async () => {
-    expect((await auth(request(app).get('/users/me/preferences'))).body).toEqual({ preferences: [], proximitatKm: null });
+    expect((await auth(request(app).get('/users/me/preferences'))).body).toEqual({ tags: [], preferences: [], proximitatKm: null });
     const res = await auth(request(app).put('/users/me/preferences').send({ preferences: [' Música ', 'música', 'Teatre', 'Mu\u0301sica'] }));
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ preferences: ['Música', 'Teatre'], proximitatKm: null });
+    expect(res.body).toEqual({ tags: [], preferences: ['Música', 'Teatre'], proximitatKm: null });
     expect((await auth(request(app).get('/users/me/preferences'))).body).toEqual(res.body);
-    expect((await auth(request(app).put('/users/me/preferences').send({ preferences: ['Arts'] }))).body).toEqual({ preferences: ['Arts'], proximitatKm: null });
-    expect((await auth(request(app).put('/users/me/preferences').send({ preferences: [] }))).body).toEqual({ preferences: [], proximitatKm: null });
-    expect((await auth(request(app).get('/users/me/preferences'))).body).toEqual({ preferences: [], proximitatKm: null });
+    expect((await auth(request(app).put('/users/me/preferences').send({ preferences: ['Arts'] }))).body).toEqual({ tags: [], preferences: ['Arts'], proximitatKm: null });
+    expect((await auth(request(app).put('/users/me/preferences').send({ preferences: [] }))).body).toEqual({ tags: [], preferences: [], proximitatKm: null });
+    expect((await auth(request(app).get('/users/me/preferences'))).body).toEqual({ tags: [], preferences: [], proximitatKm: null });
     expect(users[OTHER_ID].preferences).toEqual([]);
     expect(User.findOneAndUpdate).toHaveBeenLastCalledWith(
       { _id: ID }, { $set: { preferences: [] } }, { new: true, runValidators: true },
@@ -171,16 +171,16 @@ describe('#123 proximitatKm', () => {
   it('desa, consulta i esborra el radi d\'activitat propi', async () => {
     const res = await put({ preferences: ['Teatre'], proximitatKm: 12.5 });
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ preferences: ['Teatre'], proximitatKm: 12.5 });
+    expect(res.body).toEqual({ tags: [], preferences: ['Teatre'], proximitatKm: 12.5 });
     expect((await auth(request(app).get('/users/me/preferences'))).body).toEqual(res.body);
-    expect((await put({ preferences: ['Teatre'], proximitatKm: null })).body).toEqual({ preferences: ['Teatre'], proximitatKm: null });
+    expect((await put({ preferences: ['Teatre'], proximitatKm: null })).body).toEqual({ tags: [], preferences: ['Teatre'], proximitatKm: null });
     expect(users[OTHER_ID].proximitatKm).toBeUndefined();
   });
 
   it('manté el radi si només es canvien les categories', async () => {
     await put({ preferences: [], proximitatKm: 30 });
     const res = await put({ preferences: ['Arts'] });
-    expect(res.body).toEqual({ preferences: ['Arts'], proximitatKm: 30 });
+    expect(res.body).toEqual({ tags: [], preferences: ['Arts'], proximitatKm: 30 });
     expect(User.findOneAndUpdate).toHaveBeenLastCalledWith(
       { _id: ID }, { $set: { preferences: ['Arts'] } }, { new: true, runValidators: true },
     );
