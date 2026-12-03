@@ -2,6 +2,16 @@ import mongoose from 'mongoose';
 
 const { Schema } = mongoose;
 
+const translatedTextSchema = new Schema({ text: String, sourceHash: String }, { _id: false });
+const translatedFieldsSchema = new Schema({
+  title: translatedTextSchema,
+  description: translatedTextSchema,
+  schedule: translatedTextSchema,
+}, { _id: false });
+const translationsSchema = new Schema({
+  ca: translatedFieldsSchema, es: translatedFieldsSchema, en: translatedFieldsSchema,
+}, { _id: false });
+
 // Ubicació com a GeoJSON Point. ATENCIÓ: l'ordre és [longitud, latitud].
 // (A l'UML era una classe "Ubicació" pertanyent a un únic Esdeveniment -> aquí va embeguda.)
 const pointSchema = new Schema(
@@ -25,6 +35,15 @@ const eventSchema = new Schema(
     code: { type: String, required: true, unique: true, trim: true }, // codi de l'agenda cultural
     title: { type: String, required: true, trim: true },
     description: { type: String, default: '' },
+    // Opcionals: un document anterior a aquesta funcionalitat ja és candidat al job.
+    sourceLanguage: { type: String, enum: ['ca', 'es', 'en'] },
+    sourceHash: String,
+    translations: translationsSchema,
+    translationJob: new Schema({
+      sourceHash: String, errorCode: String, nextAttemptAt: Date,
+      attempts: { type: Number, min: 1 }, lastAttemptAt: Date,
+      leaseToken: String, leaseUntil: Date,
+    }, { _id: false }),
 
     startDate: { type: Date, required: true },
     endDate: { type: Date }, // si falta, es posa igual que startDate
@@ -68,5 +87,6 @@ eventSchema.index({ startDate: 1, endDate: 1 });
 eventSchema.index({ categories: 1 });
 
 // ÚNICA col·lecció de la base de dades: `esdeveniments`. L'omple el trigger d'Atlas
-// (docs/atlas/daily_agenda_sync.js) directament amb aquest esquema. Si es canvia aquí, cal canviar-ho allà.
+// (docs/atlas/daily_agenda_sync.js) amb els camps d'ingesta. El job de traduccions
+// manté sourceLanguage, sourceHash, translations i translationJob separadament.
 export default mongoose.model('Event', eventSchema, 'esdeveniments');

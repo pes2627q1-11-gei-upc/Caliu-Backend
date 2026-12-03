@@ -10,9 +10,11 @@
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
     "test:coverage": "node --experimental-vm-modules node_modules/jest/bin/jest.js --coverage",
     "test:integration": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --testRegex=users.integration.js$",
+    "test:translations:integration": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --testRegex=eventTranslations.integration.js$",
     "users:audit": "node src/scripts/auditUsers.js",
     "recommender:weights": "node src/scripts/recommenderWeights.js",
     "seed": "node src/scripts/seed.js",
+    "events:translate": "node src/scripts/translateEvents.js",
     "seed:clear": "node src/scripts/seed.js --clear"
   },
   "dependencies": {

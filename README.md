@@ -138,6 +138,9 @@ Caliu-Backend/
 
 ## Tests
 
+Traduccions persistides d'esdeveniments (job diari, backfill, quota i proves):
+[guia de traduccions](docs/event-translations.md).
+
 ```powershell
 # api-node
 cd apps/api-node
