@@ -12,7 +12,9 @@ const userSchema = new mongoose.Schema(
     avatarBytes: { type: Buffer, select: false },
     resetDigest: { type: String, select: false },
     resetExpiresAt: { type: Date, select: false },
-    passwordHash: { type: String, required: true, select: false },
+    googleSubject: { type: String, unique: true, sparse: true },
+    displayName: String,
+    passwordHash: { type: String, required() { return !this.googleSubject; }, select: false },
     sessionVersion: { type: Number, default: 0 },
     username: {
       type: String,

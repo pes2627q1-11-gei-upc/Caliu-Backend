@@ -45,7 +45,7 @@ export async function login(req, res, next) {
     const config = getAuthConfig();
     const user = await User.findOne({ email }).select('+passwordHash');
     const matches = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
-    if (!user || !matches) {
+    if (!user?.passwordHash || !matches) {
       return res.status(401).json({ error: 'Credencials incorrectes' });
     }
     const session = prepareSession(user._id, config, user.sessionVersion);
