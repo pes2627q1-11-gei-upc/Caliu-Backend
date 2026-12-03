@@ -298,7 +298,7 @@ paths:
         '403':
           description: Cal confirmar la contrasenya per vincular el compte
         '409':
-          description: Conflicte de vinculació o username
+          description: GOOGLE_REGISTRATION_REQUIRED si cal triar username i acceptar els termes, o conflicte de vinculació
         '503':
           description: OAuth sense configurar
       requestBody:

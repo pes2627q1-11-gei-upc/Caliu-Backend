@@ -1,3 +1,4 @@
+import { exclusiveDeletion } from '../services/accountWrites.js';
 import User from '../models/User.js';
 import Interaction from '../models/Interaction.js';
 import Follow from '../models/Follow.js';
@@ -7,18 +8,24 @@ import MissatgeXatbot from '../models/MissatgeXatbot.js';
 import Warning from '../models/Warning.js';
 
 // Elimina primer les dades dependents. Si falla un pas, el mateix DELETE pot reprendre la neteja.
+async function removeData(userId) {
+  const conversations = await SessioXatbot.distinct('_id', { userId });
+  await MissatgeXatbot.deleteMany({ sessionId: { $in: conversations } });
+  await SessioXatbot.deleteMany({ userId });
+  await Interaction.deleteMany({ userId });
+  await Follow.deleteMany({ $or: [{ follower: userId }, { followed: userId }] });
+  await Warning.deleteMany({ $or: [{ sender: userId }, { recipient: userId }] });
+  await Session.deleteMany({ userId });
+  await User.deleteOne({ _id: userId });
+}
+
 export async function deleteAccount(req, res, next) {
   try {
     const userId = req.user._id;
-    const conversations = await SessioXatbot.distinct('_id', { userId });
-    await MissatgeXatbot.deleteMany({ sessionId: { $in: conversations } });
-    await SessioXatbot.deleteMany({ userId });
-    await Interaction.deleteMany({ userId });
-    await Follow.deleteMany({ $or: [{ follower: userId }, { followed: userId }] });
-    await Warning.deleteMany({ $or: [{ sender: userId }, { recipient: userId }] });
-    await Session.deleteMany({ userId, jti: { $ne: req.authSession.jti } });
-    await User.deleteOne({ _id: userId });
-    await Session.deleteOne({ userId, jti: req.authSession.jti });
+    await exclusiveDeletion(userId, () => removeData(userId));
+    for (const ws of req.app.locals.realtime?.registry.getSockets(String(userId)) ?? []) {
+      ws.close(4004, 'Sessió no vàlida');
+    }
     res.sendStatus(204);
   } catch (err) { next(err); }
 }

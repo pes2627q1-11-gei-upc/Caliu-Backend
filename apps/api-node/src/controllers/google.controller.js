@@ -1,3 +1,4 @@
+import { accountWrite } from '../services/accountWrites.js';
 import { OAuth2Client } from 'google-auth-library';
 import bcrypt from 'bcryptjs';
 import User from '../models/User.js';
@@ -38,6 +39,9 @@ export async function googleLogin(req, res, next) {
           { $set: { googleSubject: claims.sub } }, { new: true });
         if (!user) return res.status(409).json({ error: 'El compte ja està vinculat' });
       } else {
+        if (req.body.username === undefined) {
+          return res.status(409).json({ code: 'GOOGLE_REGISTRATION_REQUIRED', error: 'Tria un nom d’usuari i accepta els termes' });
+        }
         const username = normalizeNewUsername(req.body.username);
         const terms = acceptedTerms(req.body.acceptedTermsVersion);
         user = await User.create({ email, username, terms, googleSubject: claims.sub,
@@ -46,7 +50,7 @@ export async function googleLogin(req, res, next) {
       }
     }
     const session = prepareSession(user._id, config, user.sessionVersion);
-    await Session.create({ userId: user._id, jti: session.jti, expiresAt: session.expiresAt });
+    await accountWrite([user._id], () => Session.create({ userId: user._id, jti: session.jti, expiresAt: session.expiresAt }));
     res.status(created ? 201 : 200).json(sessionResponse(user, session, config));
   } catch (err) {
     next(userConflict(err));

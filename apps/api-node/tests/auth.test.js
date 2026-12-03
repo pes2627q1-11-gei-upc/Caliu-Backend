@@ -314,3 +314,10 @@ it.each([undefined, 'antiga'])('exigeix acceptació de la versió vigent', async
   expect(res.status).toBe(400);
   expect(User.create).not.toHaveBeenCalled();
 });
+
+it('un compte només Google no pot entrar amb el login local', async () => {
+  delete user.passwordHash;
+  jest.spyOn(bcrypt, 'compare').mockResolvedValue(true); // fins i tot si coincideix amb el hash de farciment
+  expect((await request(app).post('/auth/login').send(credentials)).status).toBe(401);
+  expect(Session.create).not.toHaveBeenCalled();
+});

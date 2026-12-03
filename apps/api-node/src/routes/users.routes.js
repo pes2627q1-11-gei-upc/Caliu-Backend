@@ -1,3 +1,4 @@
+import { writesAccount } from '../services/accountWrites.js';
 import { calendar } from '../controllers/calendar.controller.js';
 import { getSettings, patchSettings } from '../controllers/settings.controller.js';
 import { deleteAccount } from '../controllers/deleteAccount.controller.js';
@@ -22,7 +23,7 @@ router.get('/me', getMe);
 router.delete('/me', deleteAccount);
 router.get('/me/warnings', pendingWarnings);
 router.put('/me/warnings/:id/read', readWarning);
-router.post('/:id/warnings', createWarning);
+router.post('/:id/warnings', writesAccount(createWarning, true));
 router.put('/me/avatar', readAvatar, saveAvatar);
 router.patch('/me', updateMe);
 router.route('/me/settings').get(getSettings).patch(patchSettings);
@@ -33,11 +34,11 @@ router.get('/me/calendar', calendar);
 router.get('/me/activity', listActivity);
 router.get('/me/attended', listAttended);
 router.get('/me/favorites', listFavorites);
-router.post('/me/favorites', addFavorite);
+router.post('/me/favorites', writesAccount(addFavorite));
 router.patch('/me/favorites/:eventId', updateFavoriteAlerts);
 router.delete('/me/favorites/:eventId', removeFavorite);
 
-router.post('/:id/follow', validateFollowTarget, follow);
+router.post('/:id/follow', validateFollowTarget, writesAccount(follow, true));
 router.delete('/:id/follow', validateFollowTarget, unfollow);
 router.get('/:id/followers', listFollowers);
 router.get('/:id/following', listFollowing);

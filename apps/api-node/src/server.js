@@ -27,7 +27,7 @@ async function start() {
   scheduleDailyEventArchive();
   const server = app.listen(PORT, () => console.log(`api-node escoltant al port ${PORT}`));
   // WebSocket (/ws) al mateix port que l'API REST (#262).
-  attachRealtimeServer(server);
+  app.locals.realtime = attachRealtimeServer(server);
 }
 
 start().catch((err) => {

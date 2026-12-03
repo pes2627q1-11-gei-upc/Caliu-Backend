@@ -12,7 +12,6 @@ const userSchema = new mongoose.Schema(
     avatarBytes: { type: Buffer, select: false },
     resetDigest: { type: String, select: false },
     resetExpiresAt: { type: Date, select: false },
-    role: { type: String, enum: ['user', 'admin'], default: 'user' },
     googleSubject: { type: String, unique: true, sparse: true },
     displayName: String,
     passwordHash: { type: String, required() { return !this.googleSubject; }, select: false },

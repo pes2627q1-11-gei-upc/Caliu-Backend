@@ -44,3 +44,17 @@ it('vincula el correu de Gmail al compte existent', async () => {
   expect((await login()).status).toBe(200);
   expect(User.findOneAndUpdate).toHaveBeenCalled();
 });
+
+it('indica al frontend quan cal obrir la tria de username', async () => {
+  User.findOne.mockResolvedValueOnce(null).mockReturnValueOnce({ select: async () => null });
+  const result = await login();
+  expect(result.status).toBe(409);
+  expect(result.body.code).toBe('GOOGLE_REGISTRATION_REQUIRED');
+  expect(Session.create).not.toHaveBeenCalled();
+});
+it('exigeix prova del compte local si Google no gestiona el domini', async () => {
+  verify.mockResolvedValue({ getPayload: () => ({ ...claims, email: 'usuari@example.cat' }) });
+  User.findOne.mockResolvedValueOnce(null).mockReturnValueOnce({ select: async () => account });
+  expect((await login()).status).toBe(403);
+  expect(Session.create).not.toHaveBeenCalled();
+});
