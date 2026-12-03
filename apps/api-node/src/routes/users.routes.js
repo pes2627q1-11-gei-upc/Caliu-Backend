@@ -1,3 +1,4 @@
+import { deleteAccount } from '../controllers/deleteAccount.controller.js';
 import { createWarning, pendingWarnings, readWarning } from '../controllers/warnings.controller.js';
 import { readAvatar, saveAvatar, getAvatar } from '../controllers/avatar.controller.js';
 import { getPublicProfile } from '../controllers/publicProfile.controller.js';
@@ -16,6 +17,7 @@ const router = Router();
 router.get('/:id/avatar/:version', noStore, getAvatar);
 router.use(noStore, requireAuth);
 router.get('/me', getMe);
+router.delete('/me', deleteAccount);
 router.get('/me/warnings', pendingWarnings);
 router.put('/me/warnings/:id/read', readWarning);
 router.post('/:id/warnings', createWarning);
