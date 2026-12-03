@@ -36,6 +36,11 @@ const IMAGE_BASE = "https://agenda.cultura.gencat.cat"; // `cultura.gencat.cat` 
 const LAT_RANGE = [40.4, 42.95];
 const LNG_RANGE = [0.1, 3.4];
 const MAX_EVENT_SPAN_DAYS = 3 * 366; // exposicions llargues sí; anys 2924 no
+// Anys d'inici possibles: fora d'aquí són errades de la font ("0203-06-10", "9999-09-09") i es descarten.
+const MIN_START_YEAR = 2000;
+const MAX_START_YEAR = 2100;
+// Codi oficial de l'agenda (p. ex. "20260430004"): és la clau de l'upsert.
+const VALID_CODE = /^[A-Za-z0-9_-]{1,64}$/;
 const DESC_MIN_HITS = 2; // coincidències necessàries a la descripció per assignar una categoria
 
 // ---------------------------------------------------------------- categories
@@ -301,6 +306,55 @@ const COORD_DECIMALS = 1e6; // 6 decimals ≈ 11 cm: la resta és soroll de la f
 const roundCoordinate = (value) => Math.round(value * COORD_DECIMALS) / COORD_DECIMALS;
 const inWideCatalonia = (lat, lon) => lat >= 40.0 && lat <= 43.5 && lon >= 0.0 && lon <= 4.0;
 
+// ---------------------------------------------------------------- dins o fora de Catalunya
+// La caixa ampla de dalt també conté la Catalunya Nord (Ceret, Perpinyà), Andorra, la Franja (Fraga,
+// Mequinensa) i Menorca. Per decidir-ho:
+//   1. La província que dona la mateixa font a `comarca`/`municipi` ("agenda:ubicacions/girona/..."):
+//      una província catalana es respecta; "fora-de-catalunya" es descarta.
+//   2. Si la font no en dona cap (≈ 2 % dels registres), es comprova el punt amb un contorn simplificat.
+// El contorn és aproximat (± 1-2 km a la frontera) i només s'aplica al cas 2. Validat amb 48.239 registres
+// reals amb comarca catalana: en deixa fora el 0,075 %, gairebé tots de Llívia, l'enclavament dins de França.
+const CATALAN_PROVINCES = ["barcelona", "girona", "lleida", "tarragona"];
+const OUTSIDE_PROVINCE = "fora-de-catalunya";
+// [longitud, latitud], en sentit horari des de la Val d'Aran. Els trams de mar són amples a propòsit.
+const CATALONIA_OUTLINE = [
+  [0.64, 42.70], [0.66, 42.86], [0.86, 42.87], [1.00, 42.78], [1.10, 42.73], [1.40, 42.72],
+  [1.441, 42.604], [1.42, 42.53], [1.45, 42.43], [1.62, 42.45], [1.726, 42.502], // Andorra queda fora
+  [1.84, 42.475], [1.935, 42.437], [2.02, 42.39], [2.12, 42.39], [2.30, 42.43], [2.48, 42.375],
+  [2.57, 42.385], [2.65, 42.355], [2.75, 42.41], [2.86, 42.447], [3.00, 42.465], [3.17, 42.437],
+  [3.45, 42.35], [3.45, 41.70], [2.40, 41.05], [1.40, 40.75], [0.75, 40.50], [0.52, 40.523],
+  [0.40, 40.58], [0.26, 40.625], [0.22, 40.80], [0.25, 40.93], [0.28, 41.04], [0.27, 41.12],
+  [0.34, 41.22], [0.40, 41.30], [0.37, 41.40], [0.33, 41.47], [0.44, 41.60], [0.40, 41.74],
+  [0.52, 41.86], [0.58, 41.98], [0.70, 42.12], [0.72, 42.33], [0.69, 42.50], [0.64, 42.60],
+];
+
+// Punt dins del polígon (ray casting).
+function inCataloniaOutline(lat, lon) {
+  let inside = false;
+  for (let i = 0, j = CATALONIA_OUTLINE.length - 1; i < CATALONIA_OUTLINE.length; j = i++) {
+    const [xi, yi] = CATALONIA_OUTLINE[i];
+    const [xj, yj] = CATALONIA_OUTLINE[j];
+    if (yi > lat !== yj > lat && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+// Província del camí "agenda:ubicacions/<província>/..." de la comarca o el municipi; "" si no n'hi ha.
+function sourceProvince(item) {
+  for (const value of [item.comarca, item.municipi]) {
+    const m = /agenda:ubicacions\/([^/,\s]+)/.exec(String(value || ""));
+    if (m) return m[1].toLowerCase();
+  }
+  return "";
+}
+
+function outsideCatalonia(item, lat, lon) {
+  const province = sourceProvince(item);
+  if (province === OUTSIDE_PROVINCE) return true;
+  if (CATALAN_PROVINCES.indexOf(province) !== -1) return false;
+  return !inCataloniaOutline(lat, lon);
+}
+
 // Adreça de correu en minúscules. Si n'hi ha diverses ("a@x.cat; b@y.cat"), la primera vàlida; si cap
 // no ho és, buit.
 function normalizeEmail(value) {
@@ -446,21 +500,27 @@ const asUrl = (u) => (u && typeof u === "object" ? u.url : u); // un camp de tip
 function normalizeItem(item) {
   const code = item.codi ? String(item.codi).trim() : "";
   if (!code) return { skip: "sense_codi" };
+  // És la clau de l'upsert: res d'espais, separadors ni textos estranys que generin duplicats.
+  if (!VALID_CODE.test(code)) return { skip: "codi_invalid" };
 
   let lat = parseCoordinate(item.latitud);
   let lon = parseCoordinate(item.longitud);
   if (lat === null || lon === null) return { skip: "sense_coordenades" };
   if (!inWideCatalonia(lat, lon) && inWideCatalonia(lon, lat)) [lat, lon] = [lon, lat]; // latitud i longitud invertides
-  if (!inWideCatalonia(lat, lon)) return { skip: "fora_de_catalunya" };
+  if (!inWideCatalonia(lat, lon) || outsideCatalonia(item, lat, lon)) return { skip: "fora_de_catalunya" };
 
   const title = cleanText(item.denominaci || "Sense títol");
   if (!title) return { skip: "sense_titol" };
 
   const startMs = parseDate(item.data_inici);
   if (startMs === null) return { skip: "sense_data_inici" };
+  const startYear = utcToLocalParts(startMs).y; // any a Barcelona: 2000-01-01 00:00 local encara és 1999 en UTC
+  if (startYear < MIN_START_YEAR || startYear > MAX_START_YEAR) return { skip: "data_inici_incoherent" }; // "0203", "9999"
   const endParsed = parseDate(item.data_fi);
+  // Fi abans de l'inici: no se sap quina de les dues és l'errada, i l'esdeveniment no es pot mostrar bé.
+  if (endParsed !== null && endParsed < startMs) return { skip: "data_fi_anterior_a_inici" };
   let endMs = endParsed === null ? startMs : endParsed;
-  if (endMs < startMs || Math.floor((endMs - startMs) / 86400000) > MAX_EVENT_SPAN_DAYS) {
+  if (Math.floor((endMs - startMs) / 86400000) > MAX_EVENT_SPAN_DAYS) {
     endMs = startMs; // data de fi absurda (p. ex. any 2924): no es pot confiar-hi
   }
   // La font dóna dates sense hora (00:00). Si no, un esdeveniment d'un sol dia es consideraria
@@ -655,7 +715,7 @@ async function syncAgenda(eventsCol, now) {
 
   const docs = Array.from(byCode.values());
   if (docs.length === 0) {
-    console.log("No hi ha esdeveniments nous per afegir.");
+    console.log(`No hi ha esdeveniments nous per afegir. Descartats: ${JSON.stringify(skipped)}`);
     return { status: "no_data", llegits: rawItems.length, saltats: skipped };
   }
 
@@ -668,7 +728,7 @@ async function syncAgenda(eventsCol, now) {
     modified += (result && result.modifiedCount) || 0;
   }
 
-  console.log(`Guardat a la DB amb èxit! Llegits: ${rawItems.length}, vàlids: ${docs.length}`);
+  console.log(`Guardat a la DB amb èxit! Llegits: ${rawItems.length}, vàlids: ${docs.length}, descartats: ${JSON.stringify(skipped)}`);
   return {
     status: "success",
     llegits: rawItems.length,
