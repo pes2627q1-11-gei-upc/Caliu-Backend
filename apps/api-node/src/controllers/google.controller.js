@@ -1,3 +1,4 @@
+import { accountWrite } from '../services/accountWrites.js';
 import { OAuth2Client } from 'google-auth-library';
 import bcrypt from 'bcryptjs';
 import User from '../models/User.js';
@@ -48,7 +49,7 @@ export async function googleLogin(req, res, next) {
       }
     }
     const session = prepareSession(user._id, config, user.sessionVersion);
-    await Session.create({ userId: user._id, jti: session.jti, expiresAt: session.expiresAt });
+    await accountWrite([user._id], () => Session.create({ userId: user._id, jti: session.jti, expiresAt: session.expiresAt }));
     res.status(created ? 201 : 200).json(sessionResponse(user, session, config));
   } catch (err) {
     next(userConflict(err));
