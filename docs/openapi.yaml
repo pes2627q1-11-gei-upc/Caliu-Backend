@@ -810,6 +810,7 @@ paths:
                   maxItems: 30
                   items: { type: string, minLength: 1, maxLength: 50 }
                   example: ["Música", "Teatre"]
+                tags: { type: array, maxItems: 30, items: { type: string, maxLength: 50 } }
                 proximitatKm: { type: number, nullable: true, minimum: 0.1, maximum: 500, example: 10 }
       responses:
         '200':
@@ -1544,8 +1545,9 @@ components:
         avatarUrl: { type: string, format: uri, description: Present quan té foto }
     Preferences:
       type: object
-      required: [preferences, proximitatKm]
+      required: [preferences, proximitatKm, tags]
       properties:
+        tags: { type: array, items: { type: string } }
         preferences:
           type: array
           items: { type: string }

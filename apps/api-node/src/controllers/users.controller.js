@@ -1,5 +1,5 @@
 import User, { publicUser } from '../models/User.js';
-import { validateUsername, validatePreferences, validateProximitatKm } from '../domain/userValidation.js';
+import { validateUsername, validateTags, validatePreferences, validateProximitatKm } from '../domain/userValidation.js';
 import { userConflict } from '../domain/userConflict.js';
 
 export function getMe(req, res) {
@@ -8,7 +8,7 @@ export function getMe(req, res) {
 
 // Mateixa resposta per a GET i PUT. proximitatKm és null si l'usuari no n'ha triat cap (#123).
 function preferencesResponse(user) {
-  return { preferences: user.preferences, proximitatKm: user.proximitatKm ?? null };
+  return { tags: user.tags ?? [], preferences: user.preferences, proximitatKm: user.proximitatKm ?? null };
 }
 
 export function getPreferences(req, res) {
@@ -38,6 +38,7 @@ export async function updateMe(req, res, next) {
 export async function replacePreferences(req, res, next) {
   try {
     const changes = { preferences: validatePreferences(req.body) };
+    if (req.body.tags !== undefined) changes.tags = validateTags(req.body.tags);
     // Si no s'envia, el radi no canvia: desar només les categories no l'ha d'esborrar.
     if (req.body.proximitatKm !== undefined) {
       changes.proximitatKm = validateProximitatKm(req.body.proximitatKm);
