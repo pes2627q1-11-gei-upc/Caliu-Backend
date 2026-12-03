@@ -16,6 +16,42 @@ servers:
     description: API de Caliu a Render
 
 paths:
+  /auth/google:
+    post:
+      summary: Verifica el token i obre una sessió Caliu. Per a comptes nous calen username i acceptedTermsVersion.
+      responses:
+        '200':
+          description: Operació completada
+        '201':
+          description: Compte creat i sessió oberta
+        '400':
+          description: Dades de registre incompletes
+        '401':
+          description: Token no vàlid
+        '403':
+          description: Cal confirmar la contrasenya per vincular el compte
+        '409':
+          description: GOOGLE_REGISTRATION_REQUIRED si cal triar username i acceptar els termes, o conflicte de vinculació
+        '503':
+          description: OAuth sense configurar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                idToken:
+                  type: string
+                username:
+                  type: string
+                acceptedTermsVersion:
+                  type: string
+                password:
+                  type: string
+              required:
+              - idToken
   /auth/register:
     post:
       summary: Crea el compte amb la versió dels termes acceptada
