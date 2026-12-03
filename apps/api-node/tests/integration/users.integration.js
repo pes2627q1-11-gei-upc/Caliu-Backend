@@ -206,15 +206,15 @@ it('desa, substitueix i buida preferències sense afectar altres usuaris', async
   await register('altra@example.cat');
   const { body: { token } } = await login('persona@example.cat');
   const set = (preferences) => auth(request(app).put('/users/me/preferences').send({ preferences }), token);
-  expect((await set([' Música ', 'música', 'Teatre'])).body).toEqual({ preferences: ['Música', 'Teatre'], proximitatKm: null });
+  expect((await set([' Música ', 'música', 'Teatre'])).body).toEqual({ tags: [], preferences: ['Música', 'Teatre'], proximitatKm: null });
   expect((await User.findOne({ email: 'persona@example.cat' })).preferences).toEqual(['Música', 'Teatre']);
   expect((await set(['Cinema'])).status).toBe(400);
   expect((await User.findOne({ email: 'persona@example.cat' })).preferences).toEqual(['Música', 'Teatre']);
-  expect((await set(['Arts'])).body).toEqual({ preferences: ['Arts'], proximitatKm: null });
+  expect((await set(['Arts'])).body).toEqual({ tags: [], preferences: ['Arts'], proximitatKm: null });
   expect((await set([])).status).toBe(200);
   expect((await User.findOne({ email: 'persona@example.cat' })).preferences).toEqual([]);
   expect((await User.findOne({ email: 'altra@example.cat' })).preferences).toEqual([]);
-  expect((await auth(request(app).get('/users/me/preferences'), token)).body).toEqual({ preferences: [], proximitatKm: null });
+  expect((await auth(request(app).get('/users/me/preferences'), token)).body).toEqual({ tags: [], preferences: [], proximitatKm: null });
 });
 
 it('logout invalida només A, conserva B i un altre usuari i admet un nou login', async () => {
@@ -344,4 +344,32 @@ describe('#287 arxivament d’esdeveniments', () => {
     const attended = await auth(request(app).get('/users/me/attended'), token);
     expect(attended.body.items.map((item) => item.title)).toEqual(['Concert arxivat']);
   });
+});
+
+it('separa la previsió del check-in i inclou els actes que se solapen amb el mes', async () => {
+  const { token, user } = (await register('agenda@example.cat')).body;
+  const event = await Event.create({ code: 'CAL', title: 'Mostra', startDate: '2099-11-29', endDate: '2099-12-03' });
+  const going = '/events/' + event._id + '/going';
+  for (let i = 0; i < 2; i++) expect((await auth(request(app).put(going), token)).status).toBe(204);
+  expect((await auth(request(app).get(going), token)).body.going).toBe(true);
+  expect(await Interaction.countDocuments({ userId: user.id, type: 'attended' })).toBe(0);
+  const calendar = () => auth(request(app).get('/users/me/calendar?from=2099-12-01&to=2100-01-01'), token);
+  expect((await calendar()).body.items.map(x => x.title)).toEqual(['Mostra']);
+  await auth(request(app).delete(going), token);
+  expect((await calendar()).body.items).toEqual([]);
+});
+
+it('un check-in verificat compta només una vegada i activa el llindar per etiqueta', async () => {
+  const { seedAchievements } = await import('../../src/domain/achievementCatalog.js');
+  await seedAchievements();
+  const { token } = (await register('museus@example.cat')).body;
+  for (let i = 1; i <= 3; i++) {
+    const event = await Event.create({ code: 'MUSEU' + i, title: 'Mostra', startDate: new Date(Date.now() - 60000),
+      endDate: new Date(Date.now() + 60000), location: { type: 'Point', coordinates: [2, 41] }, tags: ['exposició'] });
+    const check = () => auth(request(app).post('/events/' + event._id + '/check-in'), token).send({ lat: 41, lng: 2 });
+    expect((await check()).status).toBe(201);
+    expect((await check()).status).toBe(200);
+    const result = await auth(request(app).get('/achievements'), token);
+    expect(result.body.items.find(x => x.id === 'museums')).toMatchObject({ progress: i, unlocked: i === 3 });
+  }
 });
