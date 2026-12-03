@@ -1,5 +1,6 @@
 import { calendar } from '../controllers/calendar.controller.js';
 import { getSettings, patchSettings } from '../controllers/settings.controller.js';
+import { createWarning, pendingWarnings, readWarning } from '../controllers/warnings.controller.js';
 import { readAvatar, saveAvatar, getAvatar } from '../controllers/avatar.controller.js';
 import { getPublicProfile } from '../controllers/publicProfile.controller.js';
 import { searchUsers } from '../controllers/userSearch.controller.js';
@@ -17,6 +18,9 @@ const router = Router();
 router.get('/:id/avatar/:version', noStore, getAvatar);
 router.use(noStore, requireAuth);
 router.get('/me', getMe);
+router.get('/me/warnings', pendingWarnings);
+router.put('/me/warnings/:id/read', readWarning);
+router.post('/:id/warnings', createWarning);
 router.put('/me/avatar', readAvatar, saveAvatar);
 router.patch('/me', updateMe);
 router.route('/me/settings').get(getSettings).patch(patchSettings);
