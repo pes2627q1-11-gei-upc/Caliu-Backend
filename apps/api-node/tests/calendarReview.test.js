@@ -18,3 +18,17 @@ it('valida el rang abans de consultar les interaccions i filtra per propietari',
   expect(Interaction.distinct.mock.calls[0][1].userId).toBe('usuari');
   expect(res.json).toHaveBeenCalledWith({ items: [] });
 });
+
+// Els actes de dia sencer es desen de 00:00 a 23:59:59 en hora de Barcelona (UTC+1, UTC+2 a l'estiu).
+it.each([
+  ['hivern', '2026-12-01', '2027-01-01', '2026-11-30T23:00:00.000Z', '2026-12-31T23:00:00.000Z'],
+  ['estiu', '2026-07-01', '2026-08-01', '2026-06-30T22:00:00.000Z', '2026-07-31T22:00:00.000Z'],
+  ['canvi d’hora', '2026-03-29', '2026-03-30', '2026-03-28T23:00:00.000Z', '2026-03-29T22:00:00.000Z'],
+])('fa servir els dies en hora de Barcelona (%s)', async (_name, from, to, fromUtc, toUtc) => {
+  jest.spyOn(Interaction, 'distinct').mockResolvedValue([]);
+  const find = jest.spyOn(Event, 'find').mockReturnValue({ select: () => ({ sort: () => ({ lean: () => [] }) }) });
+  await calendar({ query: { from, to }, user: { _id: 'usuari' } }, { json: jest.fn() }, e => { throw e; });
+  const filter = find.mock.calls[0][0];
+  expect(filter.startDate.$lt.toISOString()).toBe(toUtc);
+  expect(filter.$expr.$gte[1].toISOString()).toBe(fromUtc);
+});
