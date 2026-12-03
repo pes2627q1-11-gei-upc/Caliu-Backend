@@ -101,7 +101,9 @@ def _slot_windows(filters: EventFilters, now: datetime) -> list[dict] | None:
 def _event_query(filters: EventFilters, now: datetime) -> dict | None:
     start = max(filters.from_ or now, now)
     end = filters.to or now + timedelta(days=UPCOMING_DAYS)
-    query = {"endDate": {"$gte": start}, "startDate": {"$lte": end}}
+    # archivedAt: None també coincideix amb els documents sense el camp. Els arxivats (tasca diària d'api-node)
+    # no es recomanen mai, com al catàleg de l'API, encara que el trigger n'hagi allargat la data de fi.
+    query = {"endDate": {"$gte": start}, "startDate": {"$lte": end}, "archivedAt": None}
     windows = _slot_windows(filters, now)
     if windows == []:
         return None
