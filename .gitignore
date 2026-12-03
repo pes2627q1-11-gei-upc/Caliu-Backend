@@ -2,6 +2,8 @@
 .env
 *.env.local
 .coverage
+.scannerwork/
+apps/python-service/coverage.xml
 
 # Node
 node_modules/

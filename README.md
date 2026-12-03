@@ -155,6 +155,13 @@ python -m pytest
 
 A cada PR cap a `development` o `main`, la CI executa automàticament `test-node` i `test-python`.
 
+El job `test-node` també executa els tests Python amb informe XML i envia a SonarCloud
+`apps/api-node/coverage/lcov.info` i `apps/python-service/coverage.xml`, segons
+`sonar-project.properties`. Aquesta execució Python se suma a la del job `test-python`.
+Cal configurar el secret de GitHub Actions `SONAR_TOKEN` i desactivar **Automatic Analysis**
+a SonarCloud per utilitzar l'anàlisi de CI amb cobertura. Les PR de forks executen els tests
+però ometen l'enviament a SonarCloud perquè no disposen del secret.
+
 ## Com treballem
 
 - Branques `main` / `development` i `feature/<id>-<nom>` → PR (vegeu [CONTRIBUTING.md](CONTRIBUTING.md) i [docs/git-workflow.md](docs/git-workflow.md))

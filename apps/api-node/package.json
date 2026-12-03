@@ -36,6 +36,12 @@
     "supertest": "^7.0.0"
   },
   "jest": {
+    "coverageReporters": [
+      "json",
+      "text",
+      ["lcov", { "projectRoot": "../.." }],
+      "clover"
+    ],
     "coverageThreshold": {
       "global": {
         "lines": 90,
