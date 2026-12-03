@@ -87,6 +87,106 @@ describe('trigger d\'Atlas: neteja de textos, preus i coordenades abans de desar
   });
 });
 
+describe('trigger d\'Atlas: descart de registres invàlids (#283)', () => {
+  const at = (lat, lon, extra = {}) => T.normalizeItem(item(1, { latitud: String(lat), longitud: String(lon), ...extra }));
+  const GIRONA = { comarca: 'agenda:ubicacions/girona/cerdanya' };
+
+  it.each([['   '], [null], [undefined]])('sense codi (%j): es descarta', (codi) => {
+    expect(T.normalizeItem(item(1, { codi }))).toEqual({ skip: 'sense_codi' });
+  });
+
+  it.each([['2026 0430004'], ['20260430004;1'], ['codi/amb/barres'], ['x'.repeat(65)]])(
+    'un codi que no pot ser la clau de l\'upsert (%j) es descarta',
+    (codi) => {
+      expect(T.normalizeItem(item(1, { codi }))).toEqual({ skip: 'codi_invalid' });
+    },
+  );
+
+  it('accepta els codis oficials i els trims', () => {
+    expect(T.normalizeItem(item(1, { codi: ' 2026043000411 ' })).doc.code).toBe('2026043000411');
+    expect(T.normalizeItem(item(1, { codi: 'agenda_2026-04' })).doc.code).toBe('agenda_2026-04');
+  });
+
+  it.each([
+    ['Ceret (Catalunya Nord)', 42.4859, 2.7485], ['Perpinyà', 42.6987, 2.8956], ['Andorra la Vella', 42.5078, 1.5211],
+    ['Fraga (Franja)', 41.5206, 0.3497], ['Mequinensa', 41.3723, 0.3015], ['Vinaròs', 40.4705, 0.4754],
+    ['Ciutadella (Menorca)', 40.0014, 3.8361], ['Narbona', 43.1275, 2.8987],
+  ])('sense comarca, %s queda fora de Catalunya', (_name, lat, lon) => {
+    expect(at(lat, lon)).toEqual({ skip: 'fora_de_catalunya' });
+  });
+
+  it.each([
+    ['Barcelona', 41.3870, 2.1700], ['Puigcerdà', 42.4317, 1.9281], ['Portbou', 42.4262, 3.1594],
+    ['la Jonquera', 42.4189, 2.8742], ['Alcanar', 40.5434, 0.4810], ['Vielha', 42.7010, 0.7960],
+    ['Arnes', 40.9110, 0.2620], ['la Seu d\'Urgell', 42.3580, 1.4610], ['Cap de Creus', 42.3190, 3.3170],
+  ])('sense comarca, %s és dins de Catalunya', (_name, lat, lon) => {
+    expect(at(lat, lon).doc).toBeDefined();
+  });
+
+  it('una província catalana de la font es respecta encara que el punt sigui fora del contorn (Llívia)', () => {
+    const { doc } = at(42.4650, 1.9800, GIRONA);
+    expect(doc.comarca).toBe('Cerdanya');
+    expect(doc.location.coordinates).toEqual([1.98, 42.465]);
+  });
+
+  it('la província també es llegeix del municipi si no hi ha comarca', () => {
+    expect(at(42.4650, 1.9800, { municipi: 'agenda:ubicacions/girona/cerdanya/llivia' }).doc).toBeDefined();
+  });
+
+  it('"fora-de-catalunya" a la font es descarta encara que les coordenades siguin de Barcelona', () => {
+    expect(at(41.3870, 2.1700, { comarca: 'agenda:ubicacions/fora-de-catalunya/altres' }))
+      .toEqual({ skip: 'fora_de_catalunya' });
+  });
+
+  it('amb província catalana, un punt fora del marge ajustat es desa sense location', () => {
+    const { doc } = at(43.2, 2.0, GIRONA);
+    expect(doc).toBeDefined();
+    expect(doc).not.toHaveProperty('location');
+  });
+
+  it.each([['0203-06-10T00:00:00.000'], ['1999-12-31T00:00:00.000'], ['9999-09-09T00:00:00.000'], ['2101-01-01T00:00:00.000']])(
+    'una data d\'inici impossible (%s) es descarta',
+    (dataInici) => {
+      expect(T.normalizeItem(item(1, { data_inici: dataInici }))).toEqual({ skip: 'data_inici_incoherent' });
+    },
+  );
+
+  it('una data de fi anterior a la d\'inici es descarta', () => {
+    expect(T.normalizeItem(item(1, { data_inici: '2026-08-15T00:00:00.000', data_fi: '2026-08-07T00:00:00.000' })))
+      .toEqual({ skip: 'data_fi_anterior_a_inici' });
+  });
+
+  it('les dates coherents es mantenen: mateix dia, sense data de fi o data de fi il·legible', () => {
+    for (const dataFi of ['2026-11-02T00:00:00.000', undefined, 'no és una data']) {
+      const { doc } = T.normalizeItem(item(1, { data_inici: '2026-11-02T00:00:00.000', data_fi: dataFi }));
+      expect(doc.startDate.toISOString()).toBe('2026-11-01T23:00:00.000Z');
+      expect(doc.endDate.toISOString()).toBe('2026-11-02T22:59:59.000Z');
+    }
+    expect(T.normalizeItem(item(1, { data_inici: '2000-01-01T00:00:00.000' })).doc).toBeDefined();
+  });
+
+  it('una exposició de més de 3 anys no es descarta: la fi es queda a l\'inici, com abans', () => {
+    const { doc } = T.normalizeItem(item(1, { data_inici: '2018-06-16T00:00:00.000', data_fi: '2022-12-31T00:00:00.000' }));
+    expect(doc.endDate.toISOString()).toBe('2018-06-16T21:59:59.000Z');
+  });
+
+  it('la sincronització compta i registra els descartats per motiu, i no els desa', async () => {
+    const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+    const { context, calls } = fakeContext([[
+      item(1), item(2, { codi: 'amb espai' }), item(3, { latitud: '42.4859', longitud: '2.7485' }),
+      item(4, { data_inici: '0203-06-10T00:00:00.000' }), item(5, { data_fi: '2026-10-01T00:00:00.000' }),
+    ]]);
+    const result = await loadTrigger(context).run();
+
+    expect(result.saltats).toEqual({
+      codi_invalid: 1, fora_de_catalunya: 1, data_inici_incoherent: 1, data_fi_anterior_a_inici: 1,
+    });
+    expect(calls.bulk[0].operations.map((op) => op.updateOne.filter.code)).toEqual(['C1']);
+    expect(log.mock.calls.flat().join(' ')).toMatch(/descartats: \{"codi_invalid":1,/);
+    log.mockRestore();
+  });
+});
+
 describe('trigger d\'Atlas: normalització', () => {
   it('EVENT_CATEGORIES coincideix amb el que serveix l\'API', () => {
     expect(T.EVENT_CATEGORIES).toEqual(EVENT_CATEGORIES);
