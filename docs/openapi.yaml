@@ -14,6 +14,51 @@ servers:
     description: API de Caliu a Render
 
 paths:
+  /users/me/calendar:
+    parameters:
+    - name: from
+      in: query
+      required: true
+      description: Inici inclòs, UTC
+      schema:
+        type: string
+        format: date
+    - name: to
+      in: query
+      required: true
+      description: Final exclòs, UTC
+      schema:
+        type: string
+        format: date
+    get:
+      summary: Llista els actes preferits o previstos que se solapen amb el rang
+      responses:
+        '200':
+          description: Operació completada
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      properties:
+                        _id:
+                          type: string
+                        title:
+                          type: string
+                        startDate:
+                          type: string
+                        endDate:
+                          type: string
+        '401':
+          description: Sessió no vàlida
+      security:
+      - bearerAuth: []
   /events/{id}/going:
     parameters:
     - in: path

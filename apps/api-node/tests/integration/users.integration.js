@@ -345,3 +345,16 @@ describe('#287 arxivament d’esdeveniments', () => {
     expect(attended.body.items.map((item) => item.title)).toEqual(['Concert arxivat']);
   });
 });
+
+it('separa la previsió del check-in i inclou els actes que se solapen amb el mes', async () => {
+  const { token, user } = (await register('agenda@example.cat')).body;
+  const event = await Event.create({ code: 'CAL', title: 'Mostra', startDate: '2099-11-29', endDate: '2099-12-03' });
+  const going = '/events/' + event._id + '/going';
+  for (let i = 0; i < 2; i++) expect((await auth(request(app).put(going), token)).status).toBe(204);
+  expect((await auth(request(app).get(going), token)).body.going).toBe(true);
+  expect(await Interaction.countDocuments({ userId: user.id, type: 'attended' })).toBe(0);
+  const calendar = () => auth(request(app).get('/users/me/calendar?from=2099-12-01&to=2100-01-01'), token);
+  expect((await calendar()).body.items.map(x => x.title)).toEqual(['Mostra']);
+  await auth(request(app).delete(going), token);
+  expect((await calendar()).body.items).toEqual([]);
+});
