@@ -127,6 +127,30 @@ describe('job i backfill compartits', () => {
     const c = context([{ ...EVENT, translationJob: job }, { ...EVENT, title: 'Nou', translationJob: job }]);
     expect(await c.run()).toMatchObject({ deferred: 1, translated: 1 });
   });
+  test.each([
+    [undefined, 1, 1], [1, 2, 24], [2, 3, 7 * 24], [6, 7, 7 * 24],
+  ])('amb %p intents anteriors, desa l’intent %i i espera %i hores', async (previous, attempts, hours) => {
+    const c = context([{ ...EVENT, translationJob: {
+      sourceHash: originalHash(EVENT), attempts: previous, nextAttemptAt: new Date(NOW.getTime() - 1),
+    } }]);
+    c.translator.translate.mockRejectedValue(new Error('offline'));
+    expect(await c.run()).toMatchObject({ failed: 1, requests: 1 });
+    expect(c.collection.updateOne.mock.calls[0][1].$set).toMatchObject({
+      'translationJob.attempts': attempts, 'translationJob.lastAttemptAt': NOW,
+    });
+    expect(c.collection.updateOne.mock.calls[1][1].$set['translationJob.nextAttemptAt'])
+      .toEqual(new Date(NOW.getTime() + hours * 3600000));
+  });
+  test('un original modificat reinicia els intents i l’espera encara que el reintent anterior fos llunyà', async () => {
+    const c = context([{ ...EVENT, title: 'Text corregit', translationJob: {
+      sourceHash: originalHash(EVENT), attempts: 8, nextAttemptAt: new Date(NOW.getTime() + 7 * 24 * 3600000),
+    } }]);
+    c.translator.translate.mockRejectedValue(new Error('offline'));
+    expect(await c.run()).toMatchObject({ failed: 1, requests: 1, deferred: 0 });
+    expect(c.collection.updateOne.mock.calls[0][1].$set['translationJob.attempts']).toBe(1);
+    expect(c.collection.updateOne.mock.calls[1][1].$set['translationJob.nextAttemptAt'])
+      .toEqual(new Date(NOW.getTime() + 3600000));
+  });
   test('no crida el proveïdor si un altre job ja ha reclamat l’esdeveniment', async () => {
     const c = context();
     c.collection.updateOne.mockResolvedValueOnce({ matchedCount: 0 });

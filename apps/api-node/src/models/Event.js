@@ -41,6 +41,7 @@ const eventSchema = new Schema(
     translations: translationsSchema,
     translationJob: new Schema({
       sourceHash: String, errorCode: String, nextAttemptAt: Date,
+      attempts: { type: Number, min: 1 }, lastAttemptAt: Date,
       leaseToken: String, leaseUntil: Date,
     }, { _id: false }),
 

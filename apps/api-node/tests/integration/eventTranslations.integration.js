@@ -99,6 +99,49 @@ test('backfill amb lots i límit continua els pendents, també documents històr
   expect(await collection.countDocuments({ sourceLanguage: 'ca' })).toBe(2);
 });
 
+test('deu errors permanents no bloquegen cinc esdeveniments bons en cinc passades diàries', async () => {
+  const documents = Array.from({ length: 15 }, (_, index) => ({
+    ...raw,
+    _id: new mongoose.Types.ObjectId((index + 1).toString(16).padStart(24, '0')),
+    code: `fairness-${index}`,
+    title: index < 10 ? `Texte français ${index}` : `Concert ${index}`,
+  }));
+  await collection.insertMany(documents);
+  const client = { translate: jest.fn(async (texts) => texts.title.startsWith('Texte français')
+    ? { sourceLanguage: 'fr', translations: {} } : translated(texts)) };
+  const passes = [];
+  for (let day = 0; day < 5; day++) {
+    passes.push(await run(client, { maxRequests: 10, now: () => new Date(NOW.getTime() + day * 24 * 3600000) }));
+  }
+  expect(passes[0]).toMatchObject({ failed: 10, translated: 0 });
+  expect(passes[1].translated).toBe(5);
+  expect(await collection.countDocuments({ sourceLanguage: 'ca' })).toBe(5);
+  expect(passes.every(({ requests }) => requests <= 10)).toBe(true);
+  // Després del tercer error, els invàlids deixen lliure el pressupost durant una setmana.
+  expect(passes[4]).toMatchObject({ requests: 0, deferred: 10 });
+});
+
+test('un canvi d’original reinicia el backoff i un èxit neteja les metadades de reintent', async () => {
+  const doc = await ingest();
+  await collection.updateOne({ _id: doc._id }, { $set: { translationJob: {
+    sourceHash: originalHash(doc), attempts: 3, errorCode: 'INVALID_RESPONSE',
+    lastAttemptAt: new Date(NOW.getTime() - 24 * 3600000),
+    nextAttemptAt: new Date(NOW.getTime() + 7 * 24 * 3600000),
+  } } });
+  await ingest({ ...raw, title: 'Text original corregit' });
+  const offline = { translate: jest.fn().mockRejectedValue(new Error('offline')) };
+  expect(await run(offline)).toMatchObject({ failed: 1, requests: 1, deferred: 0 });
+  const failed = await Event.findById(doc._id).lean();
+  expect(failed.translationJob).toMatchObject({
+    attempts: 1, lastAttemptAt: NOW, sourceHash: originalHash(failed),
+    nextAttemptAt: new Date(NOW.getTime() + 3600000),
+  });
+  expect(await run(translator(), { now: () => new Date(NOW.getTime() + 3600000) }))
+    .toMatchObject({ translated: 1 });
+  const success = await collection.findOne({ _id: doc._id });
+  expect(Object.keys(success.translationJob)).toHaveLength(0);
+});
+
 test('canvi concurrent d’original: no publica una traducció obsoleta', async () => {
   const doc = await ingest();
   const client = { translate: async (texts) => {
