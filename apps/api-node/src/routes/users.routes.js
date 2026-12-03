@@ -1,3 +1,4 @@
+import { calendar } from '../controllers/calendar.controller.js';
 import { readAvatar, saveAvatar, getAvatar } from '../controllers/avatar.controller.js';
 import { getPublicProfile } from '../controllers/publicProfile.controller.js';
 import { searchUsers } from '../controllers/userSearch.controller.js';
@@ -20,6 +21,7 @@ router.patch('/me', updateMe);
 router.get('/me/preferences', getPreferences);
 router.put('/me/preferences', replacePreferences);
 
+router.get('/me/calendar', calendar);
 router.get('/me/activity', listActivity);
 router.get('/me/attended', listAttended);
 router.get('/me/favorites', listFavorites);
