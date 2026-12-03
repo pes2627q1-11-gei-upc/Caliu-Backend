@@ -1,3 +1,4 @@
+import { going } from '../controllers/going.controller.js';
 import { Router } from 'express';
 import { getEvent, listCategories, listLocations, listEvents, nearbyEvents, searchEvents } from '../controllers/events.controller.js';
 import { getEventMobility } from '../controllers/mobility.controller.js';
@@ -13,6 +14,7 @@ router.get('/locations', listLocations);
 router.get('/search', searchEvents); // ha d'anar ABANS de '/:id'
 router.get('/nearby', nearbyEvents); // ha d'anar ABANS de '/:id'
 router.get('/:id/mobility', getEventMobility); // com arribar-hi (WayGo, #226)
+router.route('/:id/going').all(noStore, requireAuth).get(going).put(going).delete(going);
 router.post('/:id/check-in', noStore, requireAuth, checkIn); // assistència amb geolocalització (#244)
 router.get('/:id', authenticateEventReader, getEvent);
 

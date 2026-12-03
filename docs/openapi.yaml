@@ -14,6 +14,48 @@ servers:
     description: API de Caliu a Render
 
 paths:
+  /events/{id}/going:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+    get:
+      summary: Consulta si hi aniré
+      responses:
+        '200':
+          description: Operació completada
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  going:
+                    type: boolean
+        '401':
+          description: Sessió no vàlida
+      security:
+      - bearerAuth: []
+    put:
+      summary: Marca que hi aniré
+      responses:
+        '204':
+          description: Operació completada
+        '401':
+          description: Sessió no vàlida
+      security:
+      - bearerAuth: []
+    delete:
+      summary: Desmarca que hi aniré
+      responses:
+        '204':
+          description: Operació completada
+        '401':
+          description: Sessió no vàlida
+      security:
+      - bearerAuth: []
   /users/{id}/follow:
     parameters:
       - in: path
