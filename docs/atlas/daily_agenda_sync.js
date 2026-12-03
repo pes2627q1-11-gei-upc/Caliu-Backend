@@ -484,7 +484,9 @@ const STATE_ID = "daily_agenda_sync";
 const SATURATED_STATUSES = [429, 502, 503, 504];
 const RETRY_BASE_MINUTES = 30; // espera abans del 1r reintent; es dobla a cada intent (30, 60, 120...)
 const MAX_RETRY_AFTER_MINUTES = 180; // un Retry-After més llarg no es respecta sencer
-const RETRY_DEADLINE_UTC_HOUR = 7; // cap reintent a partir de les 07:00 UTC (08:00 o 09:00 a Barcelona)
+// Últim tick del cron ("*/30 4-6 * * *" -> 06:30 UTC, 07:30 o 08:30 a Barcelona). Si es canvia el cron, cal
+// canviar-ho aquí: un reintent programat després de l'últim tick no l'executaria ningú.
+const LAST_TICK_UTC = { hour: 6, minute: 30 };
 // El cron pot disparar uns segons abans de l'hora calculada (04:30:00 vs 04:30:05): marge per no perdre la franja.
 const RETRY_TOLERANCE_MS = 5 * 60000;
 const MINUTE_MS = 60000;
@@ -531,13 +533,14 @@ function skipReason(state, now) {
   return { status: "skipped", motiu: state.status }; // "failed" o "gave_up": es torna a provar demà
 }
 
-// Quan s'ha de fer el reintent després de `attempts` intents fallits, o null si ja surt de la franja.
+// Quan s'ha de fer el reintent després de `attempts` intents fallits, o null si cap tick del cron no el
+// podria fer. L'últim tick que el fa és el de LAST_TICK_UTC, amb el mateix marge que skipReason.
 function planRetry(attempts, now, retryAfterMs) {
   let delay = RETRY_BASE_MINUTES * MINUTE_MS * Math.pow(2, attempts - 1);
   if (retryAfterMs) delay = Math.max(delay, Math.min(retryAfterMs, MAX_RETRY_AFTER_MINUTES * MINUTE_MS));
   const next = new Date(now.getTime() + delay);
-  const deadline = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), RETRY_DEADLINE_UTC_HOUR);
-  return next.getTime() < deadline ? next : null;
+  const lastTick = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), LAST_TICK_UTC.hour, LAST_TICK_UTC.minute);
+  return next.getTime() <= lastTick + RETRY_TOLERANCE_MS ? next : null;
 }
 
 // ---------------------------------------------------------------- sincronització

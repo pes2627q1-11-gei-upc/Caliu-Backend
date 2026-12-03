@@ -277,7 +277,24 @@ describe('trigger d\'Atlas: reintents si l\'API de la Generalitat està saturada
     expect(T.planRetry(1, at('04:00:00'), null)).toEqual(at('04:30:00'));
     expect(T.planRetry(2, at('04:30:00'), null)).toEqual(at('05:30:00'));
     expect(T.planRetry(3, at('05:30:00'), null)).toBeNull(); // 07:30 UTC ja no és hora vall
-    expect(T.planRetry(1, at('06:30:00'), null)).toBeNull(); // 07:00 UTC és el límit
+    expect(T.planRetry(1, at('06:30:00'), null)).toBeNull(); // 07:00 UTC: cap tick del cron no el faria
+  });
+
+  it('no programa cap reintent després de l\'últim tick del cron (06:30 UTC + el marge)', () => {
+    // Retry-After de 2 h 10 min a les 04:30 -> 06:40: el cron ja no s'executa i quedaria pendent per sempre.
+    expect(T.planRetry(2, at('04:30:00'), (2 * 60 + 10) * 60000)).toBeNull();
+    // 06:35 encara entra: el tick de les 06:30 el fa gràcies al marge de 5 minuts.
+    expect(T.planRetry(1, at('05:00:00'), (60 + 35) * 60000)).toEqual(at('06:35:00'));
+    expect(T.skipReason({ day: '2026-12-02', status: 'retry_scheduled', nextRetryAt: at('06:35:00') }, at('06:30:00')))
+      .toBeNull();
+  });
+
+  it('un Retry-After que cauria després de l\'últim tick desisteix i ho deixa als logs d\'Atlas', async () => {
+    const state = { _id: 'daily_agenda_sync', day: '2026-12-02', status: 'retry_scheduled', attempts: 1, nextRetryAt: at('04:30:00') };
+    jest.setSystemTime(at('04:30:00'));
+    const fake = fakeContext([[]], { statuses: [429], headers: [{ 'Retry-After': ['7800'] }], state });
+    await expect(loadTrigger(fake.context).run()).rejects.toThrow(/després de 2 intents; es tornarà a provar demà/);
+    expect(fake.calls.state).toMatchObject({ status: 'gave_up', attempts: 2, nextRetryAt: null });
   });
 
   it('respecta el Retry-After de l\'API, amb un màxim de 3 hores', () => {
