@@ -26,6 +26,12 @@ paths:
                 type: object
                 additionalProperties: false
                 properties:
+                  language:
+                    type: string
+                    enum:
+                    - ca
+                    - es
+                    - en
                   nearbyEvents:
                     type: boolean
                   chatMessages:
@@ -45,6 +51,12 @@ paths:
                 type: object
                 additionalProperties: false
                 properties:
+                  language:
+                    type: string
+                    enum:
+                    - ca
+                    - es
+                    - en
                   nearbyEvents:
                     type: boolean
                   chatMessages:
@@ -61,6 +73,12 @@ paths:
               type: object
               additionalProperties: false
               properties:
+                language:
+                  type: string
+                  enum:
+                  - ca
+                  - es
+                  - en
                 nearbyEvents:
                   type: boolean
                 chatMessages:
