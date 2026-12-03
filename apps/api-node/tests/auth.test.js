@@ -43,7 +43,8 @@ afterAll(() => {
 });
 
 const credentials = { email: 'prova@example.cat', password: PASSWORD };
-const registration = { ...credentials, username: 'Prova_42' };
+process.env.TERMS_VERSION = 'test-v1';
+const registration = { acceptedTermsVersion: 'test-v1', ...credentials, username: 'Prova_42' };
 function token(payload = {}, options = {}) {
   return jwt.sign({ jti: JTI, ...payload }, SECRET, {
     algorithm: 'HS256', subject: ID, issuer: 'caliu-api', audience: 'caliu-android',
@@ -305,4 +306,10 @@ describe('JSON malformat', () => {
     assertError(res, 400);
     expect(res.body).toEqual({ error: 'JSON no vàlid' });
   });
+});
+
+it.each([undefined, 'antiga'])('exigeix acceptació de la versió vigent', async version => {
+  const res = await request(app).post('/auth/register').send({ ...registration, acceptedTermsVersion: version });
+  expect(res.status).toBe(400);
+  expect(User.create).not.toHaveBeenCalled();
 });
