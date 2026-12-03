@@ -11,10 +11,13 @@ export function noStore(_req, res, next) {
 // no és vàlida; llança l'httpError de verifyAccessToken si el token no ho és. També l'usa src/sockets (#262).
 export async function authenticateAccessToken(token) {
   const payload = verifyAccessToken(token);
-  const user = await User.findById(payload.sub).lean();
+  // verifyAccessToken valida els tipus i el format abans d'arribar a MongoDB.
+  const userId = String(payload.sub);
+  const jti = String(payload.jti);
+  const user = await User.findById(userId).lean();
   if (!user || (user.sessionVersion ?? 0) !== (payload.sessionVersion ?? 0)) return null;
   const session = await Session.exists({
-    jti: payload.jti, userId: user._id, expiresAt: { $gt: new Date() },
+    jti, userId, expiresAt: { $gt: new Date() },
   });
   return session ? { user, payload } : null;
 }

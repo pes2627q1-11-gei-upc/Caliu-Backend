@@ -11,11 +11,12 @@ export async function addFavorite(req, res, next) {
   }
 
   try {
-    if (!(await Event.exists({ _id: eventId }))) {
+    const validatedEventId = String(eventId);
+    if (!(await Event.exists({ _id: validatedEventId }))) {
       return res.status(404).json({ error: 'Esdeveniment no trobat' });
     }
 
-    const favorite = { userId: req.user._id, type: 'favorite', eventId };
+    const favorite = { userId: req.user._id, type: 'favorite', eventId: validatedEventId };
     const now = new Date();
     try {
       await Interaction.updateOne(
@@ -39,12 +40,12 @@ export async function addFavorite(req, res, next) {
 
 export async function removeFavorite(req, res, next) {
   const { eventId } = req.params;
-  if (!mongoose.isObjectIdOrHexString(eventId)) {
+  if (typeof eventId !== 'string' || !mongoose.isObjectIdOrHexString(eventId)) {
     return res.status(400).json({ error: 'Identificador d’esdeveniment invàlid' });
   }
 
   try {
-    await Interaction.deleteOne({ userId: req.user._id, type: 'favorite', eventId });
+    await Interaction.deleteOne({ userId: req.user._id, type: 'favorite', eventId: String(eventId) });
     return res.status(204).end();
   } catch (err) {
     return next(err);
@@ -77,9 +78,10 @@ export function listFavorites(req, res, next) {
 export async function listUserFavorites(req, res, next) {
   try {
     const { id } = req.params;
-    if (!mongoose.isObjectIdOrHexString(id)) return res.status(400).json({ error: 'Identificador no vàlid' });
-    if (!await User.exists({ _id: id })) return res.status(404).json({ error: 'Usuari no trobat' });
-    return listInteractions(req, res, next, 'favorite', ({ eventId }) => toApi(eventId), id);
+    if (typeof id !== 'string' || !mongoose.isObjectIdOrHexString(id)) return res.status(400).json({ error: 'Identificador no vàlid' });
+    const userId = String(id);
+    if (!await User.exists({ _id: userId })) return res.status(404).json({ error: 'Usuari no trobat' });
+    return listInteractions(req, res, next, 'favorite', ({ eventId }) => toApi(eventId), userId);
   } catch (err) {
     return next(err);
   }
@@ -111,7 +113,7 @@ export async function listAttended(req, res, next) {
 export async function updateFavoriteAlerts(req, res, next) {
   const { eventId } = req.params;
   const { notificacionsActives } = req.body ?? {};
-  if (!mongoose.isObjectIdOrHexString(eventId)) {
+  if (typeof eventId !== 'string' || !mongoose.isObjectIdOrHexString(eventId)) {
     return res.status(400).json({ error: 'Identificador d’esdeveniment invàlid' });
   }
   if (typeof notificacionsActives !== 'boolean') {
@@ -120,7 +122,7 @@ export async function updateFavoriteAlerts(req, res, next) {
 
   try {
     const result = await Interaction.updateOne(
-      { userId: req.user._id, type: 'favorite', eventId },
+      { userId: req.user._id, type: 'favorite', eventId: String(eventId) },
       { $set: { notificacionsActives } },
     );
     if (result.matchedCount === 0) {
