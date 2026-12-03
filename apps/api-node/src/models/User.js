@@ -23,7 +23,7 @@ const userSchema = new mongoose.Schema(
         message: 'username no vàlid o no normalitzat',
       },
     },
-    settings: { nearbyEvents: Boolean, chatMessages: Boolean },
+    settings: { nearbyEvents: Boolean, chatMessages: Boolean, language: { type: String, enum: ['ca', 'es', 'en'] } },
     preferences: { type: [String], default: [] },
     // Radi d'activitat en km (#123). Sense valor si l'usuari no n'ha triat cap.
     proximitatKm: { type: Number, min: 0.1, max: 500 },

@@ -3,7 +3,7 @@ import { invalid, validateFields } from '../domain/userValidation.js';
 
 export const notificationCategories = ['nearbyEvents', 'chatMessages'];
 export function settingsOf(user) {
-  return Object.fromEntries(notificationCategories.map(key => [key, user.settings?.[key] ?? true]));
+  return { language: user.settings?.language ?? 'ca', ...Object.fromEntries(notificationCategories.map(key => [key, user.settings?.[key] ?? true])) };
 }
 
 export function getSettings(req, res) {
@@ -12,10 +12,10 @@ export function getSettings(req, res) {
 
 export async function patchSettings(req, res, next) {
   try {
-    validateFields(req.body, notificationCategories);
+    validateFields(req.body, [...notificationCategories, 'language']);
     const changes = {};
     for (const [key, value] of Object.entries(req.body)) {
-      if (typeof value !== 'boolean') throw invalid('Preferència de notificació no vàlida');
+      if (key === 'language' ? !['ca', 'es', 'en'].includes(value) : typeof value !== 'boolean') throw invalid('Preferència de notificació no vàlida');
       changes['settings.' + key] = value;
     }
     if (!Object.keys(changes).length) throw invalid('Cal indicar algun canvi');
