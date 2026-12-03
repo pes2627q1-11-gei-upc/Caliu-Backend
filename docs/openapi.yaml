@@ -14,6 +14,102 @@ servers:
     description: API de Caliu a Render
 
 paths:
+  /users/me/settings:
+    get:
+      summary: Consulta idioma i notificacions
+      responses:
+        '200':
+          description: Operació completada
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  nearbyEvents:
+                    type: boolean
+                  chatMessages:
+                    type: boolean
+        '401':
+          description: Sessió no vàlida
+      security:
+      - bearerAuth: []
+    patch:
+      summary: Modifica els camps indicats
+      responses:
+        '200':
+          description: Operació completada
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  nearbyEvents:
+                    type: boolean
+                  chatMessages:
+                    type: boolean
+        '401':
+          description: Sessió no vàlida
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                nearbyEvents:
+                  type: boolean
+                chatMessages:
+                  type: boolean
+  /users/me/calendar:
+    parameters:
+    - name: from
+      in: query
+      required: true
+      description: Inici inclòs, UTC
+      schema:
+        type: string
+        format: date
+    - name: to
+      in: query
+      required: true
+      description: Final exclòs, UTC
+      schema:
+        type: string
+        format: date
+    get:
+      summary: Llista els actes preferits o previstos que se solapen amb el rang
+      responses:
+        '200':
+          description: Operació completada
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      properties:
+                        _id:
+                          type: string
+                        title:
+                          type: string
+                        startDate:
+                          type: string
+                        endDate:
+                          type: string
+        '401':
+          description: Sessió no vàlida
+      security:
+      - bearerAuth: []
   /events/{id}/going:
     parameters:
     - in: path
@@ -765,6 +861,7 @@ paths:
                   maxItems: 30
                   items: { type: string, minLength: 1, maxLength: 50 }
                   example: ["Música", "Teatre"]
+                tags: { type: array, maxItems: 30, items: { type: string, maxLength: 50 } }
                 proximitatKm: { type: number, nullable: true, minimum: 0.1, maximum: 500, example: 10 }
       responses:
         '200':
@@ -1052,7 +1149,7 @@ paths:
         - si envia `accuracy`, la precisió del GPS és de 100 m o millor.
 
         És idempotent: el primer check-in respon 201 i els següents 200, amb l'hora del primer.
-        L'assistència compta per a l'historial, els assoliments i les assistències comunes del perfil públic
+        El check-in compta immediatament per als assoliments. Compta per a l’historial d’actes acabats i les assistències comunes
         un cop l'esdeveniment ha acabat.
       security: [{ bearerAuth: [] }]
       parameters:
@@ -1550,8 +1647,9 @@ components:
         avatarUrl: { type: string, format: uri, description: Present quan té foto }
     Preferences:
       type: object
-      required: [preferences, proximitatKm]
+      required: [preferences, proximitatKm, tags]
       properties:
+        tags: { type: array, items: { type: string } }
         preferences:
           type: array
           items: { type: string }
