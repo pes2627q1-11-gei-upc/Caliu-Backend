@@ -1,3 +1,4 @@
+import { getSettings, patchSettings } from '../controllers/settings.controller.js';
 import { readAvatar, saveAvatar, getAvatar } from '../controllers/avatar.controller.js';
 import { getPublicProfile } from '../controllers/publicProfile.controller.js';
 import { searchUsers } from '../controllers/userSearch.controller.js';
@@ -17,6 +18,7 @@ router.use(noStore, requireAuth);
 router.get('/me', getMe);
 router.put('/me/avatar', readAvatar, saveAvatar);
 router.patch('/me', updateMe);
+router.route('/me/settings').get(getSettings).patch(patchSettings);
 router.get('/me/preferences', getPreferences);
 router.put('/me/preferences', replacePreferences);
 
