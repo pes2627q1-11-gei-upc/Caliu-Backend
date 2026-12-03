@@ -25,7 +25,8 @@ if (destination.protocol !== 'mongodb:' || !['localhost', '127.0.0.1'].includes(
 const originalSecret = process.env.JWT_SECRET;
 const originalTtl = process.env.JWT_TTL_SECONDS;
 const PASSWORD = 'Contrasenya-test-42';
-const register = (email, username = email.trim().split('@')[0]) => request(app).post('/auth/register').send({ username, email, password: PASSWORD });
+process.env.TERMS_VERSION = 'test-v1';
+const register = (email, username = email.trim().split('@')[0]) => request(app).post('/auth/register').send({ acceptedTermsVersion: 'test-v1', username, email, password: PASSWORD });
 const login = (email) => request(app).post('/auth/login').send({ email, password: PASSWORD });
 const auth = (req, token) => req.auth(token, { type: 'bearer' });
 
