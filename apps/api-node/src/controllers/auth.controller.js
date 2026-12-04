@@ -1,3 +1,4 @@
+import { accountWrite } from '../services/accountWrites.js';
 import { acceptedTerms } from '../domain/terms.js';
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
@@ -49,7 +50,7 @@ export async function login(req, res, next) {
       return res.status(401).json({ error: 'Credencials incorrectes' });
     }
     const session = prepareSession(user._id, config, user.sessionVersion);
-    await Session.create({ userId: user._id, jti: session.jti, expiresAt: session.expiresAt });
+    await accountWrite([user._id], () => Session.create({ userId: user._id, jti: session.jti, expiresAt: session.expiresAt }));
     res.json(sessionResponse(user, session, config));
   } catch (err) {
     next(err);
