@@ -1,4 +1,5 @@
 import { calendar } from '../controllers/calendar.controller.js';
+import { registerDevice, unregisterDevice } from '../controllers/devices.controller.js';
 import { getSettings, patchSettings } from '../controllers/settings.controller.js';
 import { readAvatar, saveAvatar, getAvatar } from '../controllers/avatar.controller.js';
 import { getPublicProfile } from '../controllers/publicProfile.controller.js';
@@ -22,6 +23,7 @@ router.patch('/me', updateMe);
 router.route('/me/settings').get(getSettings).patch(patchSettings);
 router.get('/me/preferences', getPreferences);
 router.put('/me/preferences', replacePreferences);
+router.route('/me/devices').put(registerDevice).delete(unregisterDevice); // tokens FCM per a les notificacions push (#270)
 
 router.get('/me/calendar', calendar);
 router.get('/me/activity', listActivity);
