@@ -1226,6 +1226,62 @@ paths:
                   error: { type: string }
                   code: { type: string, enum: [CHECK_IN_TOO_FAR, CHECK_IN_OUTSIDE_TIME_WINDOW, CHECK_IN_LOW_ACCURACY, CHECK_IN_NO_LOCATION] }
               example: { error: "Ets a 350 m de l’esdeveniment; cal ser a menys de 200 m", code: CHECK_IN_TOO_FAR }
+  /events/{id}/messages:
+    post:
+      summary: Envia un missatge de text al xat de l'esdeveniment
+      description: |
+        Xat de l'esdeveniment (#256, HU 64). Només hi poden escriure els assistents de l'esdeveniment
+        (els que hi han fet check-in). El missatge es desa i es difon als membres connectats al WebSocket (`/ws`)
+        com a `{"type":"message","message":<EventMessage>}`, el mateix format que els enviats pel WebSocket.
+        - El text s'envia sense espais al voltant i normalitzat (NFC). Ha de tenir entre 1 i 1000 caràcters
+          (un emoji compta com un), sense caràcters de control; es permeten els salts de línia i el tabulador.
+        - Si l'esdeveniment encara no té sala, es crea en aquest moment.
+        - Màxim 30 missatges per minut i usuari.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [text]
+              properties:
+                text: { type: string, minLength: 1, maxLength: 1000 }
+            example: { text: "Ens veiem a l'entrada!" }
+      responses:
+        '201':
+          description: Missatge desat i difós a la sala
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventMessage' }
+        '400':
+          description: Cos no vàlid. Amb `code` `INVALID_TEXT`, el text és buit, massa llarg o té caràcters de control.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Cal una sessió vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: L'usuari no assisteix a l'esdeveniment (`code` `NOT_A_MEMBER`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Esdeveniment no trobat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Massa missatges en poc temps (`code` `RATE_LIMITED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /events/{id}/mobility:
     get:
       summary: Com arribar-hi de manera sostenible (estacions de bici i carregadors propers)
@@ -1580,6 +1636,28 @@ components:
       type: object
       properties:
         error: { type: string }
+    EventMessage:
+      type: object
+      description: Missatge del xat d'un esdeveniment (#256). El remitent només porta el perfil públic, mai el correu.
+      required: [id, eventId, sender, text, createdAt]
+      properties:
+        id: { type: string }
+        eventId: { type: string }
+        sender:
+          type: object
+          required: [id, username, avatarUrl]
+          properties:
+            id: { type: string }
+            username: { type: string, nullable: true }
+            avatarUrl: { type: string, format: uri, nullable: true }
+        text: { type: string }
+        createdAt: { type: string, format: date-time }
+      example:
+        id: "6820f1c2a1b2c3d4e5f60901"
+        eventId: "6710f1c2a1b2c3d4e5f60740"
+        sender: { id: "64b7f0c2a1b2c3d4e5f60701", username: "anna", avatarUrl: null }
+        text: "Ens veiem a l'entrada!"
+        createdAt: "2026-12-04T18:05:00.000Z"
     ChatSession:
       type: object
       description: Sessió de conversa amb el xatbot (#163).
