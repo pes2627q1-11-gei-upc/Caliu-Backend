@@ -1,3 +1,4 @@
+import { accountWrite } from '../services/accountWrites.js';
 import { WebSocket } from 'ws';
 import { MAX_TEXT_LENGTH, cleanMessageText, isRoomMember, roomMemberIds } from '../domain/eventMessage.js';
 import { saveEventMessage } from '../services/eventMessages.js';
@@ -104,7 +105,7 @@ export function createChatRooms(registry) {
       clientId = readClientId(message);
       if (message.type === 'auth') return; // un reintent d'auth del client ja autenticat no és un error
       if (message.type !== 'message') throw new ChatError('UNKNOWN_TYPE');
-      const published = await publishMessage(ws, message);
+      const published = await accountWrite([ws.userId], () => publishMessage(ws, message));
       if (clientId) send(ws, { type: 'message_ack', clientId, messageId: published.id });
     } catch (err) {
       const code = err instanceof ChatError ? err.chatCode : 'INTERNAL_ERROR';

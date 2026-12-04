@@ -1,3 +1,4 @@
+import { writesAccount } from '../services/accountWrites.js';
 import { Router } from 'express';
 import {
   createChatSession, listChatMessages, listChatSessions, postChatMessage,
@@ -11,7 +12,7 @@ router.use(noStore, requireAuth);
 // consultar l'historial no gasta missatges.
 router.get('/sessions', listChatSessions);
 router.get('/sessions/:id/messages', listChatMessages);
-router.post('/sessions', chatRateLimiter, createChatSession);
-router.post('/messages', chatRateLimiter, postChatMessage);
+router.post('/sessions', chatRateLimiter, writesAccount(createChatSession));
+router.post('/messages', chatRateLimiter, writesAccount(postChatMessage));
 
 export default router;
