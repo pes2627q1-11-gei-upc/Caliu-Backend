@@ -23,14 +23,14 @@ jobs:
     # Activació explícita després de configurar secrets i quota. Mai s'executa a les PR.
     if: vars.EVENT_TRANSLATIONS_ENABLED == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: apps/api-node
     env:
       MONGO_URI: ${{ secrets.EVENT_TRANSLATION_MONGO_URI }}
       GEMINI_API_KEY: ${{ secrets.EVENT_TRANSLATION_GEMINI_API_KEY }}
-      EVENT_TRANSLATION_MODEL: ${{ vars.EVENT_TRANSLATION_MODEL || 'gemini-2.5-flash-lite' }}
+      EVENT_TRANSLATION_MODEL: ${{ vars.EVENT_TRANSLATION_MODEL || 'gemini-3.1-flash-lite' }}
       EVENT_TRANSLATION_MAX_OUTPUT_TOKENS: '4096'
       DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
     steps:
@@ -45,5 +45,5 @@ jobs:
           if [ "$DRY_RUN" = 'true' ]; then
             npm run events:translate -- --dry-run
           else
-            npm run events:translate -- --batch-size 25 --rpm 2 --max-requests 10
+            npm run events:translate -- --batch-size 25 --rpm 10 --max-requests 400
           fi
