@@ -163,7 +163,7 @@ describe('#258 validació i paginació amb MongoDB real', () => {
   });
 
   it('rebutja els textos no vàlids i no en desa cap', async () => {
-    for (const text of ['', '   ', '​‮', 'a'.repeat(1001), 'hola\u0000']) {
+    for (const text of ['', '   ', '\u200B\u202E', 'a'.repeat(1001), 'hola\u0000']) {
       expect((await send(anna, text)).status).toBe(400);
     }
     const injection = await as(request(app).post(`/events/${event._id}/messages`), anna).send({ text: { $gt: '' } });

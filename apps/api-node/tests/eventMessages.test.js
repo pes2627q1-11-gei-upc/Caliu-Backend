@@ -505,10 +505,10 @@ describe('#258 validació de POST /events/{id}/messages', () => {
     .set('Authorization', bearer(ALICE)).set('Content-Type', type).send(body);
 
   it.each([
-    ['un espai de zero amplada', '​'],
-    ['diversos caràcters de format invisibles', '​‌⁠'],
-    ['un canvi de direcció del text', '‮'],
-    ['espais no separables i ideogràfics', ' 　'],
+    ['un espai de zero amplada', '\u200B'],
+    ['diversos caràcters de format invisibles', '\u200B\u200C\u2060'],
+    ['un canvi de direcció del text', '\u202E'],
+    ['espais no separables i ideogràfics', '\u00A0\u3000'],
   ])('rebutja un text format només per %s', async (_name, text) => {
     const res = await post({ text });
     expect(res.status).toBe(400);
@@ -517,8 +517,8 @@ describe('#258 validació de POST /events/{id}/messages', () => {
   });
 
   it.each([
-    ['un emoji compost (amb U+200D)', '👨‍👩‍👧'],
-    ['un espai de zero amplada enmig', 'ho​la'],
+    ['un emoji compost (amb U+200D)', '👨\u200D👩\u200D👧'],
+    ['un espai de zero amplada enmig', 'ho\u200Bla'],
     ['1000 caràcters amb accents combinats (NFC)', 'é'.repeat(MAX_TEXT_LENGTH)],
   ])('accepta %s', async (_name, text) => {
     const res = await post({ text });
