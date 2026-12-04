@@ -105,6 +105,7 @@ describe('#263 difusió als membres connectats', () => {
         sender: { id: ALICE, username: 'Alice', avatarUrl: 'http://localhost:3000/users/a/avatar/1' },
         text: 'Hola a tothom!',
         createdAt: expect.any(String),
+        deletedAt: null,
       },
     });
     expect(Number.isNaN(Date.parse(toBob.message.createdAt))).toBe(false);

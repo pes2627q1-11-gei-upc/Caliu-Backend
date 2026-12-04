@@ -25,14 +25,17 @@ export function senderProfile(user) {
   return { id: String(user._id), username: user.username ?? null, avatarUrl: user.avatarUrl ?? null };
 }
 
-// Format de l'API i del WebSocket: { id, eventId, sender: { id, username, avatarUrl }, text, createdAt }.
+// Format de l'API i del WebSocket: { id, eventId, sender: { id, username, avatarUrl }, text, createdAt, deletedAt }.
+// D'un missatge esborrat (#266) es manté el lloc a l'historial, sense el text: l'app mostra «Missatge eliminat».
 function toApiMessage(doc, eventId, sender) {
+  const deletedAt = doc.deletedAt ? doc.deletedAt.toISOString() : null;
   return {
     id: String(doc._id),
     eventId: String(eventId),
     sender: { ...sender },
-    text: doc.text,
+    text: deletedAt ? null : doc.text,
     createdAt: doc.createdAt.toISOString(),
+    deletedAt,
   };
 }
 
@@ -62,7 +65,7 @@ export async function listEventMessages(eventId, { limit, before }) {
     ];
   }
   const page = await MissatgeEsdeveniment.find(filter)
-    .sort({ createdAt: -1, _id: -1 }).limit(limit + 1).select('senderId text createdAt').lean();
+    .sort({ createdAt: -1, _id: -1 }).limit(limit + 1).select('senderId text createdAt deletedAt').lean();
   const hasMore = page.length > limit;
   const messages = page.slice(0, limit).reverse();
   // Perfil actual de cada emissor (pot haver canviat el nom o l'avatar). D'un compte esborrat, només l'id.
@@ -72,4 +75,22 @@ export async function listEventMessages(eventId, { limit, before }) {
   const items = messages.map((doc) => toApiMessage(doc, eventId,
     profiles.get(String(doc.senderId)) ?? senderProfile({ _id: doc.senderId })));
   return { items, nextCursor: hasMore ? items[0].id : null };
+}
+
+/**
+ * Esborrat lògic d'un missatge propi (#266, HU 65). Retorna 'not_found' si no és un missatge de la sala de
+ * l'esdeveniment, 'not_owner' si l'ha escrit una altra persona i 'deleted' si ara està esborrat (també si ja
+ * ho estava: és idempotent i conserva l'hora del primer esborrat). El text s'elimina de la base de dades.
+ */
+export async function deleteOwnMessage(eventId, messageId, userId) {
+  const chat = await XatEsdeveniment.findOne({ eventId }).select('_id').lean();
+  if (!chat) return 'not_found';
+  const message = await MissatgeEsdeveniment.findOne({ _id: messageId, xatId: chat._id }).select('senderId').lean();
+  if (!message) return 'not_found';
+  if (String(message.senderId) !== String(userId)) return 'not_owner';
+  await MissatgeEsdeveniment.updateOne(
+    { _id: message._id, deletedAt: null },
+    { $set: { deletedAt: new Date() }, $unset: { text: 1 } },
+  );
+  return 'deleted';
 }

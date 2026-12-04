@@ -1362,6 +1362,36 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+  /events/{id}/messages/{messageId}:
+    delete:
+      summary: Esborra un missatge propi del xat (esborrat lògic)
+      description: |
+        Esborrat lògic d'un missatge propi (#266, HU 65). Només el pot esborrar qui l'ha escrit, encara que ja no
+        sigui membre de la sala. El missatge es conserva al seu lloc de l'historial amb `deletedAt` i `text: null`
+        (el text s'elimina de la base de dades), de manera que la paginació no canvia.
+        És idempotent: si ja estava esborrat, respon 204 i conserva l'hora del primer esborrat.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: messageId, in: path, required: true, schema: { type: string } }
+      responses:
+        '204':
+          description: Missatge esborrat
+        '401':
+          description: Cal una sessió vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: El missatge l'ha escrit una altra persona (`code` `NOT_MESSAGE_OWNER`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Missatge no trobat en el xat d'aquest esdeveniment
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /events/{id}/mobility:
     get:
       summary: Com arribar-hi de manera sostenible (estacions de bici i carregadors propers)
@@ -1740,7 +1770,7 @@ components:
     EventMessage:
       type: object
       description: Missatge del xat d'un esdeveniment (#256). El remitent només porta el perfil públic, mai el correu.
-      required: [id, eventId, sender, text, createdAt]
+      required: [id, eventId, sender, text, createdAt, deletedAt]
       properties:
         id: { type: string }
         eventId: { type: string }
@@ -1751,14 +1781,23 @@ components:
             id: { type: string }
             username: { type: string, nullable: true }
             avatarUrl: { type: string, format: uri, nullable: true }
-        text: { type: string }
+        text:
+          type: string
+          nullable: true
+          description: null si l'autor l'ha esborrat (#266); l'app mostra «Missatge eliminat».
         createdAt: { type: string, format: date-time }
+        deletedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Hora en què l'autor l'ha esborrat (#266), o null si no està esborrat.
       example:
         id: "6820f1c2a1b2c3d4e5f60901"
         eventId: "6710f1c2a1b2c3d4e5f60740"
         sender: { id: "64b7f0c2a1b2c3d4e5f60701", username: "anna", avatarUrl: null }
         text: "Ens veiem a l'entrada!"
         createdAt: "2026-12-04T18:05:00.000Z"
+        deletedAt: null
     ChatSession:
       type: object
       description: Sessió de conversa amb el xatbot (#163).

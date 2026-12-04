@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import MissatgeEsdeveniment from '../src/models/MissatgeEsdeveniment.js';
 import XatEsdeveniment from '../src/models/XatEsdeveniment.js';
 
-// Persistència simulada dels missatges del xat d'un esdeveniment (#256, #257) per als tests, sense MongoDB.
+// Persistència simulada dels missatges del xat d'un esdeveniment (#256, #257, #266) per als tests, sense MongoDB.
 // No és un test: Jest només executa *.test.js. Cal cridar-la a cada beforeEach (els mocks es restauren).
 // `rooms` són les sales existents per eventId; una sala que no hi és es crea amb l'upsert.
 // Les consultes només entenen els filtres que fa servir services/eventMessages.js.
@@ -34,6 +34,14 @@ export function mockEventMessageStore({ rooms = {} } = {}) {
   jest.spyOn(MissatgeEsdeveniment, 'create').mockImplementation(async (doc) => store.add({ ...doc, createdAt: new Date() }));
   jest.spyOn(MissatgeEsdeveniment, 'findOne').mockImplementation((filter) =>
     chain(store.saved.find((doc) => matches(doc, filter)) ?? null));
+  // Esborrat lògic (#266): { _id, deletedAt: null } → $set deletedAt i $unset text.
+  jest.spyOn(MissatgeEsdeveniment, 'updateOne').mockImplementation(async (filter, update) => {
+    const doc = store.saved.find((row) => same(row._id, filter._id) && (filter.deletedAt !== null || !row.deletedAt));
+    if (!doc) return { matchedCount: 0, modifiedCount: 0 };
+    Object.assign(doc, update.$set);
+    for (const field of Object.keys(update.$unset ?? {})) delete doc[field];
+    return { matchedCount: 1, modifiedCount: 1 };
+  });
   // Del més nou al més antic, com `sort({ createdAt: -1, _id: -1 })`.
   jest.spyOn(MissatgeEsdeveniment, 'find').mockImplementation((filter) =>
     chain(store.saved.filter((doc) => matches(doc, filter)).sort((a, b) => compare(b, a))));
