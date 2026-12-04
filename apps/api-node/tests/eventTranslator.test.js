@@ -27,6 +27,41 @@ test('adaptador: una petició JSON, clau en capçalera i resposta validada', asy
   expect(options.signal).toBeDefined();
 });
 
+test.each([
+  ['gemini-3.1-flash-lite', { thinkingLevel: 'minimal' }],
+  ['gemini-2.5-flash-lite', { thinkingBudget: 0 }],
+])('pensament segons el model %s, mantenint la temperatura', async (model, thinkingConfig) => {
+  const fetchImpl = jest.fn().mockResolvedValue(response());
+  await createEventTranslator({ apiKey: 'test-key', model, fetchImpl }).translate(TEXTS);
+  expect(JSON.parse(fetchImpl.mock.calls[0][1].body).generationConfig).toMatchObject({
+    temperature: 0, thinkingConfig,
+  });
+});
+
+test('timeout configurable per entorn, amb 30000 ms per defecte', async () => {
+  const before = process.env.EVENT_TRANSLATION_TIMEOUT_MS;
+  const timeout = jest.spyOn(AbortSignal, 'timeout');
+  const fetchImpl = jest.fn().mockResolvedValue(response());
+  try {
+    delete process.env.EVENT_TRANSLATION_TIMEOUT_MS;
+    await createEventTranslator({ apiKey: 'test-key', fetchImpl }).translate(TEXTS);
+    expect(timeout).toHaveBeenLastCalledWith(30000);
+    process.env.EVENT_TRANSLATION_TIMEOUT_MS = '60000';
+    await createEventTranslator({ apiKey: 'test-key', fetchImpl }).translate(TEXTS);
+    expect(timeout).toHaveBeenLastCalledWith(60000);
+  } finally {
+    timeout.mockRestore();
+    if (before === undefined) delete process.env.EVENT_TRANSLATION_TIMEOUT_MS;
+    else process.env.EVENT_TRANSLATION_TIMEOUT_MS = before;
+  }
+});
+
+test.each(['AbortError', 'TimeoutError'])('%s durant fetch continua sent UNAVAILABLE', async (name) => {
+  const fetchImpl = jest.fn().mockRejectedValue(Object.assign(new Error('timeout'), { name }));
+  const client = createEventTranslator({ apiKey: 'test-key', fetchImpl });
+  await expect(client.translate(TEXTS)).rejects.toHaveProperty('code', 'UNAVAILABLE');
+});
+
 test('configuració per variables d’entorn i sense secrets als errors', () => {
   const before = { ...process.env };
   try {
