@@ -14,6 +14,16 @@ servers:
     description: API de Caliu a Render
 
 paths:
+  /auth/terms:
+    get:
+      summary: Consulta la versió vigent i el document de termes
+      responses:
+        "200":
+          description: Termes vigents
+          content:
+            application/json:
+              schema: { type: object, required: [version, url], properties: { version: { type: string }, url: { type: string, format: uri } } }
+        "503": { description: TERMS_NOT_CONFIGURED }
   /users/me/warnings/{id}/read:
     parameters:
     - in: path
