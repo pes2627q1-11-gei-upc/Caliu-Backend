@@ -231,6 +231,8 @@ describe('POST /chat/messages', () => {
 
   it.each([
     [{}, 'MESSAGE_REQUIRED'],
+    [{ message: 'hola', sessionId: { $ne: null } }, 'INVALID_SESSION_ID'],
+    [{ message: 'hola', sessionId: [CHAT_SESSION_ID] }, 'INVALID_SESSION_ID'],
     [{ message: '  ' }, 'MESSAGE_REQUIRED'],
     [{ message: 42 }, 'MESSAGE_REQUIRED'],
     [{ message: 'x'.repeat(501) }, 'MESSAGE_TOO_LONG'],
@@ -243,6 +245,8 @@ describe('POST /chat/messages', () => {
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ error: expect.any(String), code });
     expect(SessioXatbot.create).not.toHaveBeenCalled();
+    expect(SessioXatbot.findOne).not.toHaveBeenCalled();
+    expect(MissatgeXatbot.find).not.toHaveBeenCalled();
     expect(MissatgeXatbot.create).not.toHaveBeenCalled();
     expect(proxyToPython).not.toHaveBeenCalled();
   });
