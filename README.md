@@ -93,6 +93,14 @@ El repositori és públic: **mai** pugeu `.env`, claus d’Atlas ni API keys.
 
 ## Contracte API
 
+El login compara contrasenyes amb bcrypt (cost 12), també quan el correu no existeix:
+el hash de farciment es genera una sola vegada per procés abans d'acceptar peticions,
+amb dades aleatòries. No correspon a cap compte ni requereix configuració o secrets nous.
+Les consultes de preferits, xat i autenticació validen els identificadors abans de MongoDB.
+Els objectes o arrays als identificadors de preferits i xat es rebutgen amb 400.
+Els tokens absents o invàlids (inclosos els claims `sub` o `jti` amb tipus objecte o array)
+retornen 401; al WebSocket, els claims invàlids tanquen la connexió amb 4004, sense error intern.
+
 El contracte compartit amb el front és [`docs/openapi.yaml`](docs/openapi.yaml).
 
 Obriu Swagger UI a [Render](https://caliu-api.onrender.com/api-docs/) o, amb Docker Compose en marxa, a [localhost:3000](http://localhost:3000/api-docs/). Seleccioneu el servidor corresponent i proveu `GET /health` amb **Try it out**.
