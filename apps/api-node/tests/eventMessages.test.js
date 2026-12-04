@@ -19,16 +19,22 @@ const TEST_ENV = { JWT_SECRET: 'caliu-event-messages-test-secret-32-bytes!', JWT
 const savedEnv = Object.fromEntries(Object.keys(TEST_ENV).map((name) => [name, process.env[name]]));
 
 const ALICE = '64b7f0c2a1b2c3d4e5f60801';
+const BOB = '64b7f0c2a1b2c3d4e5f60802';
 const CARLA = '64b7f0c2a1b2c3d4e5f60803';
 const EVENT = '6710f1c2a1b2c3d4e5f60818';
 const ROOM = '6810f1c2a1b2c3d4e5f60820';
 const USERS = {
   [ALICE]: { _id: ALICE, username: 'Alice', avatarUrl: 'http://localhost:3000/users/a/avatar/1', email: 'alice@example.cat', sessionVersion: 0 },
+  [BOB]: { _id: BOB, username: 'Bob', email: 'bob@example.cat', sessionVersion: 0 },
   [CARLA]: { _id: CARLA, username: 'Carla', email: 'carla@example.cat', sessionVersion: 0 },
 };
+const MEMBER_TYPES = { $in: ['going', 'attended'] };
 
 let store;
 let realtime;
+let interactions;
+const matches = (row, { userId, eventId, type }) => String(row.eventId) === String(eventId)
+  && (userId === undefined || String(row.userId) === String(userId)) && type.$in.includes(row.type);
 
 const bearer = (userId) => `Bearer ${jwt.sign({ jti: randomBytes(32).toString('hex'), sessionVersion: 0 }, TEST_ENV.JWT_SECRET, {
   algorithm: 'HS256', subject: userId, issuer: 'caliu-api', audience: 'caliu-android', expiresIn: 3600,
@@ -52,9 +58,17 @@ beforeEach(() => {
   jest.spyOn(User, 'findById').mockImplementation((id) => ({ lean: async () => structuredClone(USERS[id]) }));
   jest.spyOn(Session, 'exists').mockResolvedValue({ _id: 'session' });
   jest.spyOn(Event, 'exists').mockImplementation(async ({ _id }) => (String(_id) === EVENT ? { _id } : null));
-  // Alice assisteix a l'esdeveniment; Carla només l'ha guardat com a preferit.
-  jest.spyOn(Interaction, 'exists').mockImplementation(async ({ userId, type }) =>
-    (String(userId) === ALICE && type === 'attended' ? { _id: 'i' } : null));
+  // Alice hi ha fet check-in i Bob ha marcat «Hi aniré» (#253); Carla només l'ha guardat com a preferit.
+  interactions = [
+    { userId: ALICE, eventId: EVENT, type: 'attended' },
+    { userId: ALICE, eventId: EVENT, type: 'going' },
+    { userId: BOB, eventId: EVENT, type: 'going' },
+    { userId: CARLA, eventId: EVENT, type: 'favorite' },
+  ];
+  jest.spyOn(Interaction, 'exists').mockImplementation(async (filter) =>
+    (interactions.some((row) => matches(row, filter)) ? { _id: 'i' } : null));
+  jest.spyOn(Interaction, 'distinct').mockImplementation(async (field, filter) =>
+    [...new Set(interactions.filter((row) => matches(row, filter)).map((row) => row[field]))]);
   store = mockEventMessageStore({ rooms: { [EVENT]: ROOM } });
   realtime = { broadcastToRoom: jest.fn().mockResolvedValue(1) };
   app.locals.realtime = realtime;
@@ -78,7 +92,7 @@ describe('#256 POST /events/{id}/messages', () => {
     });
     expect(JSON.stringify(res.body)).not.toContain('@example.cat');
     expect(realtime.broadcastToRoom).toHaveBeenCalledWith(EVENT, { type: 'message', message: res.body });
-    expect(Interaction.exists).toHaveBeenCalledWith({ userId: ALICE, eventId: EVENT, type: 'attended' });
+    expect(Interaction.exists).toHaveBeenCalledWith({ userId: ALICE, eventId: EVENT, type: MEMBER_TYPES });
   });
 
   it('normalitza el text: treu els espais del voltant, passa a NFC i conserva els salts de línia', async () => {
@@ -151,7 +165,13 @@ describe('#256 POST /events/{id}/messages', () => {
     },
   );
 
-  it('respon 403 NOT_A_MEMBER si l’usuari no assisteix a l’esdeveniment, i no desa ni difon res', async () => {
+  it('#253 qui només ha marcat «Hi aniré» (sense check-in) també hi pot escriure', async () => {
+    const res = await post({ text: 'Quedem a l’entrada?' }, { as: BOB });
+    expect(res.status).toBe(201);
+    expect(res.body.sender.id).toBe(BOB);
+  });
+
+  it('respon 403 NOT_A_MEMBER si l’usuari no ha marcat «Hi aniré», i no desa ni difon res', async () => {
     const res = await post({ text: 'M’hi colo' }, { as: CARLA });
     expect(res.status).toBe(403);
     expect(res.body.code).toBe('NOT_A_MEMBER');
@@ -206,6 +226,66 @@ describe('#256 POST /events/{id}/messages', () => {
     for (let i = 0; i < EVENT_MESSAGE_LIMIT; i += 1) await consumeEventMessageQuota(ALICE);
     expect((await post({ text: 'canvio de canal' })).status).toBe(429);
     expect(MissatgeEsdeveniment.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('#253 GET /events/{id}/chat', () => {
+  const access = ({ id = EVENT, as = ALICE } = {}) => {
+    const req = request(app).get(`/events/${id}/chat`);
+    return as ? req.set('Authorization', bearer(as)) : req;
+  };
+
+  it('dona accés a la sala a qui ha marcat «Hi aniré», amb el nombre de membres', async () => {
+    const res = await access({ as: BOB });
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body).toEqual({ id: ROOM, eventId: EVENT, memberCount: 2 }); // Alice (going + attended) compta un cop
+    expect(Interaction.exists).toHaveBeenCalledWith({ userId: BOB, eventId: EVENT, type: MEMBER_TYPES });
+  });
+
+  it('també hi accedeix qui hi ha fet check-in sense haver marcat «Hi aniré»', async () => {
+    interactions = interactions.filter((row) => !(row.userId === ALICE && row.type === 'going'));
+    expect((await access()).status).toBe(200);
+  });
+
+  it('crea la sala si l’esdeveniment encara no en té', async () => {
+    store.rooms = {};
+    const res = await access();
+    expect(res.status).toBe(200);
+    expect(res.body.id).toBe(store.rooms[EVENT]);
+    expect(XatEsdeveniment.findOneAndUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('respon 403 NOT_A_MEMBER a qui no ha marcat «Hi aniré» i no crea cap sala', async () => {
+    store.rooms = {};
+    const res = await access({ as: CARLA });
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ error: expect.stringContaining('Hi aniré'), code: 'NOT_A_MEMBER' });
+    expect(XatEsdeveniment.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('en desmarcar «Hi aniré», es perd l’accés', async () => {
+    expect((await access({ as: BOB })).status).toBe(200);
+    interactions = interactions.filter((row) => row.userId !== BOB);
+    expect((await access({ as: BOB })).status).toBe(403);
+  });
+
+  it.each([['un id no vàlid', 'no-es-un-id'], ['un esdeveniment inexistent', '6710f1c2a1b2c3d4e5f60899']])(
+    'respon 404 amb %s', async (_name, id) => {
+      expect((await access({ id })).status).toBe(404);
+      expect(Interaction.exists).not.toHaveBeenCalled();
+    },
+  );
+
+  it('exigeix una sessió vàlida', async () => {
+    expect((await access({ as: null })).status).toBe(401);
+  });
+
+  it('si MongoDB falla, respon 500 sense detalls', async () => {
+    Interaction.distinct.mockRejectedValueOnce(new Error('mongodb://user:pass@host'));
+    const res = await access();
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: 'Error intern del servidor' });
   });
 });
 

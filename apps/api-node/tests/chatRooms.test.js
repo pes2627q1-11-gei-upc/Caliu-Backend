@@ -23,7 +23,8 @@ let interactions;
 let store;
 
 const sameId = (a, b) => String(a) === String(b);
-const attendees = (filter) => interactions.filter((row) => row.type === filter.type
+const typeMatches = (type, filter) => (filter.$in ? filter.$in.includes(type) : type === filter);
+const attendees = (filter) => interactions.filter((row) => typeMatches(row.type, filter.type)
   && sameId(row.eventId, filter.eventId) && (filter.userId === undefined || sameId(row.userId, filter.userId)));
 
 const token = (userId) => signTestToken({ subject: userId });
@@ -68,10 +69,11 @@ beforeEach(() => {
     [BOB]: { _id: BOB, username: 'Bob', email: 'bob@example.cat', sessionVersion: 0 },
     [CARLA]: { _id: CARLA, username: 'Carla', email: 'carla@example.cat', sessionVersion: 0 },
   };
-  // Alice i Bob assisteixen a EVENT; Carla només l'ha guardat com a preferit i assisteix a OTHER_EVENT.
+  // Membres d'EVENT: Alice hi ha fet check-in i Bob ha marcat «Hi aniré» (#253). Carla només l'ha guardat com
+  // a preferit i assisteix a OTHER_EVENT.
   interactions = [
     { userId: ALICE, eventId: EVENT, type: 'attended' },
-    { userId: BOB, eventId: EVENT, type: 'attended' },
+    { userId: BOB, eventId: EVENT, type: 'going' },
     { userId: CARLA, eventId: EVENT, type: 'favorite' },
     { userId: CARLA, eventId: OTHER_EVENT, type: 'attended' },
   ];
@@ -240,7 +242,22 @@ describe('#263 només els membres poden escriure', () => {
     });
     await settle();
     expect(alice.inbox).toEqual([]);
-    expect(Interaction.exists).toHaveBeenCalledWith({ userId: CARLA, eventId: EVENT, type: 'attended' });
+    expect(Interaction.exists).toHaveBeenCalledWith({ userId: CARLA, eventId: EVENT, type: { $in: ['going', 'attended'] } });
+  });
+
+  it('#253 qui marca «Hi aniré» pot escriure-hi i rebre’n; qui ho desmarca en deixa de ser membre', async () => {
+    const alice = await connectAs(ALICE);
+    const carla = await connectAs(CARLA);
+    interactions.push({ userId: CARLA, eventId: EVENT, type: 'going' });
+    chat(carla, 'Ja hi aniré!');
+    await expect(next(alice, 'message')).resolves.toMatchObject({ message: { text: 'Ja hi aniré!' } });
+    await expect(next(carla, 'message')).resolves.toMatchObject({ message: { text: 'Ja hi aniré!' } });
+    interactions = interactions.filter((row) => !(row.userId === CARLA && row.eventId === EVENT && row.type === 'going'));
+    chat(alice, 'Carla ja no ho veu');
+    await next(alice, 'message');
+    chat(carla, 'I jo?');
+    await expect(next(carla, 'error')).resolves.toMatchObject({ code: 'NOT_A_MEMBER' });
+    expect(carla.inbox).toEqual([]);
   });
 
   it('cada sala és independent', async () => {

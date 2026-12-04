@@ -1,14 +1,13 @@
 import { WebSocket } from 'ws';
-import Interaction from '../models/Interaction.js';
-import { MAX_TEXT_LENGTH, cleanMessageText, isRoomMember } from '../domain/eventMessage.js';
+import { MAX_TEXT_LENGTH, cleanMessageText, isRoomMember, roomMemberIds } from '../domain/eventMessage.js';
 import { saveEventMessage } from '../services/eventMessages.js';
 import { RATE_LIMITED_MESSAGE, consumeEventMessageQuota } from '../middlewares/chatRateLimit.js';
 import { logRealtimeError as logError } from './logRealtimeError.js';
 
 // Difusió dels missatges nous als membres connectats d'una sala (#263, èpica #19).
 //
-// Sala = esdeveniment. Membres = usuaris amb una Interaction 'attended' per a l'esdeveniment (els seus
-// assistents). La pertinença es consulta a MongoDB a cada missatge: qui deixa d'assistir-hi deixa de rebre'n.
+// Sala = esdeveniment. Membres = qui ha marcat «Hi aniré» o hi ha fet check-in (#253, vegeu domain/eventMessage.js).
+// La pertinença es consulta a MongoDB a cada missatge: qui desmarca «Hi aniré» deixa de rebre'n.
 //
 // Protocol (un cop autenticat, vegeu realtime.js):
 //   client → servidor  {"type":"message","eventId":"<id>","text":"...","clientId":"<opcional>"}
@@ -25,7 +24,7 @@ export const CHAT_ERRORS = Object.freeze({
   UNKNOWN_TYPE: 'Tipus de missatge desconegut',
   INVALID_EVENT: 'Identificador d’esdeveniment no vàlid',
   INVALID_TEXT: `El text ha de tenir entre 1 i ${MAX_TEXT_LENGTH} caràcters, sense caràcters de control`,
-  NOT_A_MEMBER: 'Només els assistents de l’esdeveniment poden escriure-hi',
+  NOT_A_MEMBER: 'Només qui ha marcat «Hi aniré» pot accedir al xat de l’esdeveniment',
   RATE_LIMITED: RATE_LIMITED_MESSAGE,
   INTERNAL_ERROR: 'Error intern del servidor',
 });
@@ -76,7 +75,7 @@ function validateChatMessage(message) {
  */
 export function createChatRooms(registry) {
   async function broadcastToRoom(eventId, payload) {
-    const memberIds = await Interaction.distinct('userId', { eventId, type: 'attended' });
+    const memberIds = await roomMemberIds(eventId);
     let delivered = 0;
     for (const memberId of memberIds) {
       for (const ws of registry.getSockets(String(memberId))) {
