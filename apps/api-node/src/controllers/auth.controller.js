@@ -1,6 +1,7 @@
 import { accountWrite } from '../services/accountWrites.js';
 import { acceptedTerms } from '../domain/terms.js';
 import bcrypt from 'bcryptjs';
+import { randomBytes } from 'node:crypto';
 import mongoose from 'mongoose';
 import User, { USERNAME_COLLATION } from '../models/User.js';
 import Session from '../models/Session.js';
@@ -9,8 +10,9 @@ import { getAuthConfig } from '../config/auth.js';
 import { prepareSession, sessionResponse } from '../domain/session.js';
 import { userConflict, usernameConflict } from '../domain/userConflict.js';
 
-// Hash de farciment: fa que un email inexistent també executi bcrypt.compare.
-const DUMMY_HASH = '$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6Ttx0ft0XDsVYQ6XN8F1Jk79HZf7K';
+// Un cop per procés, abans d'acceptar peticions. Mateix cost que els comptes reals;
+// un email inexistent també executa bcrypt.compare sense cap credencial fixa al codi.
+const DUMMY_HASH = bcrypt.hashSync(randomBytes(32).toString('hex'), 12);
 
 export async function register(req, res, next) {
   try {
@@ -44,7 +46,7 @@ export async function login(req, res, next) {
   try {
     const { email, password } = validateCredentials(req.body);
     const config = getAuthConfig();
-    const user = await User.findOne({ email }).select('+passwordHash');
+    const user = await User.findOne({ email: String(email) }).select('+passwordHash');
     const matches = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
     if (!user?.passwordHash || !matches) {
       return res.status(401).json({ error: 'Credencials incorrectes' });
@@ -58,9 +60,13 @@ export async function login(req, res, next) {
 }
 
 export async function logout(req, res, next) {
+  const { jti } = req.authSession;
+  if (typeof jti !== 'string' || !/^[a-f0-9]{64}$/.test(jti)) {
+    return res.status(400).json({ error: 'Identificador de sessió no vàlid' });
+  }
   try {
     const result = await Session.deleteOne({
-      userId: req.user._id, jti: req.authSession.jti, expiresAt: { $gt: new Date() },
+      userId: req.user._id, jti: String(jti), expiresAt: { $gt: new Date() },
     });
     if (result.deletedCount !== 1) return res.status(401).json({ error: 'Sessió no vàlida' });
     res.status(204).end();

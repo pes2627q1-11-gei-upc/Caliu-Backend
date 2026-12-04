@@ -1,3 +1,4 @@
+import MissatgeEsdeveniment from '../models/MissatgeEsdeveniment.js';
 import { confirmAccount } from '../services/reauthenticate.js';
 import { exclusiveDeletion } from '../services/accountWrites.js';
 import User from '../models/User.js';
@@ -12,6 +13,7 @@ import Warning from '../models/Warning.js';
 async function removeData(userId) {
   const conversations = await SessioXatbot.distinct('_id', { userId });
   await MissatgeXatbot.deleteMany({ sessionId: { $in: conversations } });
+  await MissatgeEsdeveniment.deleteMany({ senderId: userId });
   await SessioXatbot.deleteMany({ userId });
   await Interaction.deleteMany({ userId });
   await Follow.deleteMany({ $or: [{ follower: userId }, { followed: userId }] });

@@ -29,7 +29,7 @@ function validateMessage(body) {
   if (body.locale !== undefined && !LOCALES.includes(body.locale)) {
     return { error: `Camp "locale" no vàlid (${LOCALES.join(', ')})`, code: 'INVALID_LOCALE' };
   }
-  return { message, locale: body.locale };
+  return { message, sessionId: body.sessionId === undefined ? undefined : String(body.sessionId), locale: body.locale };
 }
 
 // "Nova conversa" (#161, HU #47): crea una sessió buida. Els missatges que s'hi enviïn no porten
@@ -86,13 +86,14 @@ export async function listChatSessions(req, res, next) {
 // respon igual que una inexistent (404), sense revelar que existeix.
 export async function listChatMessages(req, res, next) {
   const { id } = req.params;
-  if (!mongoose.isObjectIdOrHexString(id)) {
+  if (typeof id !== 'string' || !mongoose.isObjectIdOrHexString(id)) {
     return res.status(400).json({ error: 'Identificador de sessió no vàlid', code: 'INVALID_SESSION_ID' });
   }
   try {
-    const chatSession = await SessioXatbot.exists({ _id: id, userId: req.user._id });
+    const sessionId = String(id);
+    const chatSession = await SessioXatbot.exists({ _id: sessionId, userId: req.user._id });
     if (!chatSession) return res.status(404).json({ error: 'Sessió de xat no trobada', code: 'SESSION_NOT_FOUND' });
-    const messages = await MissatgeXatbot.find({ sessionId: id })
+    const messages = await MissatgeXatbot.find({ sessionId })
       .sort({ createdAt: 1, _id: 1 })
       .select('role content createdAt')
       .lean();
@@ -110,9 +111,9 @@ export async function postChatMessage(req, res, next) {
 
   try {
     let chatSession;
-    if (req.body.sessionId) {
+    if (validated.sessionId) {
       chatSession = await SessioXatbot.findOne({
-        _id: req.body.sessionId,
+        _id: validated.sessionId,
         userId: req.user._id,
       });
       if (!chatSession) return res.status(404).json({ error: 'Sessió de xat no trobada', code: 'SESSION_NOT_FOUND' });

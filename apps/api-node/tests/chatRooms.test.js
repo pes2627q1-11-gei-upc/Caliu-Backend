@@ -1,11 +1,17 @@
 import { jest } from '@jest/globals';
 import { WebSocket } from 'ws';
+import request from 'supertest';
+import app from '../src/app.js';
+import Event from '../src/models/Event.js';
 import User from '../src/models/User.js';
 import Session from '../src/models/Session.js';
 import Interaction from '../src/models/Interaction.js';
 import { REALTIME_PATH } from '../src/sockets/realtime.js';
 import { CHAT_ERRORS, MAX_TEXT_LENGTH } from '../src/sockets/chatRooms.js';
+import MissatgeEsdeveniment from '../src/models/MissatgeEsdeveniment.js';
+import { EVENT_MESSAGE_LIMIT, eventMessageRateLimiter } from '../src/middlewares/chatRateLimit.js';
 import { signTestToken, useRealtimeServer } from './realtimeTestServer.js';
+import { mockEventMessageStore } from './eventMessageStore.js';
 
 // #263: difusió dels missatges nous als membres connectats d'una sala (sala = esdeveniment, membres =
 // assistents). Servidor HTTP real en un port efímer; models simulats, cap MongoDB.
@@ -17,9 +23,11 @@ const OTHER_EVENT = '6710f1c2a1b2c3d4e5f60719';
 const rt = useRealtimeServer({ heartbeatIntervalMs: 60_000, authTimeoutMs: 1000 });
 let users;
 let interactions;
+let store;
 
 const sameId = (a, b) => String(a) === String(b);
-const attendees = (filter) => interactions.filter((row) => row.type === filter.type
+const typeMatches = (type, filter) => (filter.$in ? filter.$in.includes(type) : type === filter);
+const attendees = (filter) => interactions.filter((row) => typeMatches(row.type, filter.type)
   && sameId(row.eventId, filter.eventId) && (filter.userId === undefined || sameId(row.userId, filter.userId)));
 
 const token = (userId) => signTestToken({ subject: userId });
@@ -64,10 +72,11 @@ beforeEach(() => {
     [BOB]: { _id: BOB, username: 'Bob', email: 'bob@example.cat', sessionVersion: 0 },
     [CARLA]: { _id: CARLA, username: 'Carla', email: 'carla@example.cat', sessionVersion: 0 },
   };
-  // Alice i Bob assisteixen a EVENT; Carla només l'ha guardat com a preferit i assisteix a OTHER_EVENT.
+  // Membres d'EVENT: Alice hi ha fet check-in i Bob ha marcat «Hi aniré» (#253). Carla només l'ha guardat com
+  // a preferit i assisteix a OTHER_EVENT.
   interactions = [
     { userId: ALICE, eventId: EVENT, type: 'attended' },
-    { userId: BOB, eventId: EVENT, type: 'attended' },
+    { userId: BOB, eventId: EVENT, type: 'going' },
     { userId: CARLA, eventId: EVENT, type: 'favorite' },
     { userId: CARLA, eventId: OTHER_EVENT, type: 'attended' },
   ];
@@ -76,6 +85,8 @@ beforeEach(() => {
   jest.spyOn(Interaction, 'exists').mockImplementation(async (filter) => (attendees(filter).length ? { _id: 'i' } : null));
   jest.spyOn(Interaction, 'distinct').mockImplementation(async (field, filter) =>
     [...new Set(attendees(filter).map((row) => row[field]))]);
+  store = mockEventMessageStore();
+  for (const id of [ALICE, BOB, CARLA]) eventMessageRateLimiter.resetKey(id);
   jest.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -97,6 +108,7 @@ describe('#263 difusió als membres connectats', () => {
         sender: { id: ALICE, username: 'Alice', avatarUrl: 'http://localhost:3000/users/a/avatar/1' },
         text: 'Hola a tothom!',
         createdAt: expect.any(String),
+        deletedAt: null,
       },
     });
     expect(Number.isNaN(Date.parse(toBob.message.createdAt))).toBe(false);
@@ -180,6 +192,127 @@ describe('#263 difusió als membres connectats', () => {
   });
 });
 
+describe('#256 persistència dels missatges del WebSocket', () => {
+  it('desa el missatge a la sala abans de difondre’l, amb el mateix id', async () => {
+    const alice = await connectAs(ALICE);
+    chat(alice, '  Ho desem  ');
+    const received = await next(alice, 'message');
+    expect(store.saved).toHaveLength(1);
+    const [saved] = store.saved;
+    expect(saved).toMatchObject({ xatId: store.rooms[EVENT], senderId: ALICE, text: 'Ho desem' });
+    expect(received.message).toMatchObject({ id: String(saved._id), createdAt: saved.createdAt.toISOString() });
+  });
+
+  it('no desa res si l’emissor no és membre o el text no és vàlid', async () => {
+    const carla = await connectAs(CARLA);
+    chat(carla, 'No soc assistent');
+    await next(carla, 'error');
+    chat(carla, '   ');
+    await next(carla, 'error');
+    expect(MissatgeEsdeveniment.create).not.toHaveBeenCalled();
+  });
+
+  it(`aplica el mateix límit que REST: a partir del missatge ${EVENT_MESSAGE_LIMIT + 1} en un minut respon RATE_LIMITED`, async () => {
+    const alice = await connectAs(ALICE);
+    for (let i = 0; i < EVENT_MESSAGE_LIMIT; i += 1) chat(alice, `missatge ${i}`);
+    chat(alice, 'un de més', { clientId: 'massa' });
+    await expect(next(alice, 'error')).resolves.toEqual({
+      type: 'error', code: 'RATE_LIMITED', error: CHAT_ERRORS.RATE_LIMITED, clientId: 'massa',
+    });
+    expect(store.saved).toHaveLength(EVENT_MESSAGE_LIMIT);
+    const bob = await connectAs(BOB); // el límit és per usuari
+    chat(bob, 'jo encara puc');
+    await expect(next(bob, 'message')).resolves.toMatchObject({ message: { text: 'jo encara puc' } });
+  });
+
+  it('si no es pot desar, respon INTERNAL_ERROR i no difon res', async () => {
+    const alice = await connectAs(ALICE);
+    const bob = await connectAs(BOB);
+    MissatgeEsdeveniment.create.mockRejectedValueOnce(new Error('mongodb://user:pass@host'));
+    chat(alice, 'es perdrà');
+    await expect(next(alice, 'error')).resolves.toMatchObject({ code: 'INTERNAL_ERROR' });
+    await settle();
+    expect(bob.inbox).toEqual([]);
+  });
+});
+
+// #267: l'esborrat d'un missatge (DELETE /events/{id}/messages/{messageId}) arriba en temps real als membres.
+describe('#267 difusió de l’esborrat en temps real i permisos', () => {
+  const remove = (userId, messageId) => request(app)
+    .delete(`/events/${EVENT}/messages/${messageId}`).set('Authorization', `Bearer ${token(userId)}`);
+  // Alice escriu un missatge pel WebSocket i tothom el rep; retorna el missatge.
+  async function aliceWrites(sockets) {
+    chat(sockets[0], 'l’esborraré');
+    const received = await Promise.all(sockets.filter((ws) => ws.member).map((ws) => next(ws, 'message')));
+    return received[0].message;
+  }
+
+  beforeEach(() => {
+    app.locals.realtime = rt.realtime;
+    jest.spyOn(Event, 'exists').mockImplementation(async ({ _id }) => ([EVENT, OTHER_EVENT].includes(String(_id)) ? { _id } : null));
+  });
+  afterEach(() => { delete app.locals.realtime; });
+
+  it('l’autor l’esborra i tots els membres connectats reben message_deleted; la resta, res', async () => {
+    const alice = Object.assign(await connectAs(ALICE), { member: true });
+    const bob = Object.assign(await connectAs(BOB), { member: true });
+    const carla = await connectAs(CARLA); // preferit d'EVENT i membre d'OTHER_EVENT
+    const message = await aliceWrites([alice, bob, carla]);
+    expect((await remove(ALICE, message.id)).status).toBe(204);
+    const [toAlice, toBob] = await Promise.all([next(alice, 'message_deleted'), next(bob, 'message_deleted')]);
+    expect(toBob).toEqual(toAlice);
+    expect(toBob).toEqual({ type: 'message_deleted', eventId: EVENT, messageId: message.id, deletedAt: expect.any(String) });
+    await settle();
+    expect(carla.inbox).toEqual([]);
+  });
+
+  it('ningú més pot esborrar-lo: un altre membre rep 403 i no es difon res', async () => {
+    const alice = Object.assign(await connectAs(ALICE), { member: true });
+    const bob = Object.assign(await connectAs(BOB), { member: true });
+    const message = await aliceWrites([alice, bob]);
+    const res = await remove(BOB, message.id);
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('NOT_MESSAGE_OWNER');
+    expect((await remove(CARLA, message.id)).status).toBe(403);
+    await settle();
+    expect([...alice.inbox, ...bob.inbox]).toEqual([]);
+  });
+
+  it('l’esborrat es difon un sol cop encara que es repeteixi el DELETE', async () => {
+    const alice = Object.assign(await connectAs(ALICE), { member: true });
+    const bob = Object.assign(await connectAs(BOB), { member: true });
+    const message = await aliceWrites([alice, bob]);
+    await remove(ALICE, message.id);
+    await next(bob, 'message_deleted');
+    expect((await remove(ALICE, message.id)).status).toBe(204);
+    await settle();
+    expect(bob.inbox).toEqual([]);
+  });
+
+  it('qui ha deixat de ser membre pot esborrar el seu missatge, però ja no rep l’avís', async () => {
+    const alice = Object.assign(await connectAs(ALICE), { member: true });
+    const bob = Object.assign(await connectAs(BOB), { member: true });
+    chat(bob, 'me’n desdic');
+    const { message } = await next(alice, 'message');
+    await next(bob, 'message');
+    interactions = interactions.filter((row) => !(row.userId === BOB && row.eventId === EVENT));
+    expect((await remove(BOB, message.id)).status).toBe(204);
+    await expect(next(alice, 'message_deleted')).resolves.toMatchObject({ messageId: message.id });
+    await settle();
+    expect(bob.inbox).toEqual([]);
+  });
+
+  it('l’esborrat d’una sala no arriba als membres d’una altra', async () => {
+    const alice = Object.assign(await connectAs(ALICE), { member: true });
+    const carla = await connectAs(CARLA);
+    const message = await aliceWrites([alice]);
+    await remove(ALICE, message.id);
+    await next(alice, 'message_deleted');
+    await settle();
+    expect(carla.inbox).toEqual([]);
+  });
+});
+
 describe('#263 només els membres poden escriure', () => {
   it('rebutja un usuari que no assisteix a l’esdeveniment i no difon res', async () => {
     const alice = await connectAs(ALICE);
@@ -190,7 +323,22 @@ describe('#263 només els membres poden escriure', () => {
     });
     await settle();
     expect(alice.inbox).toEqual([]);
-    expect(Interaction.exists).toHaveBeenCalledWith({ userId: CARLA, eventId: EVENT, type: 'attended' });
+    expect(Interaction.exists).toHaveBeenCalledWith({ userId: CARLA, eventId: EVENT, type: { $in: ['going', 'attended'] } });
+  });
+
+  it('#253 qui marca «Hi aniré» pot escriure-hi i rebre’n; qui ho desmarca en deixa de ser membre', async () => {
+    const alice = await connectAs(ALICE);
+    const carla = await connectAs(CARLA);
+    interactions.push({ userId: CARLA, eventId: EVENT, type: 'going' });
+    chat(carla, 'Ja hi aniré!');
+    await expect(next(alice, 'message')).resolves.toMatchObject({ message: { text: 'Ja hi aniré!' } });
+    await expect(next(carla, 'message')).resolves.toMatchObject({ message: { text: 'Ja hi aniré!' } });
+    interactions = interactions.filter((row) => !(row.userId === CARLA && row.eventId === EVENT && row.type === 'going'));
+    chat(alice, 'Carla ja no ho veu');
+    await next(alice, 'message');
+    chat(carla, 'I jo?');
+    await expect(next(carla, 'error')).resolves.toMatchObject({ code: 'NOT_A_MEMBER' });
+    expect(carla.inbox).toEqual([]);
   });
 
   it('cada sala és independent', async () => {
@@ -216,6 +364,7 @@ describe('#263 validació i errors sense tancar el socket', () => {
     ['text no textual', JSON.stringify({ type: 'message', eventId: EVENT, text: 42 }), 'INVALID_TEXT'],
     ['text massa llarg', JSON.stringify({ type: 'message', eventId: EVENT, text: 'a'.repeat(MAX_TEXT_LENGTH + 1) }), 'INVALID_TEXT'],
     ['caràcters de control', JSON.stringify({ type: 'message', eventId: EVENT, text: 'hola\u0000' }), 'INVALID_TEXT'],
+    ['només caràcters invisibles (#258)', JSON.stringify({ type: 'message', eventId: EVENT, text: '\u200B\u202E' }), 'INVALID_TEXT'],
   ])('respon un error amb %s i el socket continua funcionant', async (_name, raw, code) => {
     const alice = await connectAs(ALICE);
     alice.send(raw);

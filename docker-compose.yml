@@ -41,7 +41,7 @@ services:
       WAYGO_TIMEOUT_MS: ${WAYGO_TIMEOUT_MS:-}
       # Només els llegeix la comanda events:translate, mai les consultes HTTP.
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      EVENT_TRANSLATION_MODEL: ${EVENT_TRANSLATION_MODEL:-gemini-2.5-flash-lite}
+      EVENT_TRANSLATION_MODEL: ${EVENT_TRANSLATION_MODEL:-gemini-3.1-flash-lite}
       EVENT_TRANSLATION_MAX_OUTPUT_TOKENS: ${EVENT_TRANSLATION_MAX_OUTPUT_TOKENS:-4096}
       # development mostra els esdeveniments seed a l'API externa; production els amaga (com el xat).
       APP_ENV: ${APP_ENV:-production}
