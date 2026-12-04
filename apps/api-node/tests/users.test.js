@@ -8,6 +8,7 @@ import { randomBytes } from 'node:crypto';
 import Event from '../src/models/Event.js';
 import Interaction from '../src/models/Interaction.js';
 import Session from '../src/models/Session.js';
+import DeviceToken from '../src/models/DeviceToken.js';
 import User from '../src/models/User.js';
 import { EVENT_CATEGORIES } from '../src/domain/eventCategories.js';
 import app from '../src/app.js';
@@ -59,6 +60,7 @@ beforeEach(() => {
     sessions.delete(filter.jti);
     return { deletedCount: 1 };
   });
+  jest.spyOn(DeviceToken, 'deleteMany').mockResolvedValue({ deletedCount: 0 }); // logout (#270)
   jest.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(() => jest.restoreAllMocks());
@@ -773,4 +775,119 @@ describe('#149 avatar', () => {
 it('rebutja una sessió anterior al reset encara que el document de sessió existeixi', async () => {
   users[ID].sessionVersion = 1;
   expect((await auth(request(app).get('/users/me'))).status).toBe(401);
+});
+
+// #270: registre dels tokens FCM dels dispositius per a les notificacions push. Col·lecció simulada en memòria.
+describe('#270 dispositius per a les notificacions push', () => {
+  const FCM_TOKEN = 'fA1b2C3d4E5:APA91bH-token_de_prova';
+  let devices;
+  const jtiOf = (value) => jwt.decode(value).jti;
+  const register = (body, value = accessToken) => auth(request(app).put('/users/me/devices'), value).send(body);
+  const unregister = (body, value = accessToken) => auth(request(app).delete('/users/me/devices'), value).send(body);
+
+  beforeEach(() => {
+    devices = [];
+    jest.spyOn(DeviceToken, 'updateOne').mockImplementation(async ({ token }, { $set }, options = {}) => {
+      const existing = devices.find((d) => d.token === token);
+      if (existing) Object.assign(existing, $set);
+      else if (options.upsert) devices.push({ token, ...$set });
+      return { matchedCount: existing ? 1 : 0, upsertedCount: existing ? 0 : 1 };
+    });
+    jest.spyOn(DeviceToken, 'deleteOne').mockImplementation(async ({ token, userId }) => {
+      const before = devices.length;
+      devices = devices.filter((d) => !(d.token === token && String(d.userId) === String(userId)));
+      return { deletedCount: before - devices.length };
+    });
+    jest.spyOn(DeviceToken, 'deleteMany').mockImplementation(async ({ userId, sessionJti }) => {
+      const before = devices.length;
+      devices = devices.filter((d) => !(String(d.userId) === String(userId) && d.sessionJti === sessionJti));
+      return { deletedCount: before - devices.length };
+    });
+  });
+
+  it('registra el token del dispositiu, lligat a l’usuari i a la sessió', async () => {
+    const res = await register({ token: FCM_TOKEN, platform: 'android' });
+    expect(res.status).toBe(204);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(devices).toEqual([{
+      token: FCM_TOKEN, userId: ID, platform: 'android', sessionJti: jtiOf(accessToken), lastSeenAt: expect.any(Date),
+    }]);
+  });
+
+  it('és idempotent: tornar-lo a registrar el renova sense duplicar-lo', async () => {
+    await register({ token: FCM_TOKEN, platform: 'android' });
+    const first = devices[0].lastSeenAt;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect((await register({ token: FCM_TOKEN, platform: 'android' })).status).toBe(204);
+    expect(devices).toHaveLength(1);
+    expect(devices[0].lastSeenAt.getTime()).toBeGreaterThan(first.getTime());
+  });
+
+  it('si un altre usuari inicia sessió al mateix dispositiu, el token passa a ser seu', async () => {
+    await register({ token: FCM_TOKEN, platform: 'android' });
+    const other = sign(OTHER_ID);
+    expect((await register({ token: FCM_TOKEN, platform: 'android' }, other)).status).toBe(204);
+    expect(devices).toEqual([expect.objectContaining({ userId: OTHER_ID, sessionJti: jtiOf(other) })]);
+  });
+
+  it('un usuari pot tenir diversos dispositius', async () => {
+    await register({ token: FCM_TOKEN, platform: 'android' });
+    await register({ token: 'token-web-123', platform: 'web' });
+    expect(devices.map((d) => [d.token, d.platform])).toEqual([[FCM_TOKEN, 'android'], ['token-web-123', 'web']]);
+  });
+
+  it('si dos registres del mateix token coincideixen, el segon actualitza el primer (E11000)', async () => {
+    DeviceToken.updateOne.mockRejectedValueOnce(Object.assign(new Error('E11000'), { code: 11000 }));
+    devices.push({ token: FCM_TOKEN, userId: OTHER_ID, platform: 'ios' });
+    expect((await register({ token: FCM_TOKEN, platform: 'android' })).status).toBe(204);
+    expect(devices).toEqual([expect.objectContaining({ userId: ID, platform: 'android' })]);
+  });
+
+  it.each([
+    ['sense token', { platform: 'android' }],
+    ['amb un token buit', { token: '', platform: 'android' }],
+    ['amb espais al token', { token: 'token amb espais', platform: 'android' }],
+    ['amb caràcters de control al token', { token: 'token\n', platform: 'android' }],
+    ['amb un token massa llarg', { token: 'a'.repeat(4097), platform: 'android' }],
+    ['amb un token que no és text', { token: { $ne: null }, platform: 'android' }],
+    ['sense plataforma', { token: FCM_TOKEN }],
+    ['amb una plataforma desconeguda', { token: FCM_TOKEN, platform: 'windows' }],
+    ['amb camps de més', { token: FCM_TOKEN, platform: 'android', userId: OTHER_ID }],
+  ])('rebutja el registre %s amb 400', async (_name, body) => {
+    expect((await register(body)).status).toBe(400);
+    expect(DeviceToken.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('esborra el token del dispositiu i respon 204 encara que ja no hi fos', async () => {
+    await register({ token: FCM_TOKEN, platform: 'android' });
+    expect((await unregister({ token: FCM_TOKEN })).status).toBe(204);
+    expect(devices).toEqual([]);
+    expect((await unregister({ token: FCM_TOKEN })).status).toBe(204);
+  });
+
+  it('no deixa esborrar el token d’un altre usuari', async () => {
+    await register({ token: FCM_TOKEN, platform: 'android' }, sign(OTHER_ID));
+    expect((await unregister({ token: FCM_TOKEN })).status).toBe(204);
+    expect(devices).toEqual([expect.objectContaining({ userId: OTHER_ID })]);
+  });
+
+  it('rebutja un esborrat sense token vàlid', async () => {
+    expect((await unregister({})).status).toBe(400);
+    expect((await unregister({ token: ['a'] })).status).toBe(400);
+    expect(DeviceToken.deleteOne).not.toHaveBeenCalled();
+  });
+
+  it('el logout esborra només els tokens d’aquella sessió', async () => {
+    const phone = sign();
+    await register({ token: FCM_TOKEN, platform: 'android' }, phone);
+    await register({ token: 'token-web-123', platform: 'web' });
+    expect((await auth(request(app).post('/auth/logout'), phone)).status).toBe(204);
+    expect(devices.map((d) => d.token)).toEqual(['token-web-123']);
+  });
+
+  it('exigeix una sessió vàlida', async () => {
+    expect((await request(app).put('/users/me/devices').send({ token: FCM_TOKEN, platform: 'android' })).status).toBe(401);
+    expect((await request(app).delete('/users/me/devices').send({ token: FCM_TOKEN })).status).toBe(401);
+    expect(DeviceToken.updateOne).not.toHaveBeenCalled();
+  });
 });

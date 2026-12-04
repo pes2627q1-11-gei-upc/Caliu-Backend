@@ -841,6 +841,70 @@ paths:
             image/jpeg:
               schema: { type: string, format: binary }
         '404': { description: Imatge absent o substituïda }
+  /users/me/devices:
+    put:
+      summary: Registra el token FCM del dispositiu per rebre notificacions push
+      description: |
+        Notificacions push (#270, HU 20). L'app envia el token de Firebase Cloud Messaging del dispositiu després
+        d'iniciar sessió i cada cop que Firebase el renova. És idempotent.
+        - Si el token era d'un altre usuari (ha canviat de compte al mateix dispositiu), passa a ser d'aquest.
+        - Queda lligat a la sessió actual: `POST /auth/logout` l'esborra i el dispositiu deixa de rebre notificacions.
+        - Un usuari pot tenir diversos dispositius.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token, platform]
+              properties:
+                token: { type: string, minLength: 1, maxLength: 4096, description: Token FCM (sense espais) }
+                platform: { type: string, enum: [android, ios, web] }
+            example: { token: "fA1b2C3d4E5:APA91bH...", platform: android }
+      responses:
+        '204':
+          description: Token registrat
+        '400':
+          description: Cos no vàlid (`code` `INVALID_DEVICE_TOKEN` o `INVALID_PLATFORM`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Cal una sessió vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    delete:
+      summary: Deixa de rebre notificacions push en aquest dispositiu
+      description: |
+        Esborra el token FCM del dispositiu (#270). Va al cos, no a l'URL, perquè les URL acaben als logs.
+        Només esborra tokens de l'usuari autenticat; respon 204 encara que no n'hi hagués cap.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: { type: string, minLength: 1, maxLength: 4096 }
+      responses:
+        '204':
+          description: Token esborrat (o no existia)
+        '400':
+          description: Token no vàlid (`code` `INVALID_DEVICE_TOKEN`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Cal una sessió vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /users/me/preferences:
     get:
       summary: Preferències culturals i radi d'activitat de l'usuari autenticat

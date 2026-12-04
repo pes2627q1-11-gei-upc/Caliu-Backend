@@ -10,6 +10,8 @@ import MissatgeXatbot from './models/MissatgeXatbot.js';
 import XatEsdeveniment from './models/XatEsdeveniment.js';
 import MissatgeEsdeveniment from './models/MissatgeEsdeveniment.js';
 import { initializeUserIndexes } from './config/userIndexes.js';
+import DeviceToken from './models/DeviceToken.js';
+import { getFirebaseMessaging } from './integrations/firebase.js';
 import { attachRealtimeServer } from './sockets/realtime.js';
 import { scheduleDailyEventArchive } from './jobs/archiveEvents.js';
 import { scheduleDailyEventChats } from './jobs/eventChats.js';
@@ -29,6 +31,9 @@ async function start() {
   // L'índex únic d'eventId ha d'existir abans de crear cap sala.
   await XatEsdeveniment.init();
   await MissatgeEsdeveniment.init();
+  await DeviceToken.init();
+  // Notificacions push (#270): un FIREBASE_SERVICE_ACCOUNT mal format atura l'arrencada; si no n'hi ha, només s'avisa.
+  if (!await getFirebaseMessaging()) console.warn('Firebase sense configurar: no s’enviaran notificacions push');
   // Arxivat diari dels esdeveniments acabats (#285): ara i cada dia a les 04:30 UTC.
   scheduleDailyEventArchive();
   // Sala de xat de cada esdeveniment no acabat (#252): ara i cada dia a les 04:15 UTC.
