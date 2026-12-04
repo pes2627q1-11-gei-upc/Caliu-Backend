@@ -36,9 +36,10 @@ let interactions;
 const matches = (row, { userId, eventId, type }) => String(row.eventId) === String(eventId)
   && (userId === undefined || String(row.userId) === String(userId)) && type.$in.includes(row.type);
 
-const bearer = (userId) => `Bearer ${jwt.sign({ jti: randomBytes(32).toString('hex'), sessionVersion: 0 }, TEST_ENV.JWT_SECRET, {
-  algorithm: 'HS256', subject: userId, issuer: 'caliu-api', audience: 'caliu-android', expiresIn: 3600,
-})}`;
+const bearer = (userId, { secret = TEST_ENV.JWT_SECRET, ...options } = {}) => `Bearer ${jwt.sign(
+  { jti: randomBytes(32).toString('hex'), sessionVersion: 0 }, secret,
+  { algorithm: 'HS256', subject: userId, issuer: 'caliu-api', audience: 'caliu-android', expiresIn: 3600, ...options },
+)}`;
 const post = (body, { id = EVENT, as = ALICE } = {}) => {
   const req = request(app).post(`/events/${id}/messages`);
   return (as ? req.set('Authorization', bearer(as)) : req).send(body);
@@ -55,7 +56,10 @@ afterAll(() => {
 
 beforeEach(() => {
   for (const id of Object.keys(USERS)) eventMessageRateLimiter.resetKey(id);
-  jest.spyOn(User, 'findById').mockImplementation((id) => ({ lean: async () => structuredClone(USERS[id]) }));
+  jest.spyOn(User, 'findById').mockImplementation((id) => ({ lean: async () => structuredClone(USERS[id]) ?? null }));
+  jest.spyOn(User, 'find').mockImplementation(({ _id: { $in: ids } }) => ({
+    select: () => ({ lean: async () => ids.filter((id) => USERS[id]).map((id) => structuredClone(USERS[id])) }),
+  }));
   jest.spyOn(Session, 'exists').mockResolvedValue({ _id: 'session' });
   jest.spyOn(Event, 'exists').mockImplementation(async ({ _id }) => (String(_id) === EVENT ? { _id } : null));
   // Alice hi ha fet check-in i Bob ha marcat «Hi aniré» (#253); Carla només l'ha guardat com a preferit.
@@ -301,12 +305,6 @@ describe('#257 GET /events/{id}/messages', () => {
   }));
   const texts = (res) => res.body.items.map((item) => item.text);
 
-  beforeEach(() => {
-    jest.spyOn(User, 'find').mockImplementation(({ _id: { $in: ids } }) => ({
-      select: () => ({ lean: async () => ids.filter((id) => USERS[id]).map((id) => structuredClone(USERS[id])) }),
-    }));
-  });
-
   it('retorna els més recents en ordre cronològic, amb el format dels missatges i sense el correu', async () => {
     const seeded = seed(3);
     const res = await list();
@@ -419,6 +417,149 @@ describe('#257 GET /events/{id}/messages', () => {
 
   it('exigeix una sessió vàlida', async () => {
     expect((await list({}, { as: null })).status).toBe(401);
+  });
+});
+
+// #258: tests d'API dels missatges, amb permisos i validació, comuns als tres endpoints del xat.
+describe('#258 permisos dels endpoints del xat', () => {
+  const OTHER_EVENT = '6710f1c2a1b2c3d4e5f60819';
+  const DAVID = '64b7f0c2a1b2c3d4e5f60804'; // check-in sense «Hi aniré»
+  const ERIC = '64b7f0c2a1b2c3d4e5f60805'; // «Hi aniré» a un altre esdeveniment
+  const FRAN = '64b7f0c2a1b2c3d4e5f60806'; // cap interacció
+  const ENDPOINTS = [
+    ['GET /chat', (as) => request(app).get(`/events/${EVENT}/chat`).set('Authorization', as), 200],
+    ['GET /messages', (as) => request(app).get(`/events/${EVENT}/messages`).set('Authorization', as), 200],
+    ['POST /messages', (as) => request(app).post(`/events/${EVENT}/messages`).set('Authorization', as).send({ text: 'hola' }), 201],
+  ];
+
+  beforeEach(() => {
+    for (const [id, username] of [[DAVID, 'David'], [ERIC, 'Eric'], [FRAN, 'Fran']]) {
+      USERS[id] = { _id: id, username, email: `${username}@example.cat`, sessionVersion: 0 };
+      eventMessageRateLimiter.resetKey(id);
+    }
+    interactions.push(
+      { userId: DAVID, eventId: EVENT, type: 'attended' },
+      { userId: ERIC, eventId: OTHER_EVENT, type: 'going' },
+    );
+  });
+
+  describe.each(ENDPOINTS)('%s', (_name, call, okStatus) => {
+    it.each([
+      ['«Hi aniré» i check-in', ALICE],
+      ['només «Hi aniré»', BOB],
+      ['només check-in', DAVID],
+    ])('hi accedeix qui té %s', async (_who, userId) => {
+      expect((await call(bearer(userId))).status).toBe(okStatus);
+    });
+
+    it.each([
+      ['només l’ha guardat com a preferit', CARLA],
+      ['va a un altre esdeveniment', ERIC],
+      ['no hi té cap relació', FRAN],
+    ])('respon 403 NOT_A_MEMBER a qui %s, sense crear la sala ni desar res', async (_who, userId) => {
+      store.rooms = {};
+      const res = await call(bearer(userId));
+      expect(res.status).toBe(403);
+      expect(res.body).toEqual({ error: expect.stringContaining('Hi aniré'), code: 'NOT_A_MEMBER' });
+      expect(XatEsdeveniment.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(MissatgeEsdeveniment.create).not.toHaveBeenCalled();
+    });
+
+    it('en desmarcar «Hi aniré», perd l’accés a l’instant', async () => {
+      expect((await call(bearer(BOB))).status).toBe(okStatus);
+      interactions = interactions.filter((row) => row.userId !== BOB);
+      expect((await call(bearer(BOB))).status).toBe(403);
+    });
+
+    it.each([
+      ['sense capçalera', () => undefined],
+      ['amb un esquema que no és Bearer', () => 'Basic YWxpY2U6c2VjcmV0'],
+      ['amb un token mal format', () => 'Bearer no.es.jwt'],
+      ['amb un token caducat', () => bearer(ALICE, { expiresIn: -60 })],
+      ['amb un token signat amb una altra clau', () => bearer(ALICE, { secret: 'una-altra-clau-de-com-a-minim-32-bytes!' })],
+      ['amb un token d’una altra audiència', () => bearer(ALICE, { audience: 'una-altra-app' })],
+      ['d’un usuari esborrat', () => bearer('64b7f0c2a1b2c3d4e5f60899')],
+    ])('respon 401 %s', async (_case, header) => {
+      const value = header();
+      const res = value ? await call(value) : await call(undefined).unset('Authorization');
+      expect(res.status).toBe(401);
+      expect(MissatgeEsdeveniment.create).not.toHaveBeenCalled();
+    });
+
+    it('respon 401 si la sessió s’ha tancat (logout)', async () => {
+      Session.exists.mockResolvedValue(null);
+      expect((await call(bearer(ALICE))).status).toBe(401);
+    });
+  });
+
+  it('l’historial d’una sala no mostra els missatges d’una altra', async () => {
+    store.add({ xatId: ROOM, senderId: ALICE, text: 'd’aquesta sala' });
+    store.add({ xatId: '6810f1c2a1b2c3d4e5f60899', senderId: ALICE, text: 'd’una altra sala' });
+    const res = await request(app).get(`/events/${EVENT}/messages`).set('Authorization', bearer(ALICE));
+    expect(res.body.items.map((item) => item.text)).toEqual(['d’aquesta sala']);
+  });
+});
+
+describe('#258 validació de POST /events/{id}/messages', () => {
+  const raw = (body, type = 'application/json') => request(app).post(`/events/${EVENT}/messages`)
+    .set('Authorization', bearer(ALICE)).set('Content-Type', type).send(body);
+
+  it.each([
+    ['un espai de zero amplada', '\u200B'],
+    ['diversos caràcters de format invisibles', '\u200B\u200C\u2060'],
+    ['un canvi de direcció del text', '\u202E'],
+    ['espais no separables i ideogràfics', '\u00A0\u3000'],
+  ])('rebutja un text format només per %s', async (_name, text) => {
+    const res = await post({ text });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('INVALID_TEXT');
+    expect(MissatgeEsdeveniment.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['un emoji compost (amb U+200D)', '👨\u200D👩\u200D👧'],
+    ['un espai de zero amplada enmig', 'ho\u200Bla'],
+    ['1000 caràcters amb accents combinats (NFC)', 'é'.repeat(MAX_TEXT_LENGTH)],
+  ])('accepta %s', async (_name, text) => {
+    const res = await post({ text });
+    expect(res.status).toBe(201);
+    expect([...res.body.text]).toHaveLength([...text.normalize('NFC')].length);
+  });
+
+  it('rebutja un JSON mal format amb 400 i el format d’error comú', async () => {
+    const res = await raw('{"text": "hola"');
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'JSON no vàlid' });
+  });
+
+  it('rebutja un cos que no és JSON', async () => {
+    expect((await raw('text=hola', 'application/x-www-form-urlencoded')).status).toBe(400);
+    expect((await raw('hola', 'text/plain')).status).toBe(400);
+    expect(MissatgeEsdeveniment.create).not.toHaveBeenCalled();
+  });
+
+  it('rebutja un cos massa gran amb 413', async () => {
+    const res = await post({ text: 'a'.repeat(200 * 1024) });
+    expect(res.status).toBe(413);
+    expect(res.body).toEqual({ error: 'Petició massa gran' });
+  });
+
+  it.each([
+    ['un text amb operadors de MongoDB', { text: { $gt: '' } }],
+    ['una llista de textos', { text: ['hola', 'adeu'] }],
+    ['text null', { text: null }],
+    ['un booleà', { text: true }],
+  ])('rebutja %s amb 400 INVALID_TEXT', async (_name, body) => {
+    const res = await post(body);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('INVALID_TEXT');
+  });
+
+  it('no deixa triar l’emissor, la sala ni l’hora des del cos', async () => {
+    for (const extra of [{ senderId: BOB }, { xatId: ROOM }, { createdAt: '2020-01-01T00:00:00Z' }, { eventId: EVENT }]) {
+      expect((await post({ text: 'hola', ...extra })).status).toBe(400);
+    }
+    expect(MissatgeEsdeveniment.create).not.toHaveBeenCalled();
   });
 });
 

@@ -283,6 +283,7 @@ describe('#263 validació i errors sense tancar el socket', () => {
     ['text no textual', JSON.stringify({ type: 'message', eventId: EVENT, text: 42 }), 'INVALID_TEXT'],
     ['text massa llarg', JSON.stringify({ type: 'message', eventId: EVENT, text: 'a'.repeat(MAX_TEXT_LENGTH + 1) }), 'INVALID_TEXT'],
     ['caràcters de control', JSON.stringify({ type: 'message', eventId: EVENT, text: 'hola\u0000' }), 'INVALID_TEXT'],
+    ['només caràcters invisibles (#258)', JSON.stringify({ type: 'message', eventId: EVENT, text: '\u200B\u202E' }), 'INVALID_TEXT'],
   ])('respon un error amb %s i el socket continua funcionant', async (_name, raw, code) => {
     const alice = await connectAs(ALICE);
     alice.send(raw);
