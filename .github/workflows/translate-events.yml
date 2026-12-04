@@ -23,7 +23,7 @@ jobs:
     # Activació explícita després de configurar secrets i quota. Mai s'executa a les PR.
     if: vars.EVENT_TRANSLATIONS_ENABLED == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     defaults:
       run:
         working-directory: apps/api-node
@@ -32,6 +32,7 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.EVENT_TRANSLATION_GEMINI_API_KEY }}
       EVENT_TRANSLATION_MODEL: ${{ vars.EVENT_TRANSLATION_MODEL || 'gemini-3.1-flash-lite' }}
       EVENT_TRANSLATION_MAX_OUTPUT_TOKENS: '4096'
+      EVENT_TRANSLATION_TIMEOUT_MS: '60000'
       DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v4

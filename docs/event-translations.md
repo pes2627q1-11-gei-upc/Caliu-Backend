@@ -64,8 +64,12 @@ EVENT_TRANSLATION_MAX_OUTPUT_TOKENS=4096
 La clau continua a `GEMINI_API_KEY`. `EVENT_TRANSLATION_MODEL` és independent
 de `GEMINI_MODEL` (xatbot); no hi ha fallback automàtic a un model més car.
 El límit de sortida és configurable entre 256 i 8192 tokens. Les crides tenen
-`temperature: 0`, `thinkingConfig: { thinkingBudget: 0 }`, JSON com a sortida,
-i només envien `title`, `description` i `schedule` com a dades de l'esdeveniment.
+`temperature: 0` i JSON com a sortida. Amb models que comencen per `gemini-3`
+s'envia `thinkingConfig: { thinkingLevel: 'minimal' }`; per a la resta es manté
+`thinkingConfig: { thinkingBudget: 0 }`. Només s'envien `title`, `description`
+i `schedule` com a dades de l'esdeveniment.
+`EVENT_TRANSLATION_TIMEOUT_MS` configura el timeout de cada crida (30000 ms
+per defecte); el workflow el fixa a 60000 ms.
 No s'envien identificadors, metadades, traduccions anteriors ni l'historial del xat.
 Cada petició detecta l'idioma i genera les dues traduccions alhora. Els camps
 buits s'han de mantenir buits. Una sortida truncada o incompleta queda pendent;
@@ -74,7 +78,7 @@ no es retallen els originals per encaixar-los al límit.
 `gemini-2.5-flash-lite:generateContent` retorna 404 amb la clau del projecte
 encara que el model surti al llistat, i `gemini-3.1-flash-lite` sí que respon.
 El pla gratuït de Gemini 3.1 Flash Lite té **15 RPM**, **250K TPM** i **500 RPD**.
-Amb `gemini-3.1-flash-lite` el job s'ha executat amb `thinkingBudget: 0` sense errors de configuració (9 de 10 esdeveniments traduïts a la primera passada).
+Amb `gemini-3.1-flash-lite` ara s'envia `thinkingLevel: 'minimal'`.
 
 Fonts oficials, consultades el 2 de desembre de 2026:
 
@@ -104,14 +108,20 @@ i els dos idiomes es processen junts. Les crides fallides també consumeixen
 pressupost. El dry-run dona el recompte del destí seleccionat sense Gemini.
 
 Valors del job programat: lectura per lots de **25**, **10 peticions/minut**,
-**400 peticions per execució** i uns **40 minuts per passada**, sense comptar
-latència ni errors. Amb uns **390 pendents** i **500 RPD**, el backfill trigaria
+**400 peticions per execució**. El límit de 10 RPM imposa un mínim d'uns
+**40 minuts per passada**, però les crides són seqüencials i, amb la latència de
+Gemini, una passada pot durar més, **al voltant d'una hora o més**. L'espera de
+RPM es compta entre inicis de peticions, no s'afegeix després de cada resposta.
+El que no es tradueixi queda pendent per a la passada següent.
+Amb uns **390 pendents** i **500 RPD**, el backfill trigaria
 **1 o 2 dies**, segons els errors, els reintents i les dades noves.
 
 El límit de 10 RPM no controla per si sol els TPM: una descripció llarga encara
 pot provocar un 429, que deixa la resta pendent.
 No executeu en paral·lel el backfill i el cron; els límits són per execució i
 no una comptabilitat global de tots els consumidors del projecte.
+
+No executeu el job manualment sense dry-run el mateix dia que el cron: amb 400 peticions per passada i 500 RPD, la segona execució acabaria amb errors 429.
 
 ## Execució local
 
@@ -162,7 +172,10 @@ Queda **desactivat per defecte**. Per activar-lo després de revisar quota i des
 
 També ofereix execució manual amb dry-run activat per defecte. El workflow
 serialitza les seves pròpies execucions i limita cada passada a 400 peticions,
-amb lots de 25 i 10 RPM (uns 40 minuts), i un timeout de 60 minuts.
+amb lots de 25 i 10 RPM. Amb la latència de Gemini, una passada pot durar al
+voltant d'una hora o més: el timeout del workflow és de **120 minuts** i el de
+cada crida és de **60 segons** (`EVENT_TRANSLATION_TIMEOUT_MS: '60000'`).
+El que no es tradueixi queda pendent per a la passada següent.
 GitHub pot retardar el cron; no hi ha dependència d'estat entre Atlas i Actions.
 Si el sync triga més de 30 minuts, ajusteu l'hora. Un canvi que arribi després
 del job es processarà a la passada següent. No s'han configurat secrets ni
