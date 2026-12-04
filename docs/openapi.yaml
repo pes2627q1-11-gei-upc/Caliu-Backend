@@ -1236,7 +1236,7 @@ paths:
         - El text s'envia sense espais al voltant i normalitzat (NFC). Ha de tenir entre 1 i 1000 caràcters
           (un emoji compta com un), sense caràcters de control; es permeten els salts de línia i el tabulador.
         - Si l'esdeveniment encara no té sala, es crea en aquest moment.
-        - Màxim 30 missatges per minut i usuari.
+        - Màxim 30 missatges per minut i usuari, comptant junts els enviats per REST i pel WebSocket (`RATE_LIMITED`).
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }

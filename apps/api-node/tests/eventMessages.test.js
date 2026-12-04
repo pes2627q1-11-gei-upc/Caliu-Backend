@@ -10,7 +10,7 @@ import Session from '../src/models/Session.js';
 import User from '../src/models/User.js';
 import XatEsdeveniment from '../src/models/XatEsdeveniment.js';
 import { MAX_TEXT_LENGTH } from '../src/domain/eventMessage.js';
-import { eventMessageRateLimiter } from '../src/middlewares/chatRateLimit.js';
+import { EVENT_MESSAGE_LIMIT, consumeEventMessageQuota, eventMessageRateLimiter } from '../src/middlewares/chatRateLimit.js';
 import { mockEventMessageStore } from './eventMessageStore.js';
 
 // #256: POST /events/{id}/messages. Models simulats, cap MongoDB; la difusió pel WebSocket es prova amb un
@@ -195,11 +195,17 @@ describe('#256 POST /events/{id}/messages', () => {
   });
 
   it('limita els missatges per usuari: el 31è en un minut respon 429', async () => {
-    for (let i = 0; i < 30; i += 1) expect((await post({ text: `missatge ${i}` })).status).toBe(201);
+    for (let i = 0; i < EVENT_MESSAGE_LIMIT; i += 1) expect((await post({ text: `missatge ${i}` })).status).toBe(201);
     const res = await post({ text: 'un de més' });
     expect(res.status).toBe(429);
     expect(res.body.code).toBe('RATE_LIMITED');
     expect((await post({ text: 'una altra persona' }, { as: CARLA })).status).toBe(403); // límit per usuari
+  });
+
+  it('el límit es comparteix amb el WebSocket: si ja n’ha enviat 30 per /ws, el POST respon 429', async () => {
+    for (let i = 0; i < EVENT_MESSAGE_LIMIT; i += 1) await consumeEventMessageQuota(ALICE);
+    expect((await post({ text: 'canvio de canal' })).status).toBe(429);
+    expect(MissatgeEsdeveniment.create).not.toHaveBeenCalled();
   });
 });
 

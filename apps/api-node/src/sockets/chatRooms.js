@@ -2,6 +2,7 @@ import { WebSocket } from 'ws';
 import Interaction from '../models/Interaction.js';
 import { MAX_TEXT_LENGTH, cleanMessageText, isRoomMember } from '../domain/eventMessage.js';
 import { saveEventMessage } from '../services/eventMessages.js';
+import { RATE_LIMITED_MESSAGE, consumeEventMessageQuota } from '../middlewares/chatRateLimit.js';
 import { logRealtimeError as logError } from './logRealtimeError.js';
 
 // Difusió dels missatges nous als membres connectats d'una sala (#263, èpica #19).
@@ -25,6 +26,7 @@ export const CHAT_ERRORS = Object.freeze({
   INVALID_EVENT: 'Identificador d’esdeveniment no vàlid',
   INVALID_TEXT: `El text ha de tenir entre 1 i ${MAX_TEXT_LENGTH} caràcters, sense caràcters de control`,
   NOT_A_MEMBER: 'Només els assistents de l’esdeveniment poden escriure-hi',
+  RATE_LIMITED: RATE_LIMITED_MESSAGE,
   INTERNAL_ERROR: 'Error intern del servidor',
 });
 
@@ -86,6 +88,8 @@ export function createChatRooms(registry) {
 
   async function publishMessage(ws, message) {
     const { eventId, text } = validateChatMessage(message);
+    // El mateix límit que POST /events/{id}/messages, amb el mateix comptador.
+    if (!await consumeEventMessageQuota(ws.userId)) throw new ChatError('RATE_LIMITED');
     if (!await isRoomMember(ws.userId, eventId)) throw new ChatError('NOT_A_MEMBER');
     const chatMessage = await saveEventMessage(eventId, ws.profile, text);
     await broadcastToRoom(eventId, { type: 'message', message: chatMessage });

@@ -6,6 +6,7 @@ import Interaction from '../src/models/Interaction.js';
 import { REALTIME_PATH } from '../src/sockets/realtime.js';
 import { CHAT_ERRORS, MAX_TEXT_LENGTH } from '../src/sockets/chatRooms.js';
 import MissatgeEsdeveniment from '../src/models/MissatgeEsdeveniment.js';
+import { EVENT_MESSAGE_LIMIT, eventMessageRateLimiter } from '../src/middlewares/chatRateLimit.js';
 import { signTestToken, useRealtimeServer } from './realtimeTestServer.js';
 import { mockEventMessageStore } from './eventMessageStore.js';
 
@@ -80,6 +81,7 @@ beforeEach(() => {
   jest.spyOn(Interaction, 'distinct').mockImplementation(async (field, filter) =>
     [...new Set(attendees(filter).map((row) => row[field]))]);
   store = mockEventMessageStore();
+  for (const id of [ALICE, BOB, CARLA]) eventMessageRateLimiter.resetKey(id);
   jest.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -202,6 +204,19 @@ describe('#256 persistència dels missatges del WebSocket', () => {
     chat(carla, '   ');
     await next(carla, 'error');
     expect(MissatgeEsdeveniment.create).not.toHaveBeenCalled();
+  });
+
+  it(`aplica el mateix límit que REST: a partir del missatge ${EVENT_MESSAGE_LIMIT + 1} en un minut respon RATE_LIMITED`, async () => {
+    const alice = await connectAs(ALICE);
+    for (let i = 0; i < EVENT_MESSAGE_LIMIT; i += 1) chat(alice, `missatge ${i}`);
+    chat(alice, 'un de més', { clientId: 'massa' });
+    await expect(next(alice, 'error')).resolves.toEqual({
+      type: 'error', code: 'RATE_LIMITED', error: CHAT_ERRORS.RATE_LIMITED, clientId: 'massa',
+    });
+    expect(store.saved).toHaveLength(EVENT_MESSAGE_LIMIT);
+    const bob = await connectAs(BOB); // el límit és per usuari
+    chat(bob, 'jo encara puc');
+    await expect(next(bob, 'message')).resolves.toMatchObject({ message: { text: 'jo encara puc' } });
   });
 
   it('si no es pot desar, respon INTERNAL_ERROR i no difon res', async () => {

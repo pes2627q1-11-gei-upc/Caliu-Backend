@@ -1,18 +1,31 @@
-import { rateLimit } from 'express-rate-limit';
+import { rateLimit, MemoryStore } from 'express-rate-limit';
+
+export const EVENT_MESSAGE_LIMIT = 30;
+export const RATE_LIMITED_MESSAGE = 'Has arribat al límit de missatges; torna-ho a provar més tard';
 
 // Límit de missatges per usuari i minut. Va després de requireAuth: la clau és l'usuari, no la IP.
-function messageRateLimiter(limit) {
+function messageRateLimiter(limit, store) {
   return rateLimit({
     windowMs: 60 * 1000,
     limit,
     keyGenerator: (req) => String(req.user._id),
     standardHeaders: 'draft-8',
     legacyHeaders: false,
-    message: { error: 'Has arribat al límit de missatges; torna-ho a provar més tard', code: 'RATE_LIMITED' },
+    message: { error: RATE_LIMITED_MESSAGE, code: 'RATE_LIMITED' },
+    ...(store ? { store } : {}),
   });
 }
 
 // Xatbot: cada missatge és una crida al model de llenguatge.
 export const chatRateLimiter = messageRateLimiter(10);
-// Xat d'un esdeveniment (#256): conversa entre persones, amb més marge.
-export const eventMessageRateLimiter = messageRateLimiter(30);
+
+// Xat d'un esdeveniment (#256): conversa entre persones, amb més marge. El comptador és compartit entre
+// POST /events/{id}/messages i el WebSocket, perquè no es pugui esquivar el límit canviant de canal.
+const eventMessageStore = new MemoryStore();
+export const eventMessageRateLimiter = messageRateLimiter(EVENT_MESSAGE_LIMIT, eventMessageStore);
+
+// Per al WebSocket: compta un missatge de l'usuari i diu si encara és dins del límit.
+export async function consumeEventMessageQuota(userId) {
+  const { totalHits } = await eventMessageStore.increment(String(userId));
+  return totalHits <= EVENT_MESSAGE_LIMIT;
+}
