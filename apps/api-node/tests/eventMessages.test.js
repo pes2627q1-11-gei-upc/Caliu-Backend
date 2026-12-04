@@ -93,6 +93,7 @@ describe('#256 POST /events/{id}/messages', () => {
       sender: { id: ALICE, username: 'Alice', avatarUrl: 'http://localhost:3000/users/a/avatar/1' },
       text: 'Hola a tothom!',
       createdAt: saved.createdAt.toISOString(),
+      deletedAt: null,
     });
     expect(JSON.stringify(res.body)).not.toContain('@example.cat');
     expect(realtime.broadcastToRoom).toHaveBeenCalledWith(EVENT, { type: 'message', message: res.body });
@@ -319,6 +320,7 @@ describe('#257 GET /events/{id}/messages', () => {
           : { id: BOB, username: 'Bob', avatarUrl: null },
         text: doc.text,
         createdAt: doc.createdAt.toISOString(),
+        deletedAt: null,
       })),
       nextCursor: null,
     });
@@ -563,6 +565,103 @@ describe('#258 validació de POST /events/{id}/messages', () => {
   });
 });
 
+describe('#266 DELETE /events/{id}/messages/{messageId}', () => {
+  const remove = (messageId, { id = EVENT, as = ALICE } = {}) => {
+    const req = request(app).delete(`/events/${id}/messages/${messageId}`);
+    return as ? req.set('Authorization', bearer(as)) : req;
+  };
+  const history = (query = {}) => request(app).get(`/events/${EVENT}/messages`).query(query).set('Authorization', bearer(ALICE));
+  const T0 = Date.parse('2026-12-01T10:00:00Z');
+  let mine;
+  let bobs;
+
+  beforeEach(() => {
+    mine = store.add({ xatId: ROOM, senderId: ALICE, text: 'missatge de l’Alice', createdAt: new Date(T0) });
+    bobs = store.add({ xatId: ROOM, senderId: BOB, text: 'missatge del Bob', createdAt: new Date(T0 + 60_000) });
+  });
+
+  it('l’autor l’esborra: respon 204, es conserva el document i se n’elimina el text', async () => {
+    const res = await remove(String(mine._id));
+    expect(res.status).toBe(204);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(mine.deletedAt).toBeInstanceOf(Date);
+    expect(mine).not.toHaveProperty('text');
+    expect(store.saved).toHaveLength(2);
+    expect(MissatgeEsdeveniment.updateOne).toHaveBeenCalledWith(
+      { _id: mine._id, deletedAt: null }, { $set: { deletedAt: expect.any(Date) }, $unset: { text: 1 } },
+    );
+  });
+
+  it('a l’historial queda al seu lloc, sense text i amb l’hora de l’esborrat', async () => {
+    await remove(String(mine._id));
+    const { items } = (await history()).body;
+    expect(items.map((item) => item.id)).toEqual([String(mine._id), String(bobs._id)]);
+    expect(items[0]).toMatchObject({ text: null, deletedAt: mine.deletedAt.toISOString(), sender: { id: ALICE } });
+    expect(items[1]).toMatchObject({ text: 'missatge del Bob', deletedAt: null });
+  });
+
+  it('un missatge esborrat continua servint de cursor per paginar', async () => {
+    await remove(String(bobs._id), { as: BOB });
+    const res = await history({ before: String(bobs._id) });
+    expect(res.status).toBe(200);
+    expect(res.body.items.map((item) => item.text)).toEqual(['missatge de l’Alice']);
+  });
+
+  it('és idempotent: tornar-lo a esborrar respon 204 i conserva l’hora del primer esborrat', async () => {
+    await remove(String(mine._id));
+    const first = mine.deletedAt;
+    expect((await remove(String(mine._id))).status).toBe(204);
+    expect(mine.deletedAt).toBe(first);
+  });
+
+  it('respon 403 NOT_MESSAGE_OWNER si el missatge és d’una altra persona, i no el toca', async () => {
+    const res = await remove(String(bobs._id));
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ error: 'Només pots esborrar els teus missatges', code: 'NOT_MESSAGE_OWNER' });
+    expect(bobs.text).toBe('missatge del Bob');
+    expect(bobs.deletedAt).toBeUndefined();
+    expect(MissatgeEsdeveniment.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('l’autor pot esborrar el seu missatge encara que ja no sigui membre de la sala', async () => {
+    interactions = interactions.filter((row) => row.userId !== BOB);
+    expect((await remove(String(bobs._id), { as: BOB })).status).toBe(204);
+    expect(bobs.deletedAt).toBeInstanceOf(Date);
+  });
+
+  it.each([
+    ['un id de missatge no vàlid', () => 'no-es-un-id', {}],
+    ['un missatge que no existeix', () => '6820f1c2a1b2c3d4e5f60999', {}],
+    ['un missatge d’una altra sala', () => String(store.add({ xatId: '6810f1c2a1b2c3d4e5f60899', senderId: ALICE, text: 'altra sala' })._id), {}],
+    ['un esdeveniment que no existeix', () => String(mine._id), { id: '6710f1c2a1b2c3d4e5f60899' }],
+    ['un id d’esdeveniment no vàlid', () => String(mine._id), { id: 'no-es-un-id' }],
+  ])('respon 404 amb %s', async (_name, messageId, options) => {
+    const res = await remove(messageId(), options);
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: 'Missatge no trobat' });
+    expect(MissatgeEsdeveniment.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('respon 404 si l’esdeveniment encara no té sala', async () => {
+    store.rooms = {};
+    expect((await remove(String(mine._id))).status).toBe(404);
+  });
+
+  it('exigeix una sessió vàlida', async () => {
+    expect((await remove(String(mine._id), { as: null })).status).toBe(401);
+    Session.exists.mockResolvedValue(null);
+    expect((await remove(String(mine._id))).status).toBe(401);
+    expect(MissatgeEsdeveniment.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('si MongoDB falla, respon 500 sense detalls', async () => {
+    MissatgeEsdeveniment.updateOne.mockRejectedValueOnce(new Error('mongodb://user:pass@host'));
+    const res = await remove(String(mine._id));
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: 'Error intern del servidor' });
+  });
+});
+
 describe('#256 model MissatgeEsdeveniment', () => {
   const message = (text) => new MissatgeEsdeveniment({ xatId: ROOM, senderId: ALICE, text });
 
@@ -578,6 +677,12 @@ describe('#256 model MissatgeEsdeveniment', () => {
       await expect(message(text).validate()).rejects.toThrow();
     },
   );
+
+  it('#266 un missatge esborrat no té text; un de no esborrat l’ha de tenir', async () => {
+    await expect(new MissatgeEsdeveniment({ xatId: ROOM, senderId: ALICE, deletedAt: new Date() }).validate()).resolves.toBeUndefined();
+    await expect(new MissatgeEsdeveniment({ xatId: ROOM, senderId: ALICE }).validate()).rejects.toThrow(/text/);
+    expect(message('hola').deletedAt).toBeNull();
+  });
 
   it('exigeix la sala i l’emissor', async () => {
     await expect(new MissatgeEsdeveniment({ text: 'hola' }).validate()).rejects.toThrow(/xatId|senderId/);

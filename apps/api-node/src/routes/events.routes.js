@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { getEvent, listCategories, listLocations, listEvents, nearbyEvents, searchEvents } from '../controllers/events.controller.js';
 import { getEventMobility } from '../controllers/mobility.controller.js';
 import { checkIn } from '../controllers/checkIn.controller.js';
-import { getEventChat, listMessages, postEventMessage } from '../controllers/eventMessages.controller.js';
+import { deleteMessage, getEventChat, listMessages, postEventMessage } from '../controllers/eventMessages.controller.js';
 import { eventMessageRateLimiter } from '../middlewares/chatRateLimit.js';
 
 import { authenticateEventReader, noStore, requireAuth } from '../middlewares/auth.js';
@@ -22,6 +22,7 @@ router.get('/:id/chat', noStore, requireAuth, getEventChat); // accés a la sala
 router.route('/:id/messages').all(noStore, requireAuth)
   .get(listMessages) // historial paginat (#257)
   .post(eventMessageRateLimiter, postEventMessage); // xat de l'esdeveniment (#256)
+router.delete('/:id/messages/:messageId', noStore, requireAuth, deleteMessage); // esborrat lògic d'un missatge propi (#266)
 router.get('/:id', authenticateEventReader, getEvent);
 
 export default router;

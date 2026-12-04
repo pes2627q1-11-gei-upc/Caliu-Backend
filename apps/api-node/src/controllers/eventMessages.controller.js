@@ -3,7 +3,7 @@ import Event from '../models/Event.js';
 import { httpError } from '../domain/httpError.js';
 import { validateFields } from '../domain/userValidation.js';
 import { cleanMessageText, isRoomMember, parseMessagePage, roomMemberIds } from '../domain/eventMessage.js';
-import { ensureEventChat, listEventMessages, saveEventMessage, senderProfile } from '../services/eventMessages.js';
+import { deleteOwnMessage, ensureEventChat, listEventMessages, saveEventMessage, senderProfile } from '../services/eventMessages.js';
 import { CHAT_ERRORS } from '../sockets/chatRooms.js';
 
 // Comprovació comuna d'accés a la sala: 404 si l'esdeveniment no existeix, 403 si l'usuari no n'és membre
@@ -63,6 +63,26 @@ export async function postEventMessage(req, res, next) {
       console.error('No s’ha pogut difondre un missatge del xat');
     }
     res.status(201).json(message);
+  } catch (err) {
+    next(err);
+  }
+}
+
+// DELETE /events/{id}/messages/{messageId} (#266, HU 65): esborrat lògic d'un missatge propi. Només l'autor el
+// pot esborrar, encara que ja no sigui membre de la sala (així pot retirar el que hi ha escrit). Respon 204,
+// també si ja estava esborrat. La difusió de l'esborrat pel WebSocket és la task #267.
+export async function deleteMessage(req, res, next) {
+  try {
+    const eventId = req.params.id.toLowerCase();
+    const { messageId } = req.params;
+    if (!mongoose.isObjectIdOrHexString(eventId) || !mongoose.isObjectIdOrHexString(messageId)
+      || !await Event.exists({ _id: eventId })) {
+      throw httpError(404, 'Missatge no trobat');
+    }
+    const result = await deleteOwnMessage(eventId, messageId.toLowerCase(), req.user._id);
+    if (result === 'not_found') throw httpError(404, 'Missatge no trobat');
+    if (result === 'not_owner') throw httpError(403, 'Només pots esborrar els teus missatges', 'NOT_MESSAGE_OWNER');
+    res.sendStatus(204);
   } catch (err) {
     next(err);
   }
