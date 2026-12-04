@@ -4,16 +4,18 @@ import { saveEventMessage } from '../services/eventMessages.js';
 import { RATE_LIMITED_MESSAGE, consumeEventMessageQuota } from '../middlewares/chatRateLimit.js';
 import { logRealtimeError as logError } from './logRealtimeError.js';
 
-// Difusió dels missatges nous als membres connectats d'una sala (#263, èpica #19).
+// Difusió dels missatges nous i dels esborrats als membres connectats d'una sala (#263, #267, èpica #19).
 //
 // Sala = esdeveniment. Membres = qui ha marcat «Hi aniré» o hi ha fet check-in (#253, vegeu domain/eventMessage.js).
 // La pertinença es consulta a MongoDB a cada missatge: qui desmarca «Hi aniré» deixa de rebre'n.
 //
 // Protocol (un cop autenticat, vegeu realtime.js):
 //   client → servidor  {"type":"message","eventId":"<id>","text":"...","clientId":"<opcional>"}
-//   servidor → membres {"type":"message","message":{id,eventId,sender:{id,username,avatarUrl},text,createdAt}}
+//   servidor → membres {"type":"message","message":{id,eventId,sender:{id,username,avatarUrl},text,createdAt,deletedAt}}
 //   servidor → emissor {"type":"message_ack","clientId","messageId"}   (només si ha enviat clientId)
 //   servidor → emissor {"type":"error","code","error","clientId"?}     (el socket continua obert)
+//   servidor → membres {"type":"message_deleted","eventId","messageId","deletedAt"}   (l'autor l'ha esborrat
+//                      amb DELETE /events/{id}/messages/{messageId}, #267: l'app el mostra com a «Missatge eliminat»)
 // Cada missatge es desa a MongoDB (MissatgeEsdeveniment, #256) abans de difondre'l. També es poden enviar
 // per REST (POST /events/{id}/messages), que fa servir `broadcastToRoom` per difondre'ls.
 export { MAX_TEXT_LENGTH, isRoomMember };

@@ -78,19 +78,21 @@ export async function listEventMessages(eventId, { limit, before }) {
 }
 
 /**
- * Esborrat lògic d'un missatge propi (#266, HU 65). Retorna 'not_found' si no és un missatge de la sala de
- * l'esdeveniment, 'not_owner' si l'ha escrit una altra persona i 'deleted' si ara està esborrat (també si ja
- * ho estava: és idempotent i conserva l'hora del primer esborrat). El text s'elimina de la base de dades.
+ * Esborrat lògic d'un missatge propi (#266, HU 65). Retorna { status: 'not_found' } si no és un missatge de la
+ * sala de l'esdeveniment, { status: 'not_owner' } si l'ha escrit una altra persona i { status: 'deleted' } si ara
+ * està esborrat. És idempotent i conserva l'hora del primer esborrat: `deletedAt` (Date) només hi és quan l'ha
+ * esborrat aquesta crida, per difondre-ho un sol cop (#267). El text s'elimina de la base de dades.
  */
 export async function deleteOwnMessage(eventId, messageId, userId) {
   const chat = await XatEsdeveniment.findOne({ eventId }).select('_id').lean();
-  if (!chat) return 'not_found';
+  if (!chat) return { status: 'not_found' };
   const message = await MissatgeEsdeveniment.findOne({ _id: messageId, xatId: chat._id }).select('senderId').lean();
-  if (!message) return 'not_found';
-  if (String(message.senderId) !== String(userId)) return 'not_owner';
-  await MissatgeEsdeveniment.updateOne(
+  if (!message) return { status: 'not_found' };
+  if (String(message.senderId) !== String(userId)) return { status: 'not_owner' };
+  const deletedAt = new Date();
+  const { modifiedCount } = await MissatgeEsdeveniment.updateOne(
     { _id: message._id, deletedAt: null },
-    { $set: { deletedAt: new Date() }, $unset: { text: 1 } },
+    { $set: { deletedAt }, $unset: { text: 1 } },
   );
-  return 'deleted';
+  return { status: 'deleted', ...(modifiedCount ? { deletedAt } : {}) };
 }
