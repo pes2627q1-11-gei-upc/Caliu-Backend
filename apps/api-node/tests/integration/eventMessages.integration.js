@@ -154,6 +154,33 @@ describe('#258 permisos amb MongoDB real', () => {
   });
 });
 
+describe('#267 esborrat en temps real amb MongoDB real', () => {
+  it('l’autor esborra el seu missatge, els membres connectats ho reben i l’historial el mostra esborrat', async () => {
+    const [anna, bernat, carla] = await Promise.all(['anna', 'bernat', 'carla'].map(register));
+    await going(anna);
+    await going(bernat);
+    const [bernatWs, carlaWs] = await Promise.all([connect(bernat), connect(carla)]);
+    try {
+      const { body: message } = await send(anna, 'me n’he equivocat');
+      const remove = (user) => as(request(app).delete(`/events/${event._id}/messages/${message.id}`), user);
+      expect((await remove(bernat)).status).toBe(403);
+      expect((await remove(anna)).status).toBe(204);
+      expect((await remove(anna)).status).toBe(204);
+      await settle();
+      const deletions = bernatWs.inbox.filter((m) => m.type === 'message_deleted');
+      expect(deletions).toEqual([{ type: 'message_deleted', eventId: String(event._id), messageId: message.id, deletedAt: expect.any(String) }]);
+      expect(carlaWs.inbox).toEqual([]);
+      const stored = await MissatgeEsdeveniment.findById(message.id).lean();
+      expect(stored.text).toBeUndefined();
+      expect(stored.deletedAt.toISOString()).toBe(deletions[0].deletedAt);
+      expect((await history(bernat)).body.items).toEqual([expect.objectContaining({ id: message.id, text: null, deletedAt: deletions[0].deletedAt })]);
+    } finally {
+      bernatWs.terminate();
+      carlaWs.terminate();
+    }
+  });
+});
+
 describe('#258 validació i paginació amb MongoDB real', () => {
   let anna;
   beforeEach(async () => {

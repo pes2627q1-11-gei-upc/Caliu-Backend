@@ -196,7 +196,7 @@ describe('#256 POST /events/{id}/messages', () => {
     const res = await post({ text: 'desat igualment' });
     expect(res.status).toBe(201);
     expect(store.saved).toHaveLength(1);
-    expect(console.error).toHaveBeenCalledWith('No s’ha pogut difondre un missatge del xat');
+    expect(console.error).toHaveBeenCalledWith('No s’ha pogut difondre un canvi del xat');
   });
 
   it('funciona sense el servidor de temps real (p. ex. en els tests o abans d’arrencar-lo)', async () => {
@@ -659,6 +659,44 @@ describe('#266 DELETE /events/{id}/messages/{messageId}', () => {
     const res = await remove(String(mine._id));
     expect(res.status).toBe(500);
     expect(res.body).toEqual({ error: 'Error intern del servidor' });
+  });
+});
+
+// #267: difusió de l'esborrat pel WebSocket (amb un broadcastToRoom fals; la difusió real és a chatRooms.test.js).
+describe('#267 difusió de l’esborrat', () => {
+  const remove = (messageId, as = ALICE) => request(app).delete(`/events/${EVENT}/messages/${messageId}`).set('Authorization', bearer(as));
+  let mine;
+
+  beforeEach(() => {
+    mine = store.add({ xatId: ROOM, senderId: ALICE, text: 'l’esborraré' });
+  });
+
+  it('el primer esborrat es difon a la sala com a message_deleted', async () => {
+    expect((await remove(String(mine._id))).status).toBe(204);
+    expect(realtime.broadcastToRoom).toHaveBeenCalledTimes(1);
+    expect(realtime.broadcastToRoom).toHaveBeenCalledWith(EVENT, {
+      type: 'message_deleted', eventId: EVENT, messageId: String(mine._id), deletedAt: mine.deletedAt.toISOString(),
+    });
+  });
+
+  it('tornar-lo a esborrar no el torna a difondre', async () => {
+    await remove(String(mine._id));
+    await remove(String(mine._id));
+    expect(realtime.broadcastToRoom).toHaveBeenCalledTimes(1);
+  });
+
+  it('no difon res si l’esborrat es rebutja', async () => {
+    expect((await remove(String(mine._id), BOB)).status).toBe(403);
+    expect((await remove('6820f1c2a1b2c3d4e5f60999')).status).toBe(404);
+    expect((await request(app).delete(`/events/${EVENT}/messages/${mine._id}`)).status).toBe(401);
+    expect(realtime.broadcastToRoom).not.toHaveBeenCalled();
+  });
+
+  it('si la difusió falla, l’esborrat ja és desat i respon 204', async () => {
+    realtime.broadcastToRoom.mockRejectedValueOnce(new Error('socket'));
+    expect((await remove(String(mine._id))).status).toBe(204);
+    expect(mine.deletedAt).toBeInstanceOf(Date);
+    expect(console.error).toHaveBeenCalledWith('No s’ha pogut difondre un canvi del xat');
   });
 });
 

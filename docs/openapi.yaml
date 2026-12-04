@@ -1370,6 +1370,10 @@ paths:
         sigui membre de la sala. El missatge es conserva al seu lloc de l'historial amb `deletedAt` i `text: null`
         (el text s'elimina de la base de dades), de manera que la paginació no canvia.
         És idempotent: si ja estava esborrat, respon 204 i conserva l'hora del primer esborrat.
+
+        El primer esborrat es difon als membres connectats al WebSocket (`/ws`) com a
+        `{"type":"message_deleted","eventId":"<id>","messageId":"<id>","deletedAt":"<data>"}` (#267), perquè l'app
+        el mostri a l'instant com a «Missatge eliminat». Si es repeteix el DELETE, no es torna a difondre.
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
