@@ -1226,12 +1226,44 @@ paths:
                   error: { type: string }
                   code: { type: string, enum: [CHECK_IN_TOO_FAR, CHECK_IN_OUTSIDE_TIME_WINDOW, CHECK_IN_LOW_ACCURACY, CHECK_IN_NO_LOCATION] }
               example: { error: "Ets a 350 m de l’esdeveniment; cal ser a menys de 200 m", code: CHECK_IN_TOO_FAR }
+  /events/{id}/chat:
+    get:
+      summary: Accedeix a la sala de xat de l'esdeveniment
+      description: |
+        Sala de xat de l'esdeveniment (#253, HU 63), perquè els futurs assistents resolguin dubtes i es coordinin.
+        Només hi accedeixen els membres: qui ha marcat «Hi aniré» (`PUT /events/{id}/going`) o hi ha fet check-in.
+        Si es desmarca «Hi aniré», es perd l'accés i es deixen de rebre missatges pel WebSocket.
+        Si l'esdeveniment encara no té sala, es crea en aquest moment.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Sala de l'esdeveniment
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventChat' }
+        '401':
+          description: Cal una sessió vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: L'usuari no ha marcat «Hi aniré» ni hi ha fet check-in (`code` `NOT_A_MEMBER`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Esdeveniment no trobat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /events/{id}/messages:
     post:
       summary: Envia un missatge de text al xat de l'esdeveniment
       description: |
-        Xat de l'esdeveniment (#256, HU 64). Només hi poden escriure els assistents de l'esdeveniment
-        (els que hi han fet check-in). El missatge es desa i es difon als membres connectats al WebSocket (`/ws`)
+        Xat de l'esdeveniment (#256, HU 64). Només hi poden escriure els membres de la sala: qui ha marcat
+        «Hi aniré» o hi ha fet check-in (#253). El missatge es desa i es difon als membres connectats al WebSocket (`/ws`)
         com a `{"type":"message","message":<EventMessage>}`, el mateix format que els enviats pel WebSocket.
         - El text s'envia sense espais al voltant i normalitzat (NFC). Ha de tenir entre 1 i 1000 caràcters
           (un emoji compta com un), sense caràcters de control; es permeten els salts de línia i el tabulador.
@@ -1268,7 +1300,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '403':
-          description: L'usuari no assisteix a l'esdeveniment (`code` `NOT_A_MEMBER`)
+          description: L'usuari no ha marcat «Hi aniré» ni hi ha fet check-in (`code` `NOT_A_MEMBER`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1636,6 +1668,15 @@ components:
       type: object
       properties:
         error: { type: string }
+    EventChat:
+      type: object
+      description: Sala de xat d'un esdeveniment (#253).
+      required: [id, eventId, memberCount]
+      properties:
+        id: { type: string }
+        eventId: { type: string }
+        memberCount: { type: integer, minimum: 1, description: "Persones que han marcat «Hi aniré» o hi han fet check-in" }
+      example: { id: "6810f1c2a1b2c3d4e5f60820", eventId: "6710f1c2a1b2c3d4e5f60740", memberCount: 12 }
     EventMessage:
       type: object
       description: Missatge del xat d'un esdeveniment (#256). El remitent només porta el perfil públic, mai el correu.

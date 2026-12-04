@@ -15,7 +15,15 @@ export function cleanMessageText(text) {
   return length >= 1 && length <= MAX_TEXT_LENGTH && !FORBIDDEN_CONTROL.test(clean) ? clean : null;
 }
 
-// Membres de la sala: els assistents de l'esdeveniment (Interaction 'attended').
+// Membres de la sala (#253, HU 63): qui ha marcat «Hi aniré» ('going'), perquè els futurs assistents puguin
+// resoldre dubtes i coordinar-se abans de l'acte, i qui hi ha fet check-in ('attended') encara que no ho hagués
+// marcat. La pertinença es consulta a cada accés i a cada missatge: qui desmarca «Hi aniré» en deixa de ser membre.
+export const ROOM_MEMBER_TYPES = Object.freeze(['going', 'attended']);
+
 export function isRoomMember(userId, eventId) {
-  return Interaction.exists({ userId, eventId, type: 'attended' });
+  return Interaction.exists({ userId, eventId, type: { $in: ROOM_MEMBER_TYPES } });
+}
+
+export function roomMemberIds(eventId) {
+  return Interaction.distinct('userId', { eventId, type: { $in: ROOM_MEMBER_TYPES } });
 }
