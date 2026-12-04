@@ -57,7 +57,7 @@ async function listInteractions(req, res, next, type, serialize, userId = req.us
   try {
     const interactions = await Interaction.find({ userId, type })
       .sort({ createdAt: -1, _id: -1 })
-      .populate('eventId')
+      .populate(type === 'going' ? { path: 'eventId', match: { archivedAt: null } } : 'eventId')
       .lean();
     const items = interactions.filter(({ eventId }) => eventId).map(serialize);
     return res.json({ items });
@@ -132,4 +132,8 @@ export async function updateFavoriteAlerts(req, res, next) {
   } catch (err) {
     return next(err);
   }
+}
+
+export function listGoing(req, res, next) {
+  return listInteractions(req, res, next, 'going', ({ eventId }) => toApi(eventId));
 }

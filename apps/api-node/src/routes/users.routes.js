@@ -9,7 +9,7 @@ import {
 import { Router } from 'express';
 import { getMe, updateMe, getPreferences, replacePreferences } from '../controllers/users.controller.js';
 import {
-  addFavorite, listActivity, listAttended, listFavorites, listUserFavorites, removeFavorite, updateFavoriteAlerts,
+  listGoing, addFavorite, listActivity, listAttended, listFavorites, listUserFavorites, removeFavorite, updateFavoriteAlerts,
 } from '../controllers/favorites.controller.js';
 import { noStore, requireAuth } from '../middlewares/auth.js';
 
@@ -24,6 +24,7 @@ router.get('/me/preferences', getPreferences);
 router.put('/me/preferences', replacePreferences);
 
 router.get('/me/calendar', calendar);
+router.get('/me/going', listGoing);
 router.get('/me/activity', listActivity);
 router.get('/me/attended', listAttended);
 router.get('/me/favorites', listFavorites);

@@ -16,6 +16,21 @@ servers:
     description: API de Caliu a Render
 
 paths:
+  /users/me/going:
+    get:
+      summary: Actes no arxivats amb assistència prevista, del marcatge més recent al més antic
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Llista personal
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Event' } }
+        '401': { description: Cal una sessió vàlida }
   /users/me/settings:
     get:
       summary: Consulta idioma i notificacions
