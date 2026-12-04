@@ -25,7 +25,7 @@ export function validateTranslation(result, texts) {
 // Un sol intent HTTP: el job compta totes les peticions i difereix els reintents.
 export function createEventTranslator({
   apiKey = process.env.GEMINI_API_KEY,
-  model = process.env.EVENT_TRANSLATION_MODEL || 'gemini-2.5-flash-lite',
+  model = process.env.EVENT_TRANSLATION_MODEL || 'gemini-3.1-flash-lite',
   maxOutputTokens = Number(process.env.EVENT_TRANSLATION_MAX_OUTPUT_TOKENS || 4096),
   fetchImpl = globalThis.fetch,
 } = {}) {

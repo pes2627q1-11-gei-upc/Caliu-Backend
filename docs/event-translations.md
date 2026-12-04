@@ -57,7 +57,7 @@ Els errors de MongoDB/configuració sí que fan acabar la comanda amb error.
 Afegiu al `.env` local (o a les variables del procés que executa la comanda):
 
 ```dotenv
-EVENT_TRANSLATION_MODEL=gemini-2.5-flash-lite
+EVENT_TRANSLATION_MODEL=gemini-3.1-flash-lite
 EVENT_TRANSLATION_MAX_OUTPUT_TOKENS=4096
 ```
 
@@ -71,19 +71,14 @@ Cada petició detecta l'idioma i genera les dues traduccions alhora. Els camps
 buits s'han de mantenir buits. Una sortida truncada o incompleta queda pendent;
 no es retallen els originals per encaixar-los al límit.
 
-La documentació oficial presenta 2.5 Flash-Lite amb pla gratuït i tarifes de
-pagament inferiors a les versions Flash-Lite més noves. Permet desactivar del tot
-el thinking. **La disponibilitat de 2.5 està restringida a projectes amb ús previ.**
-Comproveu el selector de models de [Google AI Studio](https://aistudio.google.com/?model=gemini-2.5-flash-lite)
-i el vostre projecte. Copieu l'identificador del model de «Get code» o consulteu
-la seva [fitxa oficial](https://ai.google.dev/gemini-api/docs/models/gemini-2.5-flash-lite).
-Si no hi teniu accés, no activeu el job encara: els models 3.x no permeten
-desactivar completament el thinking i caldrà acordar aquest canvi de requisit.
-No s'ha verificat la disponibilitat amb cap clau real.
+`gemini-2.5-flash-lite:generateContent` retorna 404 amb la clau del projecte
+encara que el model surti al llistat, i `gemini-3.1-flash-lite` sí que respon.
+El pla gratuït de Gemini 3.1 Flash Lite té **15 RPM**, **250K TPM** i **500 RPD**.
+Amb `gemini-3.1-flash-lite` el job s'ha executat amb `thinkingBudget: 0` sense errors de configuració (9 de 10 esdeveniments traduïts a la primera passada).
 
 Fonts oficials, consultades el 2 de desembre de 2026:
 
-- [Preus](https://ai.google.dev/gemini-api/docs/pricing#gemini-2.5-flash-lite).
+- [Preus](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.1-flash-lite).
 - [Thinking i pressupost zero](https://firebase.google.com/docs/ai-logic/thinking).
 - [Límits efectius per projecte](https://ai.google.dev/gemini-api/docs/rate-limits).
 - [Quota del vostre projecte a AI Studio](https://aistudio.google.com/rate-limit).
@@ -91,8 +86,8 @@ Fonts oficials, consultades el 2 de desembre de 2026:
 Els límits són per projecte i model, amb RPM, TPM i RPD. Els RPD es reinicien a
 mitjanit del Pacífic. No es pot deduir la vostra quota només del nom del model.
 En un projecte amb facturació, el nom del model no garanteix consum gratuït:
-cal comprovar el tier abans d'activar el job. No s'ha activat facturació ni s'ha
-fet cap crida a Gemini durant aquesta implementació.
+cal comprovar el tier abans d'activar el job. No s'ha activat facturació durant
+aquesta implementació.
 
 ### Dimensionament abans d'implementar
 
@@ -108,18 +103,13 @@ Amb N esdeveniments pendents, l'estimació és N peticions, no 6N: tots tres cam
 i els dos idiomes es processen junts. Les crides fallides també consumeixen
 pressupost. El dry-run dona el recompte del destí seleccionat sense Gemini.
 
-Valors inicials: lectura per lots de **25**, **2 peticions/minut**,
-**10 intents per execució**. Per a 487 pendents serien aproximadament
-49 passades i fins a 244 minuts d'espaiat a 2 RPM, sense comptar latència ni errors
-(cada passada comença sense esperar).
-Amb una passada al dia el backfill trigaria unes 49 jornades si no entren dades
-noves. Aquest límit conservador no garanteix cobrir el volum diari real:
-després de confirmar la quota, cal ajustar el pressupost al ritme d'entrada.
+Valors del job programat: lectura per lots de **25**, **10 peticions/minut**,
+**400 peticions per execució** i uns **40 minuts per passada**, sense comptar
+latència ni errors. Amb uns **390 pendents** i **500 RPD**, el backfill trigaria
+**1 o 2 dies**, segons els errors, els reintents i les dades noves.
 
-Comparació condicionada, no quota atribuïda al compte: amb 20 RPD disponibles,
-487 peticions exigirien almenys 25 dies si es dediqués tota la quota al backfill;
-amb 100 RPD, almenys 5 dies. El límit de 2 RPM no controla per si sol els TPM:
-una descripció llarga encara pot provocar un 429, que deixa la resta pendent.
+El límit de 10 RPM no controla per si sol els TPM: una descripció llarga encara
+pot provocar un 429, que deixa la resta pendent.
 No executeu en paral·lel el backfill i el cron; els límits són per execució i
 no una comptabilitat global de tots els consumidors del projecte.
 
@@ -166,12 +156,13 @@ Queda **desactivat per defecte**. Per activar-lo després de revisar quota i des
 
 1. Secrets del repositori: `EVENT_TRANSLATION_MONGO_URI` (base de dades amb nom
    explícit a la URI) i `EVENT_TRANSLATION_GEMINI_API_KEY`.
-2. Variable del repositori: `EVENT_TRANSLATION_MODEL=gemini-2.5-flash-lite`.
+2. Variable del repositori: `EVENT_TRANSLATION_MODEL=gemini-3.1-flash-lite`.
 3. Variable `EVENT_TRANSLATIONS_ENABLED=true`.
 4. El workflow ha de ser a la branca per defecte perquè GitHub executi el cron.
 
 També ofereix execució manual amb dry-run activat per defecte. El workflow
-serialitza les seves pròpies execucions i limita cada passada a 10 intents.
+serialitza les seves pròpies execucions i limita cada passada a 400 peticions,
+amb lots de 25 i 10 RPM (uns 40 minuts), i un timeout de 60 minuts.
 GitHub pot retardar el cron; no hi ha dependència d'estat entre Atlas i Actions.
 Si el sync triga més de 30 minuts, ajusteu l'hora. Un canvi que arribi després
 del job es processarà a la passada següent. No s'han configurat secrets ni

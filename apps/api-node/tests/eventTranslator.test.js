@@ -50,7 +50,7 @@ test('model de traducció independent del model del xatbot', async () => {
     delete process.env.EVENT_TRANSLATION_MODEL;
     process.env.GEMINI_MODEL = 'expensive-chat-model';
     await createEventTranslator({ apiKey: 'test-key', fetchImpl }).translate(TEXTS);
-    expect(fetchImpl.mock.calls[0][0]).toContain('/gemini-2.5-flash-lite:generateContent');
+    expect(fetchImpl.mock.calls[0][0]).toContain('/gemini-3.1-flash-lite:generateContent');
     process.env.EVENT_TRANSLATION_MODEL = 'dedicated-flash-lite';
     await createEventTranslator({ apiKey: 'test-key', fetchImpl }).translate(TEXTS);
     expect(fetchImpl.mock.calls[1][0]).toContain('/dedicated-flash-lite:generateContent');
