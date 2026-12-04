@@ -25,8 +25,9 @@ export function validateTranslation(result, texts) {
 // Un sol intent HTTP: el job compta totes les peticions i difereix els reintents.
 export function createEventTranslator({
   apiKey = process.env.GEMINI_API_KEY,
-  model = process.env.EVENT_TRANSLATION_MODEL || 'gemini-2.5-flash-lite',
+  model = process.env.EVENT_TRANSLATION_MODEL || 'gemini-3.1-flash-lite',
   maxOutputTokens = Number(process.env.EVENT_TRANSLATION_MAX_OUTPUT_TOKENS || 4096),
+  timeoutMs = Number(process.env.EVENT_TRANSLATION_TIMEOUT_MS || 30000),
   fetchImpl = globalThis.fetch,
 } = {}) {
   if (typeof apiKey !== 'string' || !apiKey.trim()) throw new TranslationError('MISSING_API_KEY');
@@ -40,7 +41,7 @@ export function createEventTranslator({
         response = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey.trim() },
-          signal: AbortSignal.timeout(30_000),
+          signal: AbortSignal.timeout(timeoutMs),
           body: JSON.stringify({
             systemInstruction: { parts: [{ text:
               'Translate cultural event data faithfully. Detect the original language (ca, es or en). '
@@ -52,7 +53,7 @@ export function createEventTranslator({
             contents: [{ parts: [{ text: JSON.stringify(texts) }] }],
             generationConfig: {
               temperature: 0, responseMimeType: 'application/json', maxOutputTokens,
-              thinkingConfig: { thinkingBudget: 0 },
+              thinkingConfig: model.startsWith('gemini-3') ? { thinkingLevel: 'minimal' } : { thinkingBudget: 0 },
             },
           }),
         });

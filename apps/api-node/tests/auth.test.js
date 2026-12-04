@@ -224,6 +224,30 @@ describe('#40 login', () => {
     expect(User.findOne).not.toHaveBeenCalled();
   });
 
+  it.each([{ $ne: null }, ['prova@example.cat'], null, 42])('rebutja email no textual %p abans de Mongo i bcrypt', async (email) => {
+    const compare = jest.spyOn(bcrypt, 'compare');
+    assertError(await request(app).post('/auth/login').send({ email, password: PASSWORD }), 400);
+    expect(User.findOne).not.toHaveBeenCalled();
+    expect(compare).not.toHaveBeenCalled();
+    expect(Session.create).not.toHaveBeenCalled();
+  });
+
+  it('reutilitza el hash de farciment de cost 12 i no autentica un usuari inexistent', async () => {
+    User.findOne.mockReturnValue({ select: async () => null });
+    // Fins i tot una comparació positiva no pot crear una sessió sense usuari.
+    const compare = jest.spyOn(bcrypt, 'compare').mockResolvedValue(true);
+    const hash = jest.spyOn(bcrypt, 'hashSync');
+    for (let i = 0; i < 2; i += 1) {
+      assertError(await request(app).post('/auth/login').send(credentials), 401);
+    }
+    expect(compare).toHaveBeenCalledTimes(2);
+    const dummyHash = compare.mock.calls[0][1];
+    expect(bcrypt.getRounds(dummyHash)).toBe(12);
+    expect(compare.mock.calls[1][1]).toBe(dummyHash);
+    expect(hash).not.toHaveBeenCalled();
+    expect(Session.create).not.toHaveBeenCalled();
+  });
+
   it('respecta la durada configurada', async () => {
     process.env.JWT_TTL_SECONDS = '900';
     const res = await request(app).post('/auth/login').send(credentials);
@@ -251,6 +275,20 @@ describe('#40 login', () => {
 });
 
 describe('middleware Bearer JWT (a través de logout)', () => {
+  it.each([
+    ['sub', { $ne: null }], ['jti', { $ne: null }],
+    ['sub', [ID]], ['jti', [JTI]],
+  ])('rebutja el claim %s amb valor %p abans de consultar o eliminar sessions', async (claim, value) => {
+    const malformed = jwt.sign({ sub: ID, jti: JTI, [claim]: value }, SECRET, {
+      algorithm: 'HS256', issuer: 'caliu-api', audience: 'caliu-android', expiresIn: 3600,
+    });
+    const res = await request(app).post('/auth/logout').auth(malformed, { type: 'bearer' });
+    assertError(res, 401);
+    expect(res.body).toEqual({ error: 'Sessió no vàlida' });
+    expect(User.findById).not.toHaveBeenCalled();
+    expect(Session.exists).not.toHaveBeenCalled();
+    expect(Session.deleteOne).not.toHaveBeenCalled();
+  });
   it.each([undefined, '', 'Basic abc', 'Bearer', 'Bearer abc', 'Bearer a b'])('rebutja Authorization invàlid %#', async (header) => {
     const req = request(app).post('/auth/logout');
     if (header !== undefined) req.set('Authorization', header);

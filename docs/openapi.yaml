@@ -7,6 +7,8 @@ info:
     - Les dates són ISO 8601 (si envieu zona horària, p. ex. +02:00, el filtre és exacte).
     - Les coordenades van en ordre [longitud, latitud] (GeoJSON).
     - Tots els errors tenen el format { "error": "missatge" }.
+    - Els tokens absents o invàlids (inclosos els claims sub o jti amb tipus objecte o array)
+      es rebutgen amb 401 abans de consultar MongoDB.
 servers:
   - url: http://localhost:3000
     description: "Local (Docker Compose). Des de l'emulador Android: http://10.0.2.2:3000"
@@ -1385,6 +1387,176 @@ paths:
                   error: { type: string }
                   code: { type: string, enum: [CHECK_IN_TOO_FAR, CHECK_IN_OUTSIDE_TIME_WINDOW, CHECK_IN_LOW_ACCURACY, CHECK_IN_NO_LOCATION] }
               example: { error: "Ets a 350 m de l’esdeveniment; cal ser a menys de 200 m", code: CHECK_IN_TOO_FAR }
+  /events/{id}/chat:
+    get:
+      summary: Accedeix a la sala de xat de l'esdeveniment
+      description: |
+        Sala de xat de l'esdeveniment (#253, HU 63), perquè els futurs assistents resolguin dubtes i es coordinin.
+        Només hi accedeixen els membres: qui ha marcat «Hi aniré» (`PUT /events/{id}/going`) o hi ha fet check-in.
+        Si es desmarca «Hi aniré», es perd l'accés i es deixen de rebre missatges pel WebSocket.
+        Si l'esdeveniment encara no té sala, es crea en aquest moment.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Sala de l'esdeveniment
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventChat' }
+        '401':
+          description: Cal una sessió vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: L'usuari no ha marcat «Hi aniré» ni hi ha fet check-in (`code` `NOT_A_MEMBER`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Esdeveniment no trobat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /events/{id}/messages:
+    get:
+      summary: Historial de missatges del xat, per pàgines i en ordre cronològic
+      description: |
+        Historial de la sala (#257, HU 64). Només per als membres de la sala, igual que per escriure-hi.
+        - Sense `before`, retorna els `limit` missatges més recents; amb `before`, els anteriors a aquell missatge.
+        - Cada pàgina va en ordre cronològic (del més antic al més nou), a punt per mostrar.
+        - Per carregar-ne més d'anteriors (en pujar al xat), es torna a demanar amb `before=<nextCursor>`.
+          `nextCursor` és null quan ja no n'hi ha més. Els missatges nous no desplacen les pàgines anteriors.
+        - L'emissor porta el perfil públic actual; si ha esborrat el compte, `username` i `avatarUrl` són null.
+        - Els missatges nous arriben pel WebSocket (`/ws`), no cal tornar a consultar aquest endpoint.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - name: limit
+          in: query
+          description: Missatges per pàgina (per defecte 30; un valor més gran de 100 es limita a 100)
+          schema: { type: integer, minimum: 1, default: 30 }
+        - name: before
+          in: query
+          description: "`nextCursor` de la pàgina anterior: l'id del missatge a partir del qual es volen els anteriors"
+          schema: { type: string }
+      responses:
+        '200':
+          description: Pàgina de l'historial
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventMessagePage' }
+        '400':
+          description: Paràmetres no vàlids. Amb `code` `INVALID_CURSOR`, `before` no és un missatge d'aquesta sala.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Cal una sessió vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: L'usuari no ha marcat «Hi aniré» ni hi ha fet check-in (`code` `NOT_A_MEMBER`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Esdeveniment no trobat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    post:
+      summary: Envia un missatge de text al xat de l'esdeveniment
+      description: |
+        Xat de l'esdeveniment (#256, HU 64). Només hi poden escriure els membres de la sala: qui ha marcat
+        «Hi aniré» o hi ha fet check-in (#253). El missatge es desa i es difon als membres connectats al WebSocket (`/ws`)
+        com a `{"type":"message","message":<EventMessage>}`, el mateix format que els enviats pel WebSocket.
+        - El text s'envia sense espais al voltant i normalitzat (NFC). Ha de tenir entre 1 i 1000 caràcters
+          (un emoji compta com un), sense caràcters de control i amb almenys un caràcter visible (no només
+          espais o caràcters invisibles com U+200B); es permeten els salts de línia i el tabulador.
+        - Si l'esdeveniment encara no té sala, es crea en aquest moment.
+        - Màxim 30 missatges per minut i usuari, comptant junts els enviats per REST i pel WebSocket (`RATE_LIMITED`).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [text]
+              properties:
+                text: { type: string, minLength: 1, maxLength: 1000 }
+            example: { text: "Ens veiem a l'entrada!" }
+      responses:
+        '201':
+          description: Missatge desat i difós a la sala
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventMessage' }
+        '400':
+          description: Cos no vàlid. Amb `code` `INVALID_TEXT`, el text és buit, massa llarg o té caràcters de control.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Cal una sessió vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: L'usuari no ha marcat «Hi aniré» ni hi ha fet check-in (`code` `NOT_A_MEMBER`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Esdeveniment no trobat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Massa missatges en poc temps (`code` `RATE_LIMITED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /events/{id}/messages/{messageId}:
+    delete:
+      summary: Esborra un missatge propi del xat (esborrat lògic)
+      description: |
+        Esborrat lògic d'un missatge propi (#266, HU 65). Només el pot esborrar qui l'ha escrit, encara que ja no
+        sigui membre de la sala. El missatge es conserva al seu lloc de l'historial amb `deletedAt` i `text: null`
+        (el text s'elimina de la base de dades), de manera que la paginació no canvia.
+        És idempotent: si ja estava esborrat, respon 204 i conserva l'hora del primer esborrat.
+
+        El primer esborrat es difon als membres connectats al WebSocket (`/ws`) com a
+        `{"type":"message_deleted","eventId":"<id>","messageId":"<id>","deletedAt":"<data>"}` (#267), perquè l'app
+        el mostri a l'instant com a «Missatge eliminat». Si es repeteix el DELETE, no es torna a difondre.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: messageId, in: path, required: true, schema: { type: string } }
+      responses:
+        '204':
+          description: Missatge esborrat
+        '401':
+          description: Cal una sessió vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: El missatge l'ha escrit una altra persona (`code` `NOT_MESSAGE_OWNER`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Missatge no trobat en el xat d'aquest esdeveniment
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /events/{id}/mobility:
     get:
       summary: Com arribar-hi de manera sostenible (estacions de bici i carregadors propers)
@@ -1739,6 +1911,58 @@ components:
       type: object
       properties:
         error: { type: string }
+    EventChat:
+      type: object
+      description: Sala de xat d'un esdeveniment (#253).
+      required: [id, eventId, memberCount]
+      properties:
+        id: { type: string }
+        eventId: { type: string }
+        memberCount: { type: integer, minimum: 1, description: "Persones que han marcat «Hi aniré» o hi han fet check-in" }
+      example: { id: "6810f1c2a1b2c3d4e5f60820", eventId: "6710f1c2a1b2c3d4e5f60740", memberCount: 12 }
+    EventMessagePage:
+      type: object
+      description: Pàgina de l'historial del xat d'un esdeveniment (#257), en ordre cronològic.
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/EventMessage' }
+        nextCursor:
+          type: string
+          nullable: true
+          description: Valor de `before` per demanar els missatges anteriors; null si ja no n'hi ha.
+    EventMessage:
+      type: object
+      description: Missatge del xat d'un esdeveniment (#256). El remitent només porta el perfil públic, mai el correu.
+      required: [id, eventId, sender, text, createdAt, deletedAt]
+      properties:
+        id: { type: string }
+        eventId: { type: string }
+        sender:
+          type: object
+          required: [id, username, avatarUrl]
+          properties:
+            id: { type: string }
+            username: { type: string, nullable: true }
+            avatarUrl: { type: string, format: uri, nullable: true }
+        text:
+          type: string
+          nullable: true
+          description: null si l'autor l'ha esborrat (#266); l'app mostra «Missatge eliminat».
+        createdAt: { type: string, format: date-time }
+        deletedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Hora en què l'autor l'ha esborrat (#266), o null si no està esborrat.
+      example:
+        id: "6820f1c2a1b2c3d4e5f60901"
+        eventId: "6710f1c2a1b2c3d4e5f60740"
+        sender: { id: "64b7f0c2a1b2c3d4e5f60701", username: "anna", avatarUrl: null }
+        text: "Ens veiem a l'entrada!"
+        createdAt: "2026-12-04T18:05:00.000Z"
+        deletedAt: null
     ChatSession:
       type: object
       description: Sessió de conversa amb el xatbot (#163).

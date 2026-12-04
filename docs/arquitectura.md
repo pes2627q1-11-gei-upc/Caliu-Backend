@@ -16,7 +16,7 @@ flowchart LR
 | App mòbil | Caliu-FrontEnd | Mapa, cerca, fitxa; consumeix només l’API |
 | api-node | `apps/api-node` | REST i proxy autenticat cap al servei Python |
 | python-service | `apps/python-service` | Servei auxiliar intern a Docker |
-| MongoDB | Compose o Atlas | Col·leccions `esdeveniments`, `xatsEsdeveniment`, `estatSincronitzacio`, `sessionsXatbot` i `missatgesXatbot` |
+| MongoDB | Compose o Atlas | Col·leccions `esdeveniments`, `xatsEsdeveniment`, `missatgesEsdeveniment`, `estatSincronitzacio`, `sessionsXatbot` i `missatgesXatbot` |
 | Ingesta | Atlas Trigger + `docs/atlas/` | Omple la BD des de dades obertes, de matinada (04:00 UTC); si la font respon saturada, reintenta més tard dins la franja (l'últim intent possible és el tick de les 06:30 UTC); l'estat dels reintents es desa a `estatSincronitzacio` |
 
 ## Contracte

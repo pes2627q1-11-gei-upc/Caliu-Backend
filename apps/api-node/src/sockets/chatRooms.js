@@ -1,31 +1,33 @@
-import mongoose from 'mongoose';
 import { WebSocket } from 'ws';
-import Interaction from '../models/Interaction.js';
+import { MAX_TEXT_LENGTH, cleanMessageText, isRoomMember, roomMemberIds } from '../domain/eventMessage.js';
+import { saveEventMessage } from '../services/eventMessages.js';
+import { RATE_LIMITED_MESSAGE, consumeEventMessageQuota } from '../middlewares/chatRateLimit.js';
 import { logRealtimeError as logError } from './logRealtimeError.js';
 
-// Difusió dels missatges nous als membres connectats d'una sala (#263, èpica #19).
+// Difusió dels missatges nous i dels esborrats als membres connectats d'una sala (#263, #267, èpica #19).
 //
-// Sala = esdeveniment. Membres = usuaris amb una Interaction 'attended' per a l'esdeveniment (els seus
-// assistents). La pertinença es consulta a MongoDB a cada missatge: qui deixa d'assistir-hi deixa de rebre'n.
+// Sala = esdeveniment. Membres = qui ha marcat «Hi aniré» o hi ha fet check-in (#253, vegeu domain/eventMessage.js).
+// La pertinença es consulta a MongoDB a cada missatge: qui desmarca «Hi aniré» deixa de rebre'n.
 //
 // Protocol (un cop autenticat, vegeu realtime.js):
 //   client → servidor  {"type":"message","eventId":"<id>","text":"...","clientId":"<opcional>"}
-//   servidor → membres {"type":"message","message":{id,eventId,sender:{id,username,avatarUrl},text,createdAt}}
+//   servidor → membres {"type":"message","message":{id,eventId,sender:{id,username,avatarUrl},text,createdAt,deletedAt}}
 //   servidor → emissor {"type":"message_ack","clientId","messageId"}   (només si ha enviat clientId)
 //   servidor → emissor {"type":"error","code","error","clientId"?}     (el socket continua obert)
-// La persistència dels missatges no forma part d'aquesta història: `broadcastToRoom` també és el punt
-// d'entrada per a qui els desi.
-export const MAX_TEXT_LENGTH = 1000;
+//   servidor → membres {"type":"message_deleted","eventId","messageId","deletedAt"}   (l'autor l'ha esborrat
+//                      amb DELETE /events/{id}/messages/{messageId}, #267: l'app el mostra com a «Missatge eliminat»)
+// Cada missatge es desa a MongoDB (MissatgeEsdeveniment, #256) abans de difondre'l. També es poden enviar
+// per REST (POST /events/{id}/messages), que fa servir `broadcastToRoom` per difondre'ls.
+export { MAX_TEXT_LENGTH, isRoomMember };
 const MAX_CLIENT_ID_LENGTH = 64;
-// Controls Unicode prohibits, excepte els salts de línia (\n, \r) i el tabulador.
-const FORBIDDEN_CONTROL = /[^\P{Cc}\n\r\t]/u;
 
 export const CHAT_ERRORS = Object.freeze({
   INVALID_MESSAGE: 'Missatge no vàlid',
   UNKNOWN_TYPE: 'Tipus de missatge desconegut',
   INVALID_EVENT: 'Identificador d’esdeveniment no vàlid',
   INVALID_TEXT: `El text ha de tenir entre 1 i ${MAX_TEXT_LENGTH} caràcters, sense caràcters de control`,
-  NOT_A_MEMBER: 'Només els assistents de l’esdeveniment poden escriure-hi',
+  NOT_A_MEMBER: 'Només qui ha marcat «Hi aniré» pot accedir al xat de l’esdeveniment',
+  RATE_LIMITED: RATE_LIMITED_MESSAGE,
   INTERNAL_ERROR: 'Error intern del servidor',
 });
 
@@ -64,14 +66,9 @@ function readClientId(message) {
 function validateChatMessage(message) {
   const { eventId, text } = message;
   if (typeof eventId !== 'string' || !/^[a-f0-9]{24}$/i.test(eventId)) throw new ChatError('INVALID_EVENT');
-  const clean = typeof text === 'string' ? text.trim().normalize('NFC') : '';
-  const length = [...clean].length;
-  if (length < 1 || length > MAX_TEXT_LENGTH || FORBIDDEN_CONTROL.test(clean)) throw new ChatError('INVALID_TEXT');
+  const clean = cleanMessageText(text);
+  if (clean === null) throw new ChatError('INVALID_TEXT');
   return { eventId: eventId.toLowerCase(), text: clean };
-}
-
-export function isRoomMember(userId, eventId) {
-  return Interaction.exists({ userId, eventId, type: 'attended' });
 }
 
 /**
@@ -80,7 +77,7 @@ export function isRoomMember(userId, eventId) {
  */
 export function createChatRooms(registry) {
   async function broadcastToRoom(eventId, payload) {
-    const memberIds = await Interaction.distinct('userId', { eventId, type: 'attended' });
+    const memberIds = await roomMemberIds(eventId);
     let delivered = 0;
     for (const memberId of memberIds) {
       for (const ws of registry.getSockets(String(memberId))) {
@@ -92,14 +89,10 @@ export function createChatRooms(registry) {
 
   async function publishMessage(ws, message) {
     const { eventId, text } = validateChatMessage(message);
+    // El mateix límit que POST /events/{id}/messages, amb el mateix comptador.
+    if (!await consumeEventMessageQuota(ws.userId)) throw new ChatError('RATE_LIMITED');
     if (!await isRoomMember(ws.userId, eventId)) throw new ChatError('NOT_A_MEMBER');
-    const chatMessage = {
-      id: String(new mongoose.Types.ObjectId()),
-      eventId,
-      sender: { ...ws.profile },
-      text,
-      createdAt: new Date().toISOString(),
-    };
+    const chatMessage = await saveEventMessage(eventId, ws.profile, text);
     await broadcastToRoom(eventId, { type: 'message', message: chatMessage });
     return chatMessage;
   }

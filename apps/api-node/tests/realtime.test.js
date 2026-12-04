@@ -1,9 +1,10 @@
 import { jest } from '@jest/globals';
 import { WebSocket } from 'ws';
+import jwt from 'jsonwebtoken';
 import User from '../src/models/User.js';
 import Session from '../src/models/Session.js';
 import { CLOSE, REALTIME_PATH } from '../src/sockets/realtime.js';
-import { signTestToken, useRealtimeServer } from './realtimeTestServer.js';
+import { signTestToken, TEST_SECRET, useRealtimeServer } from './realtimeTestServer.js';
 
 // #262: servidor WebSocket amb JWT. Servidor HTTP real en un port efímer; models simulats, cap MongoDB.
 const ID = '64b7f0c2a1b2c3d4e5f60718';
@@ -135,6 +136,26 @@ describe('#262 token caducat', () => {
 });
 
 describe('#262 firma o sessió no vàlides', () => {
+  describe.each(['capçalera', 'primer missatge'])('claims invàlids per %s', (transport) => {
+    it.each([
+      ['sub', { $ne: null }], ['jti', { $ne: null }],
+      ['sub', [ID]], ['jti', [JTI]],
+    ])('tanca amb 4004 per %s=%p sense consultar Mongo ni registrar un error intern', async (claim, value) => {
+      const malformed = jwt.sign({ sub: ID, jti: JTI, [claim]: value }, TEST_SECRET, {
+        algorithm: 'HS256', issuer: 'caliu-api', audience: 'caliu-android', expiresIn: 3600,
+      });
+      const ws = transport === 'capçalera' ? connect({ headers: bearer(malformed) }) : connect();
+      if (transport === 'primer missatge') {
+        ws.on('open', () => ws.send(JSON.stringify({ type: 'auth', token: malformed })));
+      }
+      await expectClosedWith(ws, CLOSE.INVALID_SESSION);
+      expect(User.findById).not.toHaveBeenCalled();
+      expect(Session.exists).not.toHaveBeenCalled();
+      expect(console.error).not.toHaveBeenCalled();
+      expect(rt.realtime.registry.userCount).toBe(0);
+    });
+  });
+
   it('tanca amb 4004 si el token està signat amb una altra clau', async () => {
     const forged = token({}, 'una-altra-clau-que-no-es-la-del-servidor-32b');
     const ws = connect({ headers: bearer(forged) });
