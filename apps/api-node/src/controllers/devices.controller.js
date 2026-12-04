@@ -5,12 +5,13 @@ import { validateFields } from '../domain/userValidation.js';
 // Un token FCM és text sense espais ni caràcters de control (el seu format exacte el decideix Firebase).
 const TOKEN_SHAPE = /^[\x21-\x7E]+$/;
 
+// Retorna el token com a text: mai un objecte que MongoDB pogués interpretar com un operador ({ "$ne": ... }).
 function readToken(body) {
   const { token } = body;
   if (typeof token !== 'string' || token.length > MAX_TOKEN_LENGTH || !TOKEN_SHAPE.test(token)) {
     throw httpError(400, 'Token del dispositiu no vàlid', 'INVALID_DEVICE_TOKEN');
   }
-  return token;
+  return String(token);
 }
 
 // PUT /users/me/devices (#270, HU 20): registra (o renova) el token FCM del dispositiu de l'usuari autenticat
@@ -20,11 +21,13 @@ export async function registerDevice(req, res, next) {
   try {
     validateFields(req.body, ['token', 'platform']);
     const token = readToken(req.body);
-    if (!DEVICE_PLATFORMS.includes(req.body.platform)) {
+    // El valor de la llista, no el del cos: així a MongoDB només hi arriben constants conegudes.
+    const platform = DEVICE_PLATFORMS.find((value) => value === req.body.platform);
+    if (!platform) {
       throw httpError(400, `Plataforma no vàlida (${DEVICE_PLATFORMS.join(', ')})`, 'INVALID_PLATFORM');
     }
     const update = {
-      $set: { userId: req.user._id, platform: req.body.platform, sessionJti: req.authSession.jti, lastSeenAt: new Date() },
+      $set: { userId: String(req.user._id), platform, sessionJti: String(req.authSession.jti), lastSeenAt: new Date() },
     };
     try {
       await DeviceToken.updateOne({ token }, update, { upsert: true, runValidators: true });
@@ -44,7 +47,7 @@ export async function registerDevice(req, res, next) {
 export async function unregisterDevice(req, res, next) {
   try {
     validateFields(req.body, ['token']);
-    await DeviceToken.deleteOne({ token: readToken(req.body), userId: req.user._id });
+    await DeviceToken.deleteOne({ token: readToken(req.body), userId: String(req.user._id) });
     res.sendStatus(204);
   } catch (err) {
     next(err);

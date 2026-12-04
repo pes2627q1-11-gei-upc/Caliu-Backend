@@ -62,7 +62,7 @@ export async function logout(req, res, next) {
     });
     if (result.deletedCount !== 1) return res.status(401).json({ error: 'Sessió no vàlida' });
     // El dispositiu d'aquesta sessió deixa de rebre notificacions push (#270).
-    await DeviceToken.deleteMany({ userId: req.user._id, sessionJti: req.authSession.jti });
+    await DeviceToken.deleteMany({ userId: String(req.user._id), sessionJti: String(req.authSession.jti) });
     res.status(204).end();
   } catch (err) {
     next(err);
