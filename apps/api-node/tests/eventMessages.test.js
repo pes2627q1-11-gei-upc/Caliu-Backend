@@ -1,0 +1,231 @@
+import { jest } from '@jest/globals';
+import { randomBytes } from 'node:crypto';
+import request from 'supertest';
+import jwt from 'jsonwebtoken';
+import app from '../src/app.js';
+import Event from '../src/models/Event.js';
+import Interaction from '../src/models/Interaction.js';
+import MissatgeEsdeveniment from '../src/models/MissatgeEsdeveniment.js';
+import Session from '../src/models/Session.js';
+import User from '../src/models/User.js';
+import XatEsdeveniment from '../src/models/XatEsdeveniment.js';
+import { MAX_TEXT_LENGTH } from '../src/domain/eventMessage.js';
+import { EVENT_MESSAGE_LIMIT, consumeEventMessageQuota, eventMessageRateLimiter } from '../src/middlewares/chatRateLimit.js';
+import { mockEventMessageStore } from './eventMessageStore.js';
+
+// #256: POST /events/{id}/messages. Models simulats, cap MongoDB; la difusió pel WebSocket es prova amb un
+// `broadcastToRoom` fals (la difusió real ja es prova a tests/chatRooms.test.js).
+const TEST_ENV = { JWT_SECRET: 'caliu-event-messages-test-secret-32-bytes!', JWT_TTL_SECONDS: '3600' };
+const savedEnv = Object.fromEntries(Object.keys(TEST_ENV).map((name) => [name, process.env[name]]));
+
+const ALICE = '64b7f0c2a1b2c3d4e5f60801';
+const CARLA = '64b7f0c2a1b2c3d4e5f60803';
+const EVENT = '6710f1c2a1b2c3d4e5f60818';
+const ROOM = '6810f1c2a1b2c3d4e5f60820';
+const USERS = {
+  [ALICE]: { _id: ALICE, username: 'Alice', avatarUrl: 'http://localhost:3000/users/a/avatar/1', email: 'alice@example.cat', sessionVersion: 0 },
+  [CARLA]: { _id: CARLA, username: 'Carla', email: 'carla@example.cat', sessionVersion: 0 },
+};
+
+let store;
+let realtime;
+
+const bearer = (userId) => `Bearer ${jwt.sign({ jti: randomBytes(32).toString('hex'), sessionVersion: 0 }, TEST_ENV.JWT_SECRET, {
+  algorithm: 'HS256', subject: userId, issuer: 'caliu-api', audience: 'caliu-android', expiresIn: 3600,
+})}`;
+const post = (body, { id = EVENT, as = ALICE } = {}) => {
+  const req = request(app).post(`/events/${id}/messages`);
+  return (as ? req.set('Authorization', bearer(as)) : req).send(body);
+};
+
+beforeAll(() => Object.assign(process.env, TEST_ENV));
+afterAll(() => {
+  for (const [name, value] of Object.entries(savedEnv)) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+  delete app.locals.realtime;
+});
+
+beforeEach(() => {
+  for (const id of Object.keys(USERS)) eventMessageRateLimiter.resetKey(id);
+  jest.spyOn(User, 'findById').mockImplementation((id) => ({ lean: async () => structuredClone(USERS[id]) }));
+  jest.spyOn(Session, 'exists').mockResolvedValue({ _id: 'session' });
+  jest.spyOn(Event, 'exists').mockImplementation(async ({ _id }) => (String(_id) === EVENT ? { _id } : null));
+  // Alice assisteix a l'esdeveniment; Carla només l'ha guardat com a preferit.
+  jest.spyOn(Interaction, 'exists').mockImplementation(async ({ userId, type }) =>
+    (String(userId) === ALICE && type === 'attended' ? { _id: 'i' } : null));
+  store = mockEventMessageStore({ rooms: { [EVENT]: ROOM } });
+  realtime = { broadcastToRoom: jest.fn().mockResolvedValue(1) };
+  app.locals.realtime = realtime;
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+});
+afterEach(() => jest.restoreAllMocks());
+
+describe('#256 POST /events/{id}/messages', () => {
+  it('desa el missatge, respon 201 i el difon a la sala amb el format del WebSocket', async () => {
+    const res = await post({ text: 'Hola a tothom!' });
+    expect(res.status).toBe(201);
+    expect(res.headers['cache-control']).toBe('no-store');
+    const [saved] = store.saved;
+    expect(saved).toMatchObject({ xatId: ROOM, senderId: ALICE, text: 'Hola a tothom!' });
+    expect(res.body).toEqual({
+      id: String(saved._id),
+      eventId: EVENT,
+      sender: { id: ALICE, username: 'Alice', avatarUrl: 'http://localhost:3000/users/a/avatar/1' },
+      text: 'Hola a tothom!',
+      createdAt: saved.createdAt.toISOString(),
+    });
+    expect(JSON.stringify(res.body)).not.toContain('@example.cat');
+    expect(realtime.broadcastToRoom).toHaveBeenCalledWith(EVENT, { type: 'message', message: res.body });
+    expect(Interaction.exists).toHaveBeenCalledWith({ userId: ALICE, eventId: EVENT, type: 'attended' });
+  });
+
+  it('normalitza el text: treu els espais del voltant, passa a NFC i conserva els salts de línia', async () => {
+    const res = await post({ text: '  Música\r\nen directe\t!  ' });
+    expect(res.status).toBe(201);
+    expect(res.body.text).toBe('Música\r\nen directe\t!');
+  });
+
+  it(`accepta exactament ${MAX_TEXT_LENGTH} caràcters, comptant cada emoji com un`, async () => {
+    const text = '😀'.repeat(MAX_TEXT_LENGTH);
+    expect((await post({ text })).body.text).toBe(text);
+  });
+
+  it('accepta l’identificador en majúscules i el desa en minúscules', async () => {
+    const res = await post({ text: 'hola' }, { id: EVENT.toUpperCase() });
+    expect(res.status).toBe(201);
+    expect(res.body.eventId).toBe(EVENT);
+  });
+
+  it('crea la sala si l’esdeveniment encara no en té', async () => {
+    store.rooms = {};
+    const res = await post({ text: 'primer missatge' });
+    expect(res.status).toBe(201);
+    expect(XatEsdeveniment.findOneAndUpdate).toHaveBeenCalledWith(
+      { eventId: EVENT }, { $setOnInsert: { eventId: EVENT } }, expect.objectContaining({ upsert: true }),
+    );
+    expect(String(store.saved[0].xatId)).toBe(store.rooms[EVENT]);
+  });
+
+  it('si dues peticions creen la sala alhora, la que perd la cursa fa servir la que ja existeix', async () => {
+    store.rooms = {};
+    XatEsdeveniment.findOneAndUpdate.mockImplementationOnce(async () => {
+      store.rooms[EVENT] = ROOM; // l'ha creada l'altra petició
+      throw Object.assign(new Error('E11000 duplicate key'), { code: 11000 });
+    });
+    expect((await post({ text: 'cursa' })).status).toBe(201);
+    expect(store.saved[0].xatId).toBe(ROOM);
+  });
+
+  it.each([
+    ['sense cos', undefined],
+    ['una llista', [{ text: 'hola' }]],
+    ['sense text', {}],
+    ['amb el text buit', { text: '' }],
+    ['amb només espais', { text: '   \n ' }],
+    ['amb un text que no és text', { text: 42 }],
+    ['amb un objecte com a text', { text: { $ne: null } }],
+    ['amb massa caràcters', { text: 'a'.repeat(MAX_TEXT_LENGTH + 1) }],
+    ['amb caràcters de control', { text: 'hola\u0000' }],
+    ['amb camps de més', { text: 'hola', senderId: CARLA }],
+  ])('rebutja el cos %s amb 400 sense consultar MongoDB', async (_name, body) => {
+    const res = await post(body);
+    expect(res.status).toBe(400);
+    expect(Event.exists).not.toHaveBeenCalled();
+    expect(MissatgeEsdeveniment.create).not.toHaveBeenCalled();
+  });
+
+  it('el text no vàlid porta un codi estable', async () => {
+    expect((await post({ text: '   ' })).body).toEqual({
+      error: expect.stringContaining(`${MAX_TEXT_LENGTH} caràcters`), code: 'INVALID_TEXT',
+    });
+  });
+
+  it.each([['un id no vàlid', 'no-es-un-id'], ['un esdeveniment inexistent', '6710f1c2a1b2c3d4e5f60899']])(
+    'respon 404 amb %s', async (_name, id) => {
+      const res = await post({ text: 'hola' }, { id });
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({ error: 'Esdeveniment no trobat' });
+      expect(MissatgeEsdeveniment.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it('respon 403 NOT_A_MEMBER si l’usuari no assisteix a l’esdeveniment, i no desa ni difon res', async () => {
+    const res = await post({ text: 'M’hi colo' }, { as: CARLA });
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('NOT_A_MEMBER');
+    expect(MissatgeEsdeveniment.create).not.toHaveBeenCalled();
+    expect(realtime.broadcastToRoom).not.toHaveBeenCalled();
+  });
+
+  it('exigeix una sessió vàlida', async () => {
+    expect((await post({ text: 'hola' }, { as: null })).status).toBe(401);
+    Session.exists.mockResolvedValue(null);
+    expect((await post({ text: 'hola' })).status).toBe(401);
+    expect(MissatgeEsdeveniment.create).not.toHaveBeenCalled();
+  });
+
+  it('si la difusió falla, el missatge ja és desat i respon 201', async () => {
+    realtime.broadcastToRoom.mockRejectedValueOnce(new Error('socket'));
+    const res = await post({ text: 'desat igualment' });
+    expect(res.status).toBe(201);
+    expect(store.saved).toHaveLength(1);
+    expect(console.error).toHaveBeenCalledWith('No s’ha pogut difondre un missatge del xat');
+  });
+
+  it('funciona sense el servidor de temps real (p. ex. en els tests o abans d’arrencar-lo)', async () => {
+    delete app.locals.realtime;
+    expect((await post({ text: 'sense WebSocket' })).status).toBe(201);
+  });
+
+  it('un error de MongoDB en crear la sala que no és de clau duplicada respon 500', async () => {
+    store.rooms = {};
+    XatEsdeveniment.findOneAndUpdate.mockRejectedValueOnce(new Error('connexió tallada'));
+    expect((await post({ text: 'hola' })).status).toBe(500);
+    expect(MissatgeEsdeveniment.create).not.toHaveBeenCalled();
+  });
+
+  it('si no es pot desar, respon 500 sense detalls interns', async () => {
+    MissatgeEsdeveniment.create.mockRejectedValueOnce(new Error('mongodb://user:pass@host'));
+    const res = await post({ text: 'hola' });
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: 'Error intern del servidor' });
+    expect(realtime.broadcastToRoom).not.toHaveBeenCalled();
+  });
+
+  it('limita els missatges per usuari: el 31è en un minut respon 429', async () => {
+    for (let i = 0; i < EVENT_MESSAGE_LIMIT; i += 1) expect((await post({ text: `missatge ${i}` })).status).toBe(201);
+    const res = await post({ text: 'un de més' });
+    expect(res.status).toBe(429);
+    expect(res.body.code).toBe('RATE_LIMITED');
+    expect((await post({ text: 'una altra persona' }, { as: CARLA })).status).toBe(403); // límit per usuari
+  });
+
+  it('el límit es comparteix amb el WebSocket: si ja n’ha enviat 30 per /ws, el POST respon 429', async () => {
+    for (let i = 0; i < EVENT_MESSAGE_LIMIT; i += 1) await consumeEventMessageQuota(ALICE);
+    expect((await post({ text: 'canvio de canal' })).status).toBe(429);
+    expect(MissatgeEsdeveniment.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('#256 model MissatgeEsdeveniment', () => {
+  const message = (text) => new MissatgeEsdeveniment({ xatId: ROOM, senderId: ALICE, text });
+
+  it('desa la sala, l’emissor, el text i les dates a la col·lecció missatgesEsdeveniment', async () => {
+    expect(MissatgeEsdeveniment.collection.collectionName).toBe('missatgesEsdeveniment');
+    await expect(message('hola').validate()).resolves.toBeUndefined();
+    expect(MissatgeEsdeveniment.schema.path('createdAt')).toBeDefined();
+    expect(MissatgeEsdeveniment.schema.indexes()).toContainEqual([{ xatId: 1, createdAt: -1, _id: -1 }, expect.any(Object)]);
+  });
+
+  it.each([['buit', ''], ['amb espais al voltant', ' hola '], ['massa llarg', 'a'.repeat(MAX_TEXT_LENGTH + 1)]])(
+    'rebutja un text %s encara que s’escrigui sense passar per l’API', async (_name, text) => {
+      await expect(message(text).validate()).rejects.toThrow();
+    },
+  );
+
+  it('exigeix la sala i l’emissor', async () => {
+    await expect(new MissatgeEsdeveniment({ text: 'hola' }).validate()).rejects.toThrow(/xatId|senderId/);
+  });
+});

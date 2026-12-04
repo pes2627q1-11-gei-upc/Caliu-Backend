@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import { WebSocket, WebSocketServer } from 'ws';
 import { authenticateAccessToken } from '../middlewares/auth.js';
+import { senderProfile } from '../services/eventMessages.js';
 import { ConnectionRegistry } from './connectionRegistry.js';
 import { createChatRooms } from './chatRooms.js';
 import { logRealtimeError as logError } from './logRealtimeError.js';
@@ -94,7 +95,7 @@ export function attachRealtimeServer(httpServer, options = {}) {
     ws.userId = String(auth.user._id);
     ws.sessionJti = auth.payload.jti;
     // Perfil públic de l'emissor per als missatges del xat (#263); mai el correu.
-    ws.profile = { id: ws.userId, username: auth.user.username ?? null, avatarUrl: auth.user.avatarUrl ?? null };
+    ws.profile = senderProfile(auth.user);
     registry.add(ws.userId, ws);
     // El socket no pot sobreviure al token: es tanca quan caduca i el client s'ha de reconnectar amb un de nou.
     ws.expiryTimer = setTimeout(() => closeWith(ws, CLOSE.TOKEN_EXPIRED), Math.max(0, auth.payload.exp * 1000 - Date.now()));

@@ -5,7 +5,10 @@ import Session from '../src/models/Session.js';
 import Interaction from '../src/models/Interaction.js';
 import { REALTIME_PATH } from '../src/sockets/realtime.js';
 import { CHAT_ERRORS, MAX_TEXT_LENGTH } from '../src/sockets/chatRooms.js';
+import MissatgeEsdeveniment from '../src/models/MissatgeEsdeveniment.js';
+import { EVENT_MESSAGE_LIMIT, eventMessageRateLimiter } from '../src/middlewares/chatRateLimit.js';
 import { signTestToken, useRealtimeServer } from './realtimeTestServer.js';
+import { mockEventMessageStore } from './eventMessageStore.js';
 
 // #263: difusió dels missatges nous als membres connectats d'una sala (sala = esdeveniment, membres =
 // assistents). Servidor HTTP real en un port efímer; models simulats, cap MongoDB.
@@ -17,6 +20,7 @@ const OTHER_EVENT = '6710f1c2a1b2c3d4e5f60719';
 const rt = useRealtimeServer({ heartbeatIntervalMs: 60_000, authTimeoutMs: 1000 });
 let users;
 let interactions;
+let store;
 
 const sameId = (a, b) => String(a) === String(b);
 const attendees = (filter) => interactions.filter((row) => row.type === filter.type
@@ -76,6 +80,8 @@ beforeEach(() => {
   jest.spyOn(Interaction, 'exists').mockImplementation(async (filter) => (attendees(filter).length ? { _id: 'i' } : null));
   jest.spyOn(Interaction, 'distinct').mockImplementation(async (field, filter) =>
     [...new Set(attendees(filter).map((row) => row[field]))]);
+  store = mockEventMessageStore();
+  for (const id of [ALICE, BOB, CARLA]) eventMessageRateLimiter.resetKey(id);
   jest.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -177,6 +183,50 @@ describe('#263 difusió als membres connectats', () => {
     await connectAs(CARLA);
     await expect(rt.realtime.broadcastToRoom(EVENT, { type: 'message', message: { text: 'des de REST' } })).resolves.toBe(1);
     await expect(next(alice, 'message')).resolves.toEqual({ type: 'message', message: { text: 'des de REST' } });
+  });
+});
+
+describe('#256 persistència dels missatges del WebSocket', () => {
+  it('desa el missatge a la sala abans de difondre’l, amb el mateix id', async () => {
+    const alice = await connectAs(ALICE);
+    chat(alice, '  Ho desem  ');
+    const received = await next(alice, 'message');
+    expect(store.saved).toHaveLength(1);
+    const [saved] = store.saved;
+    expect(saved).toMatchObject({ xatId: store.rooms[EVENT], senderId: ALICE, text: 'Ho desem' });
+    expect(received.message).toMatchObject({ id: String(saved._id), createdAt: saved.createdAt.toISOString() });
+  });
+
+  it('no desa res si l’emissor no és membre o el text no és vàlid', async () => {
+    const carla = await connectAs(CARLA);
+    chat(carla, 'No soc assistent');
+    await next(carla, 'error');
+    chat(carla, '   ');
+    await next(carla, 'error');
+    expect(MissatgeEsdeveniment.create).not.toHaveBeenCalled();
+  });
+
+  it(`aplica el mateix límit que REST: a partir del missatge ${EVENT_MESSAGE_LIMIT + 1} en un minut respon RATE_LIMITED`, async () => {
+    const alice = await connectAs(ALICE);
+    for (let i = 0; i < EVENT_MESSAGE_LIMIT; i += 1) chat(alice, `missatge ${i}`);
+    chat(alice, 'un de més', { clientId: 'massa' });
+    await expect(next(alice, 'error')).resolves.toEqual({
+      type: 'error', code: 'RATE_LIMITED', error: CHAT_ERRORS.RATE_LIMITED, clientId: 'massa',
+    });
+    expect(store.saved).toHaveLength(EVENT_MESSAGE_LIMIT);
+    const bob = await connectAs(BOB); // el límit és per usuari
+    chat(bob, 'jo encara puc');
+    await expect(next(bob, 'message')).resolves.toMatchObject({ message: { text: 'jo encara puc' } });
+  });
+
+  it('si no es pot desar, respon INTERNAL_ERROR i no difon res', async () => {
+    const alice = await connectAs(ALICE);
+    const bob = await connectAs(BOB);
+    MissatgeEsdeveniment.create.mockRejectedValueOnce(new Error('mongodb://user:pass@host'));
+    chat(alice, 'es perdrà');
+    await expect(next(alice, 'error')).resolves.toMatchObject({ code: 'INTERNAL_ERROR' });
+    await settle();
+    expect(bob.inbox).toEqual([]);
   });
 });
 

@@ -8,6 +8,7 @@ import Session from './models/Session.js';
 import SessioXatbot from './models/SessioXatbot.js';
 import MissatgeXatbot from './models/MissatgeXatbot.js';
 import XatEsdeveniment from './models/XatEsdeveniment.js';
+import MissatgeEsdeveniment from './models/MissatgeEsdeveniment.js';
 import { initializeUserIndexes } from './config/userIndexes.js';
 import { attachRealtimeServer } from './sockets/realtime.js';
 import { scheduleDailyEventArchive } from './jobs/archiveEvents.js';
@@ -27,13 +28,14 @@ async function start() {
   await MissatgeXatbot.init();
   // L'índex únic d'eventId ha d'existir abans de crear cap sala.
   await XatEsdeveniment.init();
+  await MissatgeEsdeveniment.init();
   // Arxivat diari dels esdeveniments acabats (#285): ara i cada dia a les 04:30 UTC.
   scheduleDailyEventArchive();
   // Sala de xat de cada esdeveniment no acabat (#252): ara i cada dia a les 04:15 UTC.
   scheduleDailyEventChats();
   const server = app.listen(PORT, () => console.log(`api-node escoltant al port ${PORT}`));
-  // WebSocket (/ws) al mateix port que l'API REST (#262).
-  attachRealtimeServer(server);
+  // WebSocket (/ws) al mateix port que l'API REST (#262). POST /events/{id}/messages hi difon els missatges (#256).
+  app.locals.realtime = attachRealtimeServer(server);
 }
 
 start().catch((err) => {
