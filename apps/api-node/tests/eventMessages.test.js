@@ -36,9 +36,10 @@ let interactions;
 const matches = (row, { userId, eventId, type }) => String(row.eventId) === String(eventId)
   && (userId === undefined || String(row.userId) === String(userId)) && type.$in.includes(row.type);
 
-const bearer = (userId) => `Bearer ${jwt.sign({ jti: randomBytes(32).toString('hex'), sessionVersion: 0 }, TEST_ENV.JWT_SECRET, {
-  algorithm: 'HS256', subject: userId, issuer: 'caliu-api', audience: 'caliu-android', expiresIn: 3600,
-})}`;
+const bearer = (userId, { secret = TEST_ENV.JWT_SECRET, ...options } = {}) => `Bearer ${jwt.sign(
+  { jti: randomBytes(32).toString('hex'), sessionVersion: 0 }, secret,
+  { algorithm: 'HS256', subject: userId, issuer: 'caliu-api', audience: 'caliu-android', expiresIn: 3600, ...options },
+)}`;
 const post = (body, { id = EVENT, as = ALICE } = {}) => {
   const req = request(app).post(`/events/${id}/messages`);
   return (as ? req.set('Authorization', bearer(as)) : req).send(body);
@@ -55,7 +56,10 @@ afterAll(() => {
 
 beforeEach(() => {
   for (const id of Object.keys(USERS)) eventMessageRateLimiter.resetKey(id);
-  jest.spyOn(User, 'findById').mockImplementation((id) => ({ lean: async () => structuredClone(USERS[id]) }));
+  jest.spyOn(User, 'findById').mockImplementation((id) => ({ lean: async () => structuredClone(USERS[id]) ?? null }));
+  jest.spyOn(User, 'find').mockImplementation(({ _id: { $in: ids } }) => ({
+    select: () => ({ lean: async () => ids.filter((id) => USERS[id]).map((id) => structuredClone(USERS[id])) }),
+  }));
   jest.spyOn(Session, 'exists').mockResolvedValue({ _id: 'session' });
   jest.spyOn(Event, 'exists').mockImplementation(async ({ _id }) => (String(_id) === EVENT ? { _id } : null));
   // Alice hi ha fet check-in i Bob ha marcat «Hi aniré» (#253); Carla només l'ha guardat com a preferit.
@@ -89,6 +93,7 @@ describe('#256 POST /events/{id}/messages', () => {
       sender: { id: ALICE, username: 'Alice', avatarUrl: 'http://localhost:3000/users/a/avatar/1' },
       text: 'Hola a tothom!',
       createdAt: saved.createdAt.toISOString(),
+      deletedAt: null,
     });
     expect(JSON.stringify(res.body)).not.toContain('@example.cat');
     expect(realtime.broadcastToRoom).toHaveBeenCalledWith(EVENT, { type: 'message', message: res.body });
@@ -191,7 +196,7 @@ describe('#256 POST /events/{id}/messages', () => {
     const res = await post({ text: 'desat igualment' });
     expect(res.status).toBe(201);
     expect(store.saved).toHaveLength(1);
-    expect(console.error).toHaveBeenCalledWith('No s’ha pogut difondre un missatge del xat');
+    expect(console.error).toHaveBeenCalledWith('No s’ha pogut difondre un canvi del xat');
   });
 
   it('funciona sense el servidor de temps real (p. ex. en els tests o abans d’arrencar-lo)', async () => {
@@ -301,12 +306,6 @@ describe('#257 GET /events/{id}/messages', () => {
   }));
   const texts = (res) => res.body.items.map((item) => item.text);
 
-  beforeEach(() => {
-    jest.spyOn(User, 'find').mockImplementation(({ _id: { $in: ids } }) => ({
-      select: () => ({ lean: async () => ids.filter((id) => USERS[id]).map((id) => structuredClone(USERS[id])) }),
-    }));
-  });
-
   it('retorna els més recents en ordre cronològic, amb el format dels missatges i sense el correu', async () => {
     const seeded = seed(3);
     const res = await list();
@@ -321,6 +320,7 @@ describe('#257 GET /events/{id}/messages', () => {
           : { id: BOB, username: 'Bob', avatarUrl: null },
         text: doc.text,
         createdAt: doc.createdAt.toISOString(),
+        deletedAt: null,
       })),
       nextCursor: null,
     });
@@ -422,6 +422,284 @@ describe('#257 GET /events/{id}/messages', () => {
   });
 });
 
+// #258: tests d'API dels missatges, amb permisos i validació, comuns als tres endpoints del xat.
+describe('#258 permisos dels endpoints del xat', () => {
+  const OTHER_EVENT = '6710f1c2a1b2c3d4e5f60819';
+  const DAVID = '64b7f0c2a1b2c3d4e5f60804'; // check-in sense «Hi aniré»
+  const ERIC = '64b7f0c2a1b2c3d4e5f60805'; // «Hi aniré» a un altre esdeveniment
+  const FRAN = '64b7f0c2a1b2c3d4e5f60806'; // cap interacció
+  const ENDPOINTS = [
+    ['GET /chat', (as) => request(app).get(`/events/${EVENT}/chat`).set('Authorization', as), 200],
+    ['GET /messages', (as) => request(app).get(`/events/${EVENT}/messages`).set('Authorization', as), 200],
+    ['POST /messages', (as) => request(app).post(`/events/${EVENT}/messages`).set('Authorization', as).send({ text: 'hola' }), 201],
+  ];
+
+  beforeEach(() => {
+    for (const [id, username] of [[DAVID, 'David'], [ERIC, 'Eric'], [FRAN, 'Fran']]) {
+      USERS[id] = { _id: id, username, email: `${username}@example.cat`, sessionVersion: 0 };
+      eventMessageRateLimiter.resetKey(id);
+    }
+    interactions.push(
+      { userId: DAVID, eventId: EVENT, type: 'attended' },
+      { userId: ERIC, eventId: OTHER_EVENT, type: 'going' },
+    );
+  });
+
+  describe.each(ENDPOINTS)('%s', (_name, call, okStatus) => {
+    it.each([
+      ['«Hi aniré» i check-in', ALICE],
+      ['només «Hi aniré»', BOB],
+      ['només check-in', DAVID],
+    ])('hi accedeix qui té %s', async (_who, userId) => {
+      expect((await call(bearer(userId))).status).toBe(okStatus);
+    });
+
+    it.each([
+      ['només l’ha guardat com a preferit', CARLA],
+      ['va a un altre esdeveniment', ERIC],
+      ['no hi té cap relació', FRAN],
+    ])('respon 403 NOT_A_MEMBER a qui %s, sense crear la sala ni desar res', async (_who, userId) => {
+      store.rooms = {};
+      const res = await call(bearer(userId));
+      expect(res.status).toBe(403);
+      expect(res.body).toEqual({ error: expect.stringContaining('Hi aniré'), code: 'NOT_A_MEMBER' });
+      expect(XatEsdeveniment.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(MissatgeEsdeveniment.create).not.toHaveBeenCalled();
+    });
+
+    it('en desmarcar «Hi aniré», perd l’accés a l’instant', async () => {
+      expect((await call(bearer(BOB))).status).toBe(okStatus);
+      interactions = interactions.filter((row) => row.userId !== BOB);
+      expect((await call(bearer(BOB))).status).toBe(403);
+    });
+
+    it.each([
+      ['sense capçalera', () => undefined],
+      ['amb un esquema que no és Bearer', () => 'Basic YWxpY2U6c2VjcmV0'],
+      ['amb un token mal format', () => 'Bearer no.es.jwt'],
+      ['amb un token caducat', () => bearer(ALICE, { expiresIn: -60 })],
+      ['amb un token signat amb una altra clau', () => bearer(ALICE, { secret: 'una-altra-clau-de-com-a-minim-32-bytes!' })],
+      ['amb un token d’una altra audiència', () => bearer(ALICE, { audience: 'una-altra-app' })],
+      ['d’un usuari esborrat', () => bearer('64b7f0c2a1b2c3d4e5f60899')],
+    ])('respon 401 %s', async (_case, header) => {
+      const value = header();
+      const res = value ? await call(value) : await call(undefined).unset('Authorization');
+      expect(res.status).toBe(401);
+      expect(MissatgeEsdeveniment.create).not.toHaveBeenCalled();
+    });
+
+    it('respon 401 si la sessió s’ha tancat (logout)', async () => {
+      Session.exists.mockResolvedValue(null);
+      expect((await call(bearer(ALICE))).status).toBe(401);
+    });
+  });
+
+  it('l’historial d’una sala no mostra els missatges d’una altra', async () => {
+    store.add({ xatId: ROOM, senderId: ALICE, text: 'd’aquesta sala' });
+    store.add({ xatId: '6810f1c2a1b2c3d4e5f60899', senderId: ALICE, text: 'd’una altra sala' });
+    const res = await request(app).get(`/events/${EVENT}/messages`).set('Authorization', bearer(ALICE));
+    expect(res.body.items.map((item) => item.text)).toEqual(['d’aquesta sala']);
+  });
+});
+
+describe('#258 validació de POST /events/{id}/messages', () => {
+  const raw = (body, type = 'application/json') => request(app).post(`/events/${EVENT}/messages`)
+    .set('Authorization', bearer(ALICE)).set('Content-Type', type).send(body);
+
+  it.each([
+    ['un espai de zero amplada', '\u200B'],
+    ['diversos caràcters de format invisibles', '\u200B\u200C\u2060'],
+    ['un canvi de direcció del text', '\u202E'],
+    ['espais no separables i ideogràfics', '\u00A0\u3000'],
+  ])('rebutja un text format només per %s', async (_name, text) => {
+    const res = await post({ text });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('INVALID_TEXT');
+    expect(MissatgeEsdeveniment.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['un emoji compost (amb U+200D)', '👨\u200D👩\u200D👧'],
+    ['un espai de zero amplada enmig', 'ho\u200Bla'],
+    ['1000 caràcters amb accents combinats (NFC)', 'é'.repeat(MAX_TEXT_LENGTH)],
+  ])('accepta %s', async (_name, text) => {
+    const res = await post({ text });
+    expect(res.status).toBe(201);
+    expect([...res.body.text]).toHaveLength([...text.normalize('NFC')].length);
+  });
+
+  it('rebutja un JSON mal format amb 400 i el format d’error comú', async () => {
+    const res = await raw('{"text": "hola"');
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'JSON no vàlid' });
+  });
+
+  it('rebutja un cos que no és JSON', async () => {
+    expect((await raw('text=hola', 'application/x-www-form-urlencoded')).status).toBe(400);
+    expect((await raw('hola', 'text/plain')).status).toBe(400);
+    expect(MissatgeEsdeveniment.create).not.toHaveBeenCalled();
+  });
+
+  it('rebutja un cos massa gran amb 413', async () => {
+    const res = await post({ text: 'a'.repeat(200 * 1024) });
+    expect(res.status).toBe(413);
+    expect(res.body).toEqual({ error: 'Petició massa gran' });
+  });
+
+  it.each([
+    ['un text amb operadors de MongoDB', { text: { $gt: '' } }],
+    ['una llista de textos', { text: ['hola', 'adeu'] }],
+    ['text null', { text: null }],
+    ['un booleà', { text: true }],
+  ])('rebutja %s amb 400 INVALID_TEXT', async (_name, body) => {
+    const res = await post(body);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('INVALID_TEXT');
+  });
+
+  it('no deixa triar l’emissor, la sala ni l’hora des del cos', async () => {
+    for (const extra of [{ senderId: BOB }, { xatId: ROOM }, { createdAt: '2020-01-01T00:00:00Z' }, { eventId: EVENT }]) {
+      expect((await post({ text: 'hola', ...extra })).status).toBe(400);
+    }
+    expect(MissatgeEsdeveniment.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('#266 DELETE /events/{id}/messages/{messageId}', () => {
+  const remove = (messageId, { id = EVENT, as = ALICE } = {}) => {
+    const req = request(app).delete(`/events/${id}/messages/${messageId}`);
+    return as ? req.set('Authorization', bearer(as)) : req;
+  };
+  const history = (query = {}) => request(app).get(`/events/${EVENT}/messages`).query(query).set('Authorization', bearer(ALICE));
+  const T0 = Date.parse('2026-12-01T10:00:00Z');
+  let mine;
+  let bobs;
+
+  beforeEach(() => {
+    mine = store.add({ xatId: ROOM, senderId: ALICE, text: 'missatge de l’Alice', createdAt: new Date(T0) });
+    bobs = store.add({ xatId: ROOM, senderId: BOB, text: 'missatge del Bob', createdAt: new Date(T0 + 60_000) });
+  });
+
+  it('l’autor l’esborra: respon 204, es conserva el document i se n’elimina el text', async () => {
+    const res = await remove(String(mine._id));
+    expect(res.status).toBe(204);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(mine.deletedAt).toBeInstanceOf(Date);
+    expect(mine).not.toHaveProperty('text');
+    expect(store.saved).toHaveLength(2);
+    expect(MissatgeEsdeveniment.updateOne).toHaveBeenCalledWith(
+      { _id: mine._id, deletedAt: null }, { $set: { deletedAt: expect.any(Date) }, $unset: { text: 1 } },
+    );
+  });
+
+  it('a l’historial queda al seu lloc, sense text i amb l’hora de l’esborrat', async () => {
+    await remove(String(mine._id));
+    const { items } = (await history()).body;
+    expect(items.map((item) => item.id)).toEqual([String(mine._id), String(bobs._id)]);
+    expect(items[0]).toMatchObject({ text: null, deletedAt: mine.deletedAt.toISOString(), sender: { id: ALICE } });
+    expect(items[1]).toMatchObject({ text: 'missatge del Bob', deletedAt: null });
+  });
+
+  it('un missatge esborrat continua servint de cursor per paginar', async () => {
+    await remove(String(bobs._id), { as: BOB });
+    const res = await history({ before: String(bobs._id) });
+    expect(res.status).toBe(200);
+    expect(res.body.items.map((item) => item.text)).toEqual(['missatge de l’Alice']);
+  });
+
+  it('és idempotent: tornar-lo a esborrar respon 204 i conserva l’hora del primer esborrat', async () => {
+    await remove(String(mine._id));
+    const first = mine.deletedAt;
+    expect((await remove(String(mine._id))).status).toBe(204);
+    expect(mine.deletedAt).toBe(first);
+  });
+
+  it('respon 403 NOT_MESSAGE_OWNER si el missatge és d’una altra persona, i no el toca', async () => {
+    const res = await remove(String(bobs._id));
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ error: 'Només pots esborrar els teus missatges', code: 'NOT_MESSAGE_OWNER' });
+    expect(bobs.text).toBe('missatge del Bob');
+    expect(bobs.deletedAt).toBeUndefined();
+    expect(MissatgeEsdeveniment.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('l’autor pot esborrar el seu missatge encara que ja no sigui membre de la sala', async () => {
+    interactions = interactions.filter((row) => row.userId !== BOB);
+    expect((await remove(String(bobs._id), { as: BOB })).status).toBe(204);
+    expect(bobs.deletedAt).toBeInstanceOf(Date);
+  });
+
+  it.each([
+    ['un id de missatge no vàlid', () => 'no-es-un-id', {}],
+    ['un missatge que no existeix', () => '6820f1c2a1b2c3d4e5f60999', {}],
+    ['un missatge d’una altra sala', () => String(store.add({ xatId: '6810f1c2a1b2c3d4e5f60899', senderId: ALICE, text: 'altra sala' })._id), {}],
+    ['un esdeveniment que no existeix', () => String(mine._id), { id: '6710f1c2a1b2c3d4e5f60899' }],
+    ['un id d’esdeveniment no vàlid', () => String(mine._id), { id: 'no-es-un-id' }],
+  ])('respon 404 amb %s', async (_name, messageId, options) => {
+    const res = await remove(messageId(), options);
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: 'Missatge no trobat' });
+    expect(MissatgeEsdeveniment.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('respon 404 si l’esdeveniment encara no té sala', async () => {
+    store.rooms = {};
+    expect((await remove(String(mine._id))).status).toBe(404);
+  });
+
+  it('exigeix una sessió vàlida', async () => {
+    expect((await remove(String(mine._id), { as: null })).status).toBe(401);
+    Session.exists.mockResolvedValue(null);
+    expect((await remove(String(mine._id))).status).toBe(401);
+    expect(MissatgeEsdeveniment.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('si MongoDB falla, respon 500 sense detalls', async () => {
+    MissatgeEsdeveniment.updateOne.mockRejectedValueOnce(new Error('mongodb://user:pass@host'));
+    const res = await remove(String(mine._id));
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: 'Error intern del servidor' });
+  });
+});
+
+// #267: difusió de l'esborrat pel WebSocket (amb un broadcastToRoom fals; la difusió real és a chatRooms.test.js).
+describe('#267 difusió de l’esborrat', () => {
+  const remove = (messageId, as = ALICE) => request(app).delete(`/events/${EVENT}/messages/${messageId}`).set('Authorization', bearer(as));
+  let mine;
+
+  beforeEach(() => {
+    mine = store.add({ xatId: ROOM, senderId: ALICE, text: 'l’esborraré' });
+  });
+
+  it('el primer esborrat es difon a la sala com a message_deleted', async () => {
+    expect((await remove(String(mine._id))).status).toBe(204);
+    expect(realtime.broadcastToRoom).toHaveBeenCalledTimes(1);
+    expect(realtime.broadcastToRoom).toHaveBeenCalledWith(EVENT, {
+      type: 'message_deleted', eventId: EVENT, messageId: String(mine._id), deletedAt: mine.deletedAt.toISOString(),
+    });
+  });
+
+  it('tornar-lo a esborrar no el torna a difondre', async () => {
+    await remove(String(mine._id));
+    await remove(String(mine._id));
+    expect(realtime.broadcastToRoom).toHaveBeenCalledTimes(1);
+  });
+
+  it('no difon res si l’esborrat es rebutja', async () => {
+    expect((await remove(String(mine._id), BOB)).status).toBe(403);
+    expect((await remove('6820f1c2a1b2c3d4e5f60999')).status).toBe(404);
+    expect((await request(app).delete(`/events/${EVENT}/messages/${mine._id}`)).status).toBe(401);
+    expect(realtime.broadcastToRoom).not.toHaveBeenCalled();
+  });
+
+  it('si la difusió falla, l’esborrat ja és desat i respon 204', async () => {
+    realtime.broadcastToRoom.mockRejectedValueOnce(new Error('socket'));
+    expect((await remove(String(mine._id))).status).toBe(204);
+    expect(mine.deletedAt).toBeInstanceOf(Date);
+    expect(console.error).toHaveBeenCalledWith('No s’ha pogut difondre un canvi del xat');
+  });
+});
+
 describe('#256 model MissatgeEsdeveniment', () => {
   const message = (text) => new MissatgeEsdeveniment({ xatId: ROOM, senderId: ALICE, text });
 
@@ -437,6 +715,12 @@ describe('#256 model MissatgeEsdeveniment', () => {
       await expect(message(text).validate()).rejects.toThrow();
     },
   );
+
+  it('#266 un missatge esborrat no té text; un de no esborrat l’ha de tenir', async () => {
+    await expect(new MissatgeEsdeveniment({ xatId: ROOM, senderId: ALICE, deletedAt: new Date() }).validate()).resolves.toBeUndefined();
+    await expect(new MissatgeEsdeveniment({ xatId: ROOM, senderId: ALICE }).validate()).rejects.toThrow(/text/);
+    expect(message('hola').deletedAt).toBeNull();
+  });
 
   it('exigeix la sala i l’emissor', async () => {
     await expect(new MissatgeEsdeveniment({ text: 'hola' }).validate()).rejects.toThrow(/xatId|senderId/);

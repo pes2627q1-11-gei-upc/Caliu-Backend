@@ -6,6 +6,9 @@ import { httpError } from './httpError.js';
 export const MAX_TEXT_LENGTH = 1000;
 // Controls Unicode prohibits, excepte els salts de línia (\n, \r) i el tabulador.
 const FORBIDDEN_CONTROL = /[^\P{Cc}\n\r\t]/u;
+// Almenys un caràcter que es vegi: ni espais ni caràcters de format invisibles (p. ex. U+200B o U+202E).
+// Els de format es permeten dins del text (els emojis compostos fan servir U+200D), però no sols (#258).
+const VISIBLE = /[^\s\p{Cf}]/u;
 
 // Text net (sense espais al voltant, en NFC) o null si no és vàlid. La longitud es compta en caràcters
 // visibles (un emoji compta com un), no en unitats UTF-16.
@@ -13,7 +16,7 @@ export function cleanMessageText(text) {
   if (typeof text !== 'string') return null;
   const clean = text.trim().normalize('NFC');
   const length = [...clean].length;
-  return length >= 1 && length <= MAX_TEXT_LENGTH && !FORBIDDEN_CONTROL.test(clean) ? clean : null;
+  return length <= MAX_TEXT_LENGTH && VISIBLE.test(clean) && !FORBIDDEN_CONTROL.test(clean) ? clean : null;
 }
 
 // Membres de la sala (#253, HU 63): qui ha marcat «Hi aniré» ('going'), perquè els futurs assistents puguin

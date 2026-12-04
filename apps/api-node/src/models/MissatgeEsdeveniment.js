@@ -5,15 +5,17 @@ const { Schema } = mongoose;
 
 // Missatge de text del xat d'un esdeveniment (#256, HU 64). Pertany a la sala (XatEsdeveniment) i guarda
 // només l'identificador de l'emissor: el perfil públic (username, avatar) es llegeix de User en mostrar-lo.
+// Esborrat lògic (#266, HU 65): l'autor l'esborra, el document es conserva amb `deletedAt` i se'n treu el text.
 const missatgeEsdevenimentSchema = new Schema(
   {
     xatId: { type: Schema.Types.ObjectId, ref: 'XatEsdeveniment', required: true },
     senderId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     text: {
       type: String,
-      required: true,
+      required() { return !this.deletedAt; },
       validate: { validator: (value) => cleanMessageText(value) === value, message: 'Text del missatge no vàlid' },
     },
+    deletedAt: { type: Date, default: null },
   },
   { timestamps: true },
 );

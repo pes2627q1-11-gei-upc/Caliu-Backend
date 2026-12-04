@@ -1,5 +1,8 @@
 import { jest } from '@jest/globals';
 import { WebSocket } from 'ws';
+import request from 'supertest';
+import app from '../src/app.js';
+import Event from '../src/models/Event.js';
 import User from '../src/models/User.js';
 import Session from '../src/models/Session.js';
 import Interaction from '../src/models/Interaction.js';
@@ -105,6 +108,7 @@ describe('#263 difusió als membres connectats', () => {
         sender: { id: ALICE, username: 'Alice', avatarUrl: 'http://localhost:3000/users/a/avatar/1' },
         text: 'Hola a tothom!',
         createdAt: expect.any(String),
+        deletedAt: null,
       },
     });
     expect(Number.isNaN(Date.parse(toBob.message.createdAt))).toBe(false);
@@ -232,6 +236,83 @@ describe('#256 persistència dels missatges del WebSocket', () => {
   });
 });
 
+// #267: l'esborrat d'un missatge (DELETE /events/{id}/messages/{messageId}) arriba en temps real als membres.
+describe('#267 difusió de l’esborrat en temps real i permisos', () => {
+  const remove = (userId, messageId) => request(app)
+    .delete(`/events/${EVENT}/messages/${messageId}`).set('Authorization', `Bearer ${token(userId)}`);
+  // Alice escriu un missatge pel WebSocket i tothom el rep; retorna el missatge.
+  async function aliceWrites(sockets) {
+    chat(sockets[0], 'l’esborraré');
+    const received = await Promise.all(sockets.filter((ws) => ws.member).map((ws) => next(ws, 'message')));
+    return received[0].message;
+  }
+
+  beforeEach(() => {
+    app.locals.realtime = rt.realtime;
+    jest.spyOn(Event, 'exists').mockImplementation(async ({ _id }) => ([EVENT, OTHER_EVENT].includes(String(_id)) ? { _id } : null));
+  });
+  afterEach(() => { delete app.locals.realtime; });
+
+  it('l’autor l’esborra i tots els membres connectats reben message_deleted; la resta, res', async () => {
+    const alice = Object.assign(await connectAs(ALICE), { member: true });
+    const bob = Object.assign(await connectAs(BOB), { member: true });
+    const carla = await connectAs(CARLA); // preferit d'EVENT i membre d'OTHER_EVENT
+    const message = await aliceWrites([alice, bob, carla]);
+    expect((await remove(ALICE, message.id)).status).toBe(204);
+    const [toAlice, toBob] = await Promise.all([next(alice, 'message_deleted'), next(bob, 'message_deleted')]);
+    expect(toBob).toEqual(toAlice);
+    expect(toBob).toEqual({ type: 'message_deleted', eventId: EVENT, messageId: message.id, deletedAt: expect.any(String) });
+    await settle();
+    expect(carla.inbox).toEqual([]);
+  });
+
+  it('ningú més pot esborrar-lo: un altre membre rep 403 i no es difon res', async () => {
+    const alice = Object.assign(await connectAs(ALICE), { member: true });
+    const bob = Object.assign(await connectAs(BOB), { member: true });
+    const message = await aliceWrites([alice, bob]);
+    const res = await remove(BOB, message.id);
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('NOT_MESSAGE_OWNER');
+    expect((await remove(CARLA, message.id)).status).toBe(403);
+    await settle();
+    expect([...alice.inbox, ...bob.inbox]).toEqual([]);
+  });
+
+  it('l’esborrat es difon un sol cop encara que es repeteixi el DELETE', async () => {
+    const alice = Object.assign(await connectAs(ALICE), { member: true });
+    const bob = Object.assign(await connectAs(BOB), { member: true });
+    const message = await aliceWrites([alice, bob]);
+    await remove(ALICE, message.id);
+    await next(bob, 'message_deleted');
+    expect((await remove(ALICE, message.id)).status).toBe(204);
+    await settle();
+    expect(bob.inbox).toEqual([]);
+  });
+
+  it('qui ha deixat de ser membre pot esborrar el seu missatge, però ja no rep l’avís', async () => {
+    const alice = Object.assign(await connectAs(ALICE), { member: true });
+    const bob = Object.assign(await connectAs(BOB), { member: true });
+    chat(bob, 'me’n desdic');
+    const { message } = await next(alice, 'message');
+    await next(bob, 'message');
+    interactions = interactions.filter((row) => !(row.userId === BOB && row.eventId === EVENT));
+    expect((await remove(BOB, message.id)).status).toBe(204);
+    await expect(next(alice, 'message_deleted')).resolves.toMatchObject({ messageId: message.id });
+    await settle();
+    expect(bob.inbox).toEqual([]);
+  });
+
+  it('l’esborrat d’una sala no arriba als membres d’una altra', async () => {
+    const alice = Object.assign(await connectAs(ALICE), { member: true });
+    const carla = await connectAs(CARLA);
+    const message = await aliceWrites([alice]);
+    await remove(ALICE, message.id);
+    await next(alice, 'message_deleted');
+    await settle();
+    expect(carla.inbox).toEqual([]);
+  });
+});
+
 describe('#263 només els membres poden escriure', () => {
   it('rebutja un usuari que no assisteix a l’esdeveniment i no difon res', async () => {
     const alice = await connectAs(ALICE);
@@ -283,6 +364,7 @@ describe('#263 validació i errors sense tancar el socket', () => {
     ['text no textual', JSON.stringify({ type: 'message', eventId: EVENT, text: 42 }), 'INVALID_TEXT'],
     ['text massa llarg', JSON.stringify({ type: 'message', eventId: EVENT, text: 'a'.repeat(MAX_TEXT_LENGTH + 1) }), 'INVALID_TEXT'],
     ['caràcters de control', JSON.stringify({ type: 'message', eventId: EVENT, text: 'hola\u0000' }), 'INVALID_TEXT'],
+    ['només caràcters invisibles (#258)', JSON.stringify({ type: 'message', eventId: EVENT, text: '\u200B\u202E' }), 'INVALID_TEXT'],
   ])('respon un error amb %s i el socket continua funcionant', async (_name, raw, code) => {
     const alice = await connectAs(ALICE);
     alice.send(raw);
