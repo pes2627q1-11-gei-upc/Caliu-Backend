@@ -289,6 +289,139 @@ describe('#253 GET /events/{id}/chat', () => {
   });
 });
 
+describe('#257 GET /events/{id}/messages', () => {
+  const list = (query = {}, { id = EVENT, as = ALICE } = {}) => {
+    const req = request(app).get(`/events/${id}/messages`).query(query);
+    return as ? req.set('Authorization', bearer(as)) : req;
+  };
+  const T0 = Date.parse('2026-12-01T10:00:00Z');
+  // n missatges a la sala, un per minut, alternant Alice i Bob.
+  const seed = (n, { room = ROOM, sameTime = false } = {}) => Array.from({ length: n }, (_, i) => store.add({
+    xatId: room, senderId: i % 2 ? BOB : ALICE, text: `missatge ${i}`, createdAt: new Date(T0 + (sameTime ? 0 : i * 60_000)),
+  }));
+  const texts = (res) => res.body.items.map((item) => item.text);
+
+  beforeEach(() => {
+    jest.spyOn(User, 'find').mockImplementation(({ _id: { $in: ids } }) => ({
+      select: () => ({ lean: async () => ids.filter((id) => USERS[id]).map((id) => structuredClone(USERS[id])) }),
+    }));
+  });
+
+  it('retorna els més recents en ordre cronològic, amb el format dels missatges i sense el correu', async () => {
+    const seeded = seed(3);
+    const res = await list();
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body).toEqual({
+      items: seeded.map((doc) => ({
+        id: String(doc._id),
+        eventId: EVENT,
+        sender: String(doc.senderId) === ALICE
+          ? { id: ALICE, username: 'Alice', avatarUrl: 'http://localhost:3000/users/a/avatar/1' }
+          : { id: BOB, username: 'Bob', avatarUrl: null },
+        text: doc.text,
+        createdAt: doc.createdAt.toISOString(),
+      })),
+      nextCursor: null,
+    });
+    expect(JSON.stringify(res.body)).not.toContain('@example.cat');
+  });
+
+  it('pagina cap enrere amb nextCursor: cada pàgina és cronològica i no se’n perd ni repeteix cap', async () => {
+    seed(5);
+    const first = await list({ limit: '2' });
+    expect(texts(first)).toEqual(['missatge 3', 'missatge 4']);
+    expect(first.body.nextCursor).toBe(first.body.items[0].id);
+    const second = await list({ limit: '2', before: first.body.nextCursor });
+    expect(texts(second)).toEqual(['missatge 1', 'missatge 2']);
+    const third = await list({ limit: '2', before: second.body.nextCursor });
+    expect(texts(third)).toEqual(['missatge 0']);
+    expect(third.body.nextCursor).toBeNull();
+  });
+
+  it('els missatges nous no desplacen les pàgines anteriors', async () => {
+    seed(4);
+    const first = await list({ limit: '2' });
+    store.add({ xatId: ROOM, senderId: ALICE, text: 'nou', createdAt: new Date(T0 + 3_600_000) });
+    expect(texts(await list({ limit: '2', before: first.body.nextCursor }))).toEqual(['missatge 0', 'missatge 1']);
+  });
+
+  it('desempata per id els missatges enviats al mateix mil·lisegon', async () => {
+    const seeded = seed(5, { sameTime: true });
+    const ids = [];
+    let cursor;
+    do {
+      const res = await list({ limit: '2', ...(cursor ? { before: cursor } : {}) });
+      ids.unshift(...res.body.items.map((item) => item.id));
+      cursor = res.body.nextCursor;
+    } while (cursor);
+    expect(ids).toEqual(seeded.map((doc) => String(doc._id)).sort((a, b) => a.localeCompare(b)));
+  });
+
+  it('per defecte en retorna 30 i, com a màxim, 100', async () => {
+    seed(120);
+    expect((await list()).body.items).toHaveLength(30);
+    expect((await list({ limit: '500' })).body.items).toHaveLength(100);
+  });
+
+  it('mostra el perfil actual de l’emissor; d’un compte esborrat, només l’id', async () => {
+    const gone = '64b7f0c2a1b2c3d4e5f60899';
+    store.add({ xatId: ROOM, senderId: gone, text: 'de qui ja no hi és', createdAt: new Date(T0) });
+    expect((await list()).body.items[0].sender).toEqual({ id: gone, username: null, avatarUrl: null });
+  });
+
+  it('una sala sense missatges, o un esdeveniment que encara no en té, retorna una llista buida sense crear-la', async () => {
+    expect((await list()).body).toEqual({ items: [], nextCursor: null });
+    store.rooms = {};
+    expect((await list()).body).toEqual({ items: [], nextCursor: null });
+    expect(XatEsdeveniment.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('també hi accedeix qui només ha marcat «Hi aniré»; qui no, rep 403', async () => {
+    seed(1);
+    expect((await list({}, { as: BOB })).status).toBe(200);
+    const res = await list({}, { as: CARLA });
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('NOT_A_MEMBER');
+  });
+
+  it.each([
+    ['un paràmetre desconegut', { page: '2' }],
+    ['limit 0', { limit: '0' }],
+    ['limit no numèric', { limit: 'deu' }],
+    ['limit decimal', { limit: '1.5' }],
+    ['limit repetit', 'limit=2&limit=3'],
+    ['before no vàlid', { before: 'no-es-un-id' }],
+    ['before com a operador', 'before[$gt]=a'],
+  ])('rebutja %s amb 400', async (_name, query) => {
+    const res = await list(query);
+    expect(res.status).toBe(400);
+    expect(MissatgeEsdeveniment.find).not.toHaveBeenCalled();
+  });
+
+  it('rebutja amb 400 INVALID_CURSOR un before que no és un missatge d’aquesta sala', async () => {
+    const [other] = seed(1, { room: '6810f1c2a1b2c3d4e5f60899' });
+    seed(2);
+    for (const before of [String(other._id), '6820f1c2a1b2c3d4e5f60999']) {
+      const res = await list({ before });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('INVALID_CURSOR');
+    }
+    store.rooms = {};
+    expect((await list({ before: String(other._id) })).body.code).toBe('INVALID_CURSOR');
+  });
+
+  it.each([['un id no vàlid', 'no-es-un-id'], ['un esdeveniment inexistent', '6710f1c2a1b2c3d4e5f60899']])(
+    'respon 404 amb %s', async (_name, id) => {
+      expect((await list({}, { id })).status).toBe(404);
+    },
+  );
+
+  it('exigeix una sessió vàlida', async () => {
+    expect((await list({}, { as: null })).status).toBe(401);
+  });
+});
+
 describe('#256 model MissatgeEsdeveniment', () => {
   const message = (text) => new MissatgeEsdeveniment({ xatId: ROOM, senderId: ALICE, text });
 

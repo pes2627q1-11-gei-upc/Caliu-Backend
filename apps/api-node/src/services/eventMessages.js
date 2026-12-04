@@ -1,4 +1,5 @@
 import MissatgeEsdeveniment from '../models/MissatgeEsdeveniment.js';
+import User from '../models/User.js';
 import XatEsdeveniment from '../models/XatEsdeveniment.js';
 
 // Sala de l'esdeveniment. La tasca diària (#252) crea les dels esdeveniments no acabats, però un esdeveniment
@@ -24,18 +25,51 @@ export function senderProfile(user) {
   return { id: String(user._id), username: user.username ?? null, avatarUrl: user.avatarUrl ?? null };
 }
 
-/**
- * Desa un missatge ja validat i el retorna amb el format de l'API i del WebSocket:
- * { id, eventId, sender: { id, username, avatarUrl }, text, createdAt }.
- */
+// Format de l'API i del WebSocket: { id, eventId, sender: { id, username, avatarUrl }, text, createdAt }.
+function toApiMessage(doc, eventId, sender) {
+  return {
+    id: String(doc._id),
+    eventId: String(eventId),
+    sender: { ...sender },
+    text: doc.text,
+    createdAt: doc.createdAt.toISOString(),
+  };
+}
+
+// Desa un missatge ja validat i el retorna amb el format de l'API.
 export async function saveEventMessage(eventId, sender, text) {
   const chat = await ensureEventChat(eventId);
   const saved = await MissatgeEsdeveniment.create({ xatId: chat._id, senderId: sender.id, text });
-  return {
-    id: String(saved._id),
-    eventId: String(eventId),
-    sender: { ...sender },
-    text: saved.text,
-    createdAt: saved.createdAt.toISOString(),
-  };
+  return toApiMessage(saved, eventId, sender);
+}
+
+/**
+ * Historial de la sala (#257): els `limit` missatges anteriors a `before` (o els més recents si no n'hi ha),
+ * en ordre cronològic (del més antic al més nou). `nextCursor` és l'id del més antic de la pàgina per demanar
+ * els anteriors, o null si ja no n'hi ha. Retorna null si `before` no és un missatge d'aquesta sala.
+ */
+export async function listEventMessages(eventId, { limit, before }) {
+  const chat = await XatEsdeveniment.findOne({ eventId }).select('_id').lean();
+  if (!chat) return before ? null : { items: [], nextCursor: null };
+  const filter = { xatId: chat._id };
+  if (before) {
+    const cursor = await MissatgeEsdeveniment.findOne({ _id: before, xatId: chat._id }).select('createdAt').lean();
+    if (!cursor) return null;
+    // Ordre estable encara que dos missatges tinguin la mateixa hora: (createdAt, _id), com l'índex.
+    filter.$or = [
+      { createdAt: { $lt: cursor.createdAt } },
+      { createdAt: cursor.createdAt, _id: { $lt: cursor._id } },
+    ];
+  }
+  const page = await MissatgeEsdeveniment.find(filter)
+    .sort({ createdAt: -1, _id: -1 }).limit(limit + 1).select('senderId text createdAt').lean();
+  const hasMore = page.length > limit;
+  const messages = page.slice(0, limit).reverse();
+  // Perfil actual de cada emissor (pot haver canviat el nom o l'avatar). D'un compte esborrat, només l'id.
+  const senderIds = [...new Set(messages.map(({ senderId }) => String(senderId)))];
+  const users = await User.find({ _id: { $in: senderIds } }).select('username avatarUrl').lean();
+  const profiles = new Map(users.map((user) => [String(user._id), senderProfile(user)]));
+  const items = messages.map((doc) => toApiMessage(doc, eventId,
+    profiles.get(String(doc.senderId)) ?? senderProfile({ _id: doc.senderId })));
+  return { items, nextCursor: hasMore ? items[0].id : null };
 }
