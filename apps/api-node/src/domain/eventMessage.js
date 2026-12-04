@@ -1,4 +1,5 @@
 import Interaction from '../models/Interaction.js';
+import { httpError } from './httpError.js';
 
 // Regles comunes dels missatges del xat d'un esdeveniment (#256, HU 64), tant si arriben per REST
 // (POST /events/{id}/messages) com pel WebSocket (sockets/chatRooms.js).
@@ -26,4 +27,26 @@ export function isRoomMember(userId, eventId) {
 
 export function roomMemberIds(eventId) {
   return Interaction.distinct('userId', { eventId, type: { $in: ROOM_MEMBER_TYPES } });
+}
+
+// Paginació de l'historial (#257): ?limit=1..100 (per defecte 30; un valor més gran es limita a 100) i
+// ?before=<id d'un missatge> per demanar els anteriors. Un paràmetre repetit arriba com a llista i es rebutja.
+export const DEFAULT_PAGE_SIZE = 30;
+export const MAX_PAGE_SIZE = 100;
+
+export function parseMessagePage(query) {
+  if (Object.keys(query).some((key) => !['limit', 'before'].includes(key))) {
+    throw httpError(400, 'Paràmetres no vàlids: només s’admeten "limit" i "before"');
+  }
+  const { limit, before } = query;
+  if (limit !== undefined && (typeof limit !== 'string' || !/^[1-9]\d{0,5}$/.test(limit))) {
+    throw httpError(400, 'Paràmetre "limit" no vàlid (enter >= 1)');
+  }
+  if (before !== undefined && (typeof before !== 'string' || !/^[a-f0-9]{24}$/i.test(before))) {
+    throw httpError(400, 'Paràmetre "before" no vàlid', 'INVALID_CURSOR');
+  }
+  return {
+    limit: limit === undefined ? DEFAULT_PAGE_SIZE : Math.min(Number(limit), MAX_PAGE_SIZE),
+    before: before?.toLowerCase(),
+  };
 }

@@ -2,8 +2,8 @@ import mongoose from 'mongoose';
 import Event from '../models/Event.js';
 import { httpError } from '../domain/httpError.js';
 import { validateFields } from '../domain/userValidation.js';
-import { cleanMessageText, isRoomMember, roomMemberIds } from '../domain/eventMessage.js';
-import { ensureEventChat, saveEventMessage, senderProfile } from '../services/eventMessages.js';
+import { cleanMessageText, isRoomMember, parseMessagePage, roomMemberIds } from '../domain/eventMessage.js';
+import { ensureEventChat, listEventMessages, saveEventMessage, senderProfile } from '../services/eventMessages.js';
 import { CHAT_ERRORS } from '../sockets/chatRooms.js';
 
 // Comprovació comuna d'accés a la sala: 404 si l'esdeveniment no existeix, 403 si l'usuari no n'és membre
@@ -26,6 +26,21 @@ export async function getEventChat(req, res, next) {
     const eventId = await requireRoomMember(req);
     const [chat, memberIds] = await Promise.all([ensureEventChat(eventId), roomMemberIds(eventId)]);
     res.json({ id: String(chat._id), eventId, memberCount: memberIds.length });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// GET /events/{id}/messages (#257, HU 64): historial de la sala per pàgines, en ordre cronològic (del més
+// antic al més nou). Sense `before`, retorna els més recents; amb `before=<nextCursor>`, els anteriors.
+// Només per als membres de la sala, igual que per escriure-hi.
+export async function listMessages(req, res, next) {
+  try {
+    const page = parseMessagePage(req.query);
+    const eventId = await requireRoomMember(req);
+    const result = await listEventMessages(eventId, page);
+    if (!result) throw httpError(400, 'Paràmetre "before" no vàlid', 'INVALID_CURSOR');
+    res.json(result);
   } catch (err) {
     next(err);
   }
