@@ -16,6 +16,8 @@ import { getFirebaseMessaging } from './integrations/firebase.js';
 import { attachRealtimeServer } from './sockets/realtime.js';
 import { scheduleDailyEventArchive } from './jobs/archiveEvents.js';
 import { scheduleDailyEventChats } from './jobs/eventChats.js';
+import { scheduleEventReminders } from './jobs/eventReminders.js';
+import EventReminder from './models/EventReminder.js';
 
 const PORT = process.env.PORT || 3000;
 
@@ -35,12 +37,15 @@ async function start() {
   await XatEsdeveniment.init();
   await MissatgeEsdeveniment.init();
   await DeviceToken.init();
+  await EventReminder.init();
   // Notificacions push (#270): un FIREBASE_SERVICE_ACCOUNT mal format atura l'arrencada; si no n'hi ha, només s'avisa.
   if (!await getFirebaseMessaging()) console.warn('Firebase sense configurar: no s’enviaran notificacions push');
   // Arxivat diari dels esdeveniments acabats (#285): ara i cada dia a les 04:30 UTC.
   scheduleDailyEventArchive();
   // Sala de xat de cada esdeveniment no acabat (#252): ara i cada dia a les 04:15 UTC.
   scheduleDailyEventChats();
+  // Recordatori push dels esdeveniments «Hi aniré» (#271): ara i cada 5 minuts.
+  scheduleEventReminders();
   const server = app.listen(PORT, () => console.log(`api-node escoltant al port ${PORT}`));
   // WebSocket (/ws) al mateix port que l'API REST (#262). POST /events/{id}/messages hi difon els missatges (#256).
   app.locals.realtime = attachRealtimeServer(server);

@@ -38,6 +38,9 @@ paths:
                     type: boolean
                   chatMessages:
                     type: boolean
+                  eventReminders:
+                    type: boolean
+                    description: Recordatori abans dels esdeveniments «Hi aniré» (#271). Per defecte, true.
         '401':
           description: Sessió no vàlida
       security:
@@ -63,6 +66,9 @@ paths:
                     type: boolean
                   chatMessages:
                     type: boolean
+                  eventReminders:
+                    type: boolean
+                    description: Recordatori abans dels esdeveniments «Hi aniré» (#271). Per defecte, true.
         '401':
           description: Sessió no vàlida
       security:
@@ -85,6 +91,9 @@ paths:
                   type: boolean
                 chatMessages:
                   type: boolean
+                eventReminders:
+                  type: boolean
+                  description: Recordatori abans dels esdeveniments «Hi aniré» (#271). Per defecte, true.
   /users/me/calendar:
     parameters:
     - name: from
