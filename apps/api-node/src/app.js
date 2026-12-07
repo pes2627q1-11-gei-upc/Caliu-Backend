@@ -43,7 +43,7 @@ app.use('/auth', authRoutes);
 app.use('/users', usersRoutes);
 app.use('/chat', chatRoutes);
 app.use('/recommendations', recommendationsRoutes);
-app.use('/share-links', shareLinksRoutes); // enllaços compartits d'esdeveniments (#341)
+app.use('/share-links', shareLinksRoutes); // enllaços compartits d'esdeveniments (#341, #342)
 app.use('/ext/v1', externalRoutes); // API per a altres equips (clau X-API-Key)
 
 // Sempre al final
