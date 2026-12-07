@@ -9,10 +9,11 @@ export function msUntilNextDailyRun(now, at) {
   return next - now;
 }
 
-// Una execució fallida (p. ex. MongoDB caigut) només es registra: es torna a provar l'endemà.
-async function runSafely({ run, clock, describe, errorMessage }) {
+// Una execució fallida (p. ex. MongoDB caigut) només es registra: es torna a provar a la següent execució.
+export async function runSafely({ run, clock, describe, errorMessage }) {
   try {
-    console.log(describe(await run(clock())));
+    const line = describe(await run(clock()));
+    if (line) console.log(line); // `describe` pot callar les execucions sense res a dir
   } catch (err) {
     // Sense el missatge: els errors del driver poden contenir la URI de MongoDB.
     console.error(errorMessage, err?.name ?? 'Error');

@@ -16,8 +16,9 @@ flowchart LR
 | App mòbil | Caliu-FrontEnd | Mapa, cerca, fitxa; consumeix només l’API |
 | api-node | `apps/api-node` | REST i proxy autenticat cap al servei Python |
 | python-service | `apps/python-service` | Servei auxiliar intern a Docker |
-| MongoDB | Compose o Atlas | Col·leccions `esdeveniments`, `xatsEsdeveniment`, `missatgesEsdeveniment`, `tokensDispositiu`, `estatSincronitzacio`, `sessionsXatbot` i `missatgesXatbot` |
+| MongoDB | Compose o Atlas | Col·leccions `esdeveniments`, `xatsEsdeveniment`, `missatgesEsdeveniment`, `tokensDispositiu`, `recordatorisEnviats`, `estatSincronitzacio`, `sessionsXatbot` i `missatgesXatbot` |
 | Ingesta | Atlas Trigger + `docs/atlas/` | Omple la BD des de dades obertes, de matinada (04:00 UTC); si la font respon saturada, reintenta més tard dins la franja (l'últim intent possible és el tick de les 06:30 UTC); l'estat dels reintents es desa a `estatSincronitzacio` |
+| Recordatoris | `apps/api-node/src/jobs/eventReminders.js` | Cada 5 minuts, envia una notificació push (FCM) a qui té «Hi aniré» 1 h abans de l'acte, amb l'hora i els minuts llegits de l'horari desat (`schedule`, p. ex. «A les 21.30 h»), o a les 09:00 si l'acte no té hora. Sense Firebase configurat no fa res. Cada persona el rep un cop (`recordatorisEnviats`). Amb el servidor adormit (Render gratuït), s'envia en despertar si l'acte encara no ha començat |
 
 ## Contracte
 
