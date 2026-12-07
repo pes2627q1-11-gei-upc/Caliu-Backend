@@ -26,6 +26,8 @@ services:
       MONGO_URI: ${API_MONGO_URI:-mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongo:27017/${MONGO_DB}?authSource=admin}
       JWT_SECRET: ${JWT_SECRET}
       PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:3000}
+      # Base de les URL dels enllaços compartits (#341); buida = PUBLIC_API_URL.
+      PUBLIC_SHARE_BASE_URL: ${PUBLIC_SHARE_BASE_URL:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       RESET_EMAIL_FROM: ${RESET_EMAIL_FROM:-}
       FIREBASE_SERVICE_ACCOUNT: ${FIREBASE_SERVICE_ACCOUNT:-}
