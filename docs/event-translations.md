@@ -183,14 +183,17 @@ activat el workflow com a part d'aquesta tasca.
 
 ## API i proves
 
-Només `GET /events`, `GET /events/search` i `GET /events/:id` seleccionen idioma
-amb `?lang=ca|es|en`, prioritari respecte d'`Accept-Language`. La capçalera
-admet variants regionals i pesos q; q=0 s'exclou. Un `lang` invàlid retorna 400.
-Sense coincidència es retornen els originals. Un camp absent o amb hash antic
-fa fallback al seu original. Les respostes inclouen `Vary: Accept-Language`.
-Cap consulta crida Gemini. Les metadades internes no surten al DTO d'esdeveniment.
-Els altres endpoints conserven el text original. La cerca continua consultant
-els camps originals: cercar sobre traduccions queda fora d'aquesta tasca.
+Els endpoints que retornen text d'esdeveniment seleccionen idioma amb
+`?lang=ca|es|en`, prioritari respecte d'`Accept-Language`:
+`GET /events`, `GET /events/search`, `GET /events/:id`, `GET /events/nearby`,
+`GET /users/me/favorites`, `GET /users/{id}/favorites`, `GET /users/me/activity`,
+`GET /users/me/attended`, `GET /recommendations` i `GET /users/me/calendar`
+(només el títol). La capçalera admet variants regionals i pesos q; q=0 s'exclou.
+Un `lang` invàlid retorna 400. Sense coincidència es retornen els originals.
+Un camp absent o amb hash antic fa fallback al seu original. Les respostes
+inclouen `Vary: Accept-Language`. Cap consulta crida Gemini. Les metadades
+internes no surten al DTO ni al calendari. La cerca continua consultant els
+camps originals: cercar sobre traduccions queda fora d'aquesta tasca.
 
 ```powershell
 cd apps/api-node
