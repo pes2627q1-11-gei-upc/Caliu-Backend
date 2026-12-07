@@ -3,8 +3,10 @@ import { localizeEvent } from './eventTranslation.js';
 
 // Recordatori dels esdeveniments marcats amb «Hi aniré» (#271, HU 20).
 //
-// Hora d'inici: `startDate` si porta hora; si no (la font dona gairebé sempre les 00:00), el camp `hour` que la
-// ingesta extreu de l'horari ("a les 19 h"), en hora de Barcelona. Si no se'n sap l'hora, l'acte és «de dia sencer».
+// Hora d'inici, en hora de Barcelona: la de `startDate` si en porta; si no (la font dona gairebé sempre les 00:00),
+// l'hora i els minuts del text `schedule` que desa la ingesta ("A les 21.30 h"). Es llegeix del text desat perquè la
+// ingesta no guarda l'hora a part, i així val també per als documents que ja hi ha. Si no se'n sap l'hora, l'acte és
+// «de dia sencer».
 //   - Amb hora: el recordatori surt REMINDER_LEAD_MINUTES abans de començar.
 //   - De dia sencer: surt a les ALL_DAY_REMINDER_HOUR del mateix dia («és avui»).
 // Un recordatori es pot enviar des d'aquesta hora fins que comença l'acte (o s'acaba el dia, si no té hora): si el
@@ -13,14 +15,27 @@ export const REMINDER_LEAD_MINUTES = 60;
 export const ALL_DAY_REMINDER_HOUR = 9;
 const MINUTE_MS = 60 * 1000;
 
+// La mateixa regla que la ingesta (hourFromSchedule a docs/atlas/daily_agenda_sync.js), però amb els minuts: l'horari
+// ha de COMENÇAR amb l'hora ("A les 21.30 h", "21:30 h", "A partir de les 18 h"); "De 10 a 14 h" és un horari
+// d'obertura i no compta.
+const SCHEDULE_START = /^\s*(?:a\s+partir\s+de\s+(?:les|la)\s+|a\s+les\s+|a\s+la\s+|a\s+l['\u2019])?(\d{1,2})(?:[.:](\d{2}))?\s*h\b/i;
+
+export function scheduleStartTime(schedule) {
+  const match = typeof schedule === 'string' ? SCHEDULE_START.exec(schedule) : null;
+  if (!match) return null;
+  const hour = Number(match[1]);
+  const minute = match[2] === undefined ? 0 : Number(match[2]);
+  return hour < 24 && minute < 60 ? { hour, minute } : null;
+}
+
 export function reminderSchedule(event) {
   const start = new Date(event.startDate);
   const day = localParts(start);
   const date = [day.year, day.month, day.day];
   const hasTime = day.hour !== 0 || day.minute !== 0;
-  const hour = Number.isInteger(event.hour) && event.hour >= 0 && event.hour < 24 ? event.hour : null;
-  if (hasTime || hour !== null) {
-    const startsAt = hasTime ? start : localToUtc(...date, hour);
+  const time = hasTime ? null : scheduleStartTime(event.schedule);
+  if (hasTime || time) {
+    const startsAt = hasTime ? start : localToUtc(...date, time.hour, time.minute);
     const remindAt = new Date(startsAt.getTime() - REMINDER_LEAD_MINUTES * MINUTE_MS);
     return { allDay: false, startsAt, remindAt, deadline: startsAt };
   }

@@ -48,9 +48,6 @@ const eventSchema = new Schema(
     startDate: { type: Date, required: true },
     endDate: { type: Date }, // si falta, es posa igual que startDate
     schedule: { type: String, default: '' }, // horari en text lliure, tal com ve de la font
-    // Hora d'inici (0-23, hora de Barcelona) que la ingesta extreu de l'horari ("a les 19 h"); sense valor si no se
-    // sap. La fa servir el recordatori «Hi aniré» (#271), perquè `startDate` sol ser la mitjanit.
-    hour: { type: Number, min: 0, max: 23 },
 
     venue: { type: String, default: '' }, // nom de l'espai
     address: { type: String, default: '' },

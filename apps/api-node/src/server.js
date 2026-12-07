@@ -39,12 +39,12 @@ async function start() {
   await DeviceToken.init();
   await EventReminder.init();
   // Notificacions push (#270): un FIREBASE_SERVICE_ACCOUNT mal format atura l'arrencada; si no n'hi ha, només s'avisa.
-  if (!await getFirebaseMessaging()) console.warn('Firebase sense configurar: no s’enviaran notificacions push');
+  if (!await getFirebaseMessaging()) console.warn('Firebase sense configurar: no s’enviaran notificacions push ni recordatoris «Hi aniré»');
   // Arxivat diari dels esdeveniments acabats (#285): ara i cada dia a les 04:30 UTC.
   scheduleDailyEventArchive();
   // Sala de xat de cada esdeveniment no acabat (#252): ara i cada dia a les 04:15 UTC.
   scheduleDailyEventChats();
-  // Recordatori push dels esdeveniments «Hi aniré» (#271): ara i cada 5 minuts.
+  // Recordatori push dels esdeveniments «Hi aniré» (#271): ara i cada 5 minuts (sense Firebase, no fa res).
   scheduleEventReminders();
   const server = app.listen(PORT, () => console.log(`api-node escoltant al port ${PORT}`));
   // WebSocket (/ws) al mateix port que l'API REST (#262). POST /events/{id}/messages hi difon els missatges (#256).
