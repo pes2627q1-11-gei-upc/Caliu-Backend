@@ -379,7 +379,7 @@ it('manté les preferències push independents i restringeix els avisos al desti
   const a = (await register('admin@example.cat')).body;
   const b = (await register('lector@example.cat')).body;
   const settings = await auth(request(app).patch('/users/me/settings'), b.token).send({ language: 'es', chatMessages: false });
-  expect(settings.body).toEqual({ language: 'es', chatMessages: false, nearbyEvents: true });
+  expect(settings.body).toEqual({ language: 'es', chatMessages: false, nearbyEvents: true, eventReminders: true });
   const url = '/users/' + b.user.id + '/warnings';
   expect((await auth(request(app).post(url), b.token).send({ text: 'prova' })).status).toBe(403);
   await User.collection.updateOne({ _id: new mongoose.Types.ObjectId(a.user.id) }, { $set: { role: 'admin' } });
