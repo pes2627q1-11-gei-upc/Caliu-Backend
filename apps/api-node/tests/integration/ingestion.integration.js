@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import mongoose from 'mongoose';
 import request from 'supertest';
@@ -80,7 +81,8 @@ function sync(responses, options) {
 }
 
 const syncState = () => mongoose.connection.db.collection('estatSincronitzacio').findOne({ _id: 'daily_agenda_sync' });
-const codes = (items) => items.map((e) => e.code).sort();
+const byText = (a, b) => a.localeCompare(b);
+const codes = (items) => items.map((e) => e.code).sort(byText);
 const listEvents = async (query = {}) => (await request(app).get('/events').query({ limit: 100, ...query }).expect(200)).body;
 const eventByCode = (code) => Event.findOne({ code }).lean();
 
@@ -123,7 +125,7 @@ describe('#293 ingesta amb dades simulades de l’Agenda Cultural', () => {
     expect(decodeURIComponent(urls[0])).toContain("data_fi>='2026-12-03'");
 
     const stored = await Event.find().lean();
-    expect(codes(stored)).toEqual([...VALID_CODES].sort());
+    expect(codes(stored)).toEqual([...VALID_CODES].sort(byText));
     for (const doc of stored) {
       // El que escriu el trigger és un Event vàlid per a Mongoose, sense camps fora de l'esquema.
       expect(Event.hydrate(doc).validateSync()).toBeUndefined();
@@ -144,9 +146,9 @@ describe('#293 ingesta amb dades simulades de l’Agenda Cultural', () => {
 
     const all = await listEvents();
     expect(all.total).toBe(VALID_CODES.length);
-    expect(codes(all.items)).toEqual([...VALID_CODES].sort());
+    expect(codes(all.items)).toEqual([...VALID_CODES].sort(byText));
     const starts = all.items.map((e) => e.startDate);
-    expect(starts).toEqual([...starts].sort());
+    expect(starts).toEqual([...starts].sort(byText));
 
     // Detall: el que s'ha normalitzat de la font arriba igual a l'app.
     const migas = all.items.find((e) => e.code === '2026120300009');
@@ -210,7 +212,7 @@ describe('#293 ingesta amb dades simulades de l’Agenda Cultural', () => {
 
   it('una nova sincronització actualitza el mateix document sense trencar els preferits', async () => {
     await sync([AGENDA]);
-    const credentials = { email: 'qa@example.cat', password: 'Contrasenya-qa-42' };
+    const credentials = { email: 'qa@example.cat', password: `qa-${randomUUID()}` }; // contrasenya d'un sol ús
     let { token } = (await request(app).post('/auth/register').send({ username: 'qa_ingesta', ...credentials }).expect(201)).body;
     const auth = (req) => req.auth(token, { type: 'bearer' });
     const expo = await eventByCode('2026100800007');
