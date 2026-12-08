@@ -98,6 +98,7 @@ beforeEach(async () => {
   await Promise.all([Interaction.init(), Session.init()]);
   authRateLimitStore.resetAll();
   jest.spyOn(console, 'log').mockImplementation(() => {});
+  jest.spyOn(console, 'error').mockImplementation(() => {});
   setNow(DAY1);
 });
 afterEach(() => {
@@ -275,6 +276,29 @@ describe('#293 ingesta amb dades simulades de l’Agenda Cultural', () => {
     const retry = await sync([AGENDA]);
     expect(retry.result).toMatchObject({ status: 'success', intents: 2, nous_inserits: 0 });
     expect(await syncState()).toMatchObject({ status: 'success', day: '2026-12-04', attempts: 2 });
+
+    // #280: cada execució que ha cridat l'API queda a l'historial; el tick de les 04:30, que no ha fet res, no.
+    const { historial, ultimaExecucio } = await syncState();
+    expect(historial.map((run) => [run.dia, run.resultat, run.errors])).toEqual([
+      ['2026-12-03', 'success', 0], ['2026-12-04', 'retry_scheduled', 1], ['2026-12-04', 'success', 0],
+    ]);
+    expect(historial[1]).toMatchObject({
+      peticions: 1, proper_intent: new Date('2026-12-04T05:00:00Z'),
+      detall_errors: [{ tipus: 'saturacio', pagina: 1, estat_http: 503, accio: 'Retry-After de 3600 s: no s\'espera ara.' }],
+    });
+    expect(ultimaExecucio).toEqual(historial[2]);
+  });
+
+  it('#280: el resum de cada execució es desa i l\'historial guarda les 30 últimes', async () => {
+    const page = [raw('2026112400010')];
+    for (let i = 0; i < 32; i += 1) {
+      await sync([page], { force: true });
+    }
+    const { historial, ultimaExecucio } = await syncState();
+
+    expect(historial).toHaveLength(30);
+    expect(historial.map((run) => run.intent)).toEqual(Array.from({ length: 30 }, (_, i) => i + 3));
+    expect(ultimaExecucio).toMatchObject({ intent: 32, forcada: true, resultat: 'success', processats: 1, errors: 0 });
   });
 
   it('si una pàgina arriba trencada no es desa res a mitges', async () => {
