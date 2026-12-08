@@ -161,7 +161,14 @@ pip install -r requirements-dev.txt   # runtime + tests (CI)
 python -m pytest
 ```
 
-A cada PR cap a `development` o `main`, la CI executa automàticament `test-node` i `test-python`.
+A cada PR cap a `development` o `main`, la CI executa automàticament `test-node` i `test-python`. Totes dues són obligatòries per fusionar: si un test falla, la PR no es pot fusionar i el canvi no arriba a `main` ni a Render.
+
+`test-node` també executa la ingesta de punta a punta amb MongoDB real (#293): el trigger d'Atlas (`docs/atlas/daily_agenda_sync.js`) descarrega registres reals de l'Agenda Cultural desats a `apps/api-node/tests/fixtures/agenda-cultural.json`, els desa i es comprova que l'API els serveix. Per executar-la en local cal un MongoDB efímer, p. ex. `docker run --rm -p 27017:27017 mongo:7`:
+
+```bash
+cd apps/api-node
+TEST_MONGO_URI=mongodb://127.0.0.1:27017/caliu_events_integration_test npm run test:ingestion:integration
+```
 
 ## Com treballem
 
