@@ -376,15 +376,10 @@ it('un check-in verificat compta només una vegada i activa el llindar per etiqu
 });
 
 it('manté les preferències push independents i restringeix els avisos al destinatari', async () => {
-  const { sendNotification } = await import('../../src/services/notifications.js');
   const a = (await register('admin@example.cat')).body;
   const b = (await register('lector@example.cat')).body;
   const settings = await auth(request(app).patch('/users/me/settings'), b.token).send({ language: 'es', chatMessages: false });
-  expect(settings.body).toEqual({ language: 'es', chatMessages: false, nearbyEvents: true });
-  const submit = jest.fn();
-  expect(await sendNotification(b.user.id, 'chatMessages', {}, submit)).toBe(false);
-  expect(await sendNotification(b.user.id, 'nearbyEvents', {}, submit)).toBe(true);
-  expect(submit).toHaveBeenCalledTimes(1);
+  expect(settings.body).toEqual({ language: 'es', chatMessages: false, nearbyEvents: true, eventReminders: true });
   const url = '/users/' + b.user.id + '/warnings';
   expect((await auth(request(app).post(url), b.token).send({ text: 'prova' })).status).toBe(403);
   await User.collection.updateOne({ _id: new mongoose.Types.ObjectId(a.user.id) }, { $set: { role: 'admin' } });

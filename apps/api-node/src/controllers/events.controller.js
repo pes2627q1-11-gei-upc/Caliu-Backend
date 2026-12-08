@@ -80,9 +80,10 @@ export async function searchEvents(req, res, next) {
 // GET /events/nearby?lat=&lng=&radiusKm=: esdeveniments propers, ordenats per distància (vegeu parseNearbyQuery).
 export async function nearbyEvents(req, res, next) {
   try {
+    const language = eventLanguage(req, res);
     const parsed = parseNearbyQuery(req.query);
     const { items, total } = await findEvents(parsed);
-    res.json({ items: items.map((doc) => toApi(doc)), page: parsed.page, limit: parsed.limit, total });
+    res.json({ items: items.map((doc) => toApi(doc, null, language)), page: parsed.page, limit: parsed.limit, total });
   } catch (err) {
     next(err);
   }
