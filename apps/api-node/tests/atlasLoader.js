@@ -13,14 +13,10 @@ const EXPORTED = [
   'EVENT_CATEGORIES', 'skipReason', 'planRetry', 'parseRetryAfterMs', 'REQUEST_RETRY_DELAYS_MS',
 ];
 
-// `setTimeout` substitueix el global dins del trigger (#279): per defecte les esperes dels reintents no esperen,
-// i un test el pot passar per registrar-les, p. ex. (fn, ms) => { waits.push(ms); fn(); }.
-const immediate = (fn) => fn();
-export function loadTrigger(context, { setTimeout = immediate } = {}) {
-  return new Function('exports', 'context', 'setTimeout', `${SOURCE}\nreturn { run: exports, ${EXPORTED.join(', ')} };`)(
+export function loadTrigger(context) {
+  return new Function('exports', 'context', `${SOURCE}\nreturn { run: exports, ${EXPORTED.join(', ')} };`)(
     undefined,
     context,
-    setTimeout,
   );
 }
 

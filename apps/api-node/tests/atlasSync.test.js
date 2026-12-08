@@ -381,15 +381,23 @@ describe('trigger d\'Atlas: reintents si l\'API de la Generalitat està saturada
   const rawPage = (n) => Array.from({ length: n }, (_, i) => item(i));
   // La petició i els 3 reintents de dins l'execució (#279) fallen: llavors entra la reprogramació.
   const exhausted = (status) => Array(4).fill(status);
+  // Les esperes dels reintents (#279) passen amb el rellotge simulat, sense esperar de debò.
+  const settle = async (promise) => {
+    const outcome = promise.then((result) => ({ result }), (error) => ({ error }));
+    await jest.runAllTimersAsync();
+    const { result, error } = await outcome;
+    if (error) throw error;
+    return result;
+  };
   const run = async (when, pages, options, args) => {
     jest.setSystemTime(when);
     const fake = fakeContext(pages, options);
-    const result = await loadTrigger(fake.context).run(args);
+    const result = await settle(loadTrigger(fake.context).run(args));
     return { result, calls: fake.calls };
   };
 
   beforeEach(() => {
-    jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate', 'setTimeout'] });
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
     jest.spyOn(console, 'log').mockImplementation(() => {});
   });
   afterEach(() => {
@@ -484,7 +492,7 @@ describe('trigger d\'Atlas: reintents si l\'API de la Generalitat està saturada
     const state = { _id: 'daily_agenda_sync', day: '2026-12-02', status: 'retry_scheduled', attempts: 2, nextRetryAt: at('05:30:00') };
     jest.setSystemTime(at('05:30:00'));
     const first = fakeContext([[]], { statuses: exhausted(503), state });
-    await expect(loadTrigger(first.context).run()).rejects.toThrow(/després de 3 intents; es tornarà a provar demà/);
+    await expect(settle(loadTrigger(first.context).run())).rejects.toThrow(/després de 3 intents; es tornarà a provar demà/);
     expect(first.calls.state).toMatchObject({ status: 'gave_up', attempts: 3, nextRetryAt: null });
 
     const { result, calls } = await run(at('06:00:00'), [rawPage(3)], { state: first.calls.state });
@@ -525,19 +533,20 @@ describe('trigger d\'Atlas: reintents si l\'API de la Generalitat està saturada
 
 describe('trigger d\'Atlas: reintents amb espera creixent dins l\'execució (#279)', () => {
   const rawPage = (n) => Array.from({ length: n }, (_, i) => item(i));
-  // Executa el trigger i registra les esperes que demana (sense esperar de veritat).
+  // Executa el trigger amb el rellotge simulat i registra les esperes que demana (sense esperar de debò).
   const run = async (pages, options) => {
     jest.setSystemTime(new Date('2026-12-02T04:00:00Z'));
-    const waits = [];
+    const timer = jest.spyOn(globalThis, 'setTimeout');
+    timer.mockClear(); // si ja s'havia espiat en aquest test
     const fake = fakeContext(pages, options);
-    const trigger = loadTrigger(fake.context, { setTimeout: (fn, ms) => { waits.push(ms); fn(); } });
-    const outcome = await trigger.run().then((result) => ({ result }), (error) => ({ error }));
-    return { ...outcome, waits, calls: fake.calls };
+    const outcome = loadTrigger(fake.context).run().then((result) => ({ result }), (error) => ({ error }));
+    await jest.runAllTimersAsync();
+    return { ...(await outcome), waits: timer.mock.calls.map(([, ms]) => ms), calls: fake.calls };
   };
   let log;
 
   beforeEach(() => {
-    jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate', 'setTimeout'] });
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
     log = jest.spyOn(console, 'log').mockImplementation(() => {});
   });
   afterEach(() => {
@@ -638,10 +647,9 @@ describe('trigger d\'Atlas: reintents amb espera creixent dins l\'execució (#27
   });
 
   it('espera de debò abans de reintentar', async () => {
-    jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
     jest.setSystemTime(new Date('2026-12-02T04:00:00Z'));
     const fake = fakeContext([rawPage(3)], { statuses: [503, 200] });
-    const running = loadTrigger(fake.context, { setTimeout }).run();
+    const running = loadTrigger(fake.context).run();
 
     await jest.advanceTimersByTimeAsync(1999);
     expect(fake.calls.urls).toHaveLength(1);
@@ -653,6 +661,12 @@ describe('trigger d\'Atlas: reintents amb espera creixent dins l\'execució (#27
   it('si l\'entorn no té setTimeout, reintenta sense esperar', async () => {
     jest.setSystemTime(new Date('2026-12-02T04:00:00Z'));
     const fake = fakeContext([rawPage(3)], { statuses: [503, 200] });
-    await expect(loadTrigger(fake.context, { setTimeout: null }).run()).resolves.toMatchObject({ status: 'success', reintents: 1 });
+    const { setTimeout: saved } = globalThis;
+    globalThis.setTimeout = undefined;
+    try {
+      await expect(loadTrigger(fake.context).run()).resolves.toMatchObject({ status: 'success', reintents: 1 });
+    } finally {
+      globalThis.setTimeout = saved;
+    }
   });
 });
