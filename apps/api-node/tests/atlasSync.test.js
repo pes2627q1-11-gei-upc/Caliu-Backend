@@ -379,6 +379,8 @@ describe('trigger d\'Atlas: execució completa (exports)', () => {
 describe('trigger d\'Atlas: reintents si l\'API de la Generalitat està saturada (#278)', () => {
   const at = (hhmmss, day = '2026-12-02') => new Date(`${day}T${hhmmss}Z`);
   const rawPage = (n) => Array.from({ length: n }, (_, i) => item(i));
+  // La petició i els 3 reintents de dins l'execució (#279) fallen: llavors entra la reprogramació.
+  const exhausted = (status) => Array(4).fill(status);
   const run = async (when, pages, options, args) => {
     jest.setSystemTime(when);
     const fake = fakeContext(pages, options);
@@ -395,8 +397,8 @@ describe('trigger d\'Atlas: reintents si l\'API de la Generalitat està saturada
     jest.restoreAllMocks();
   });
 
-  it.each([429, 502, 503, 504])('un %i reprograma la ingesta 30 minuts més tard sense llançar error ni escriure res', async (status) => {
-    const { result, calls } = await run(at('04:00:05'), [[]], { statuses: [status] });
+  it.each([429, 502, 503, 504])('un %i després dels 3 reintents reprograma la ingesta 30 minuts més tard sense llançar error ni escriure res', async (status) => {
+    const { result, calls } = await run(at('04:00:05'), [[]], { statuses: exhausted(status) });
 
     expect(result).toEqual({
       status: 'retry_scheduled', intents: 1, proper_intent: '2026-12-02T04:30:05.000Z', motiu: `L'API està saturada (${status})`,
@@ -409,14 +411,14 @@ describe('trigger d\'Atlas: reintents si l\'API de la Generalitat està saturada
   });
 
   it('una connexió tallada o un temps esgotat també es reprograma', async () => {
-    const { result } = await run(at('04:00:00'), [], { statuses: ['throw'] });
+    const { result } = await run(at('04:00:00'), [], { statuses: exhausted('throw') });
     expect(result).toMatchObject({ status: 'retry_scheduled', motiu: expect.stringMatching(/No s'ha pogut connectar.*timeout/) });
   });
 
   it('si la saturació arriba a mitja paginació, no es desa res', async () => {
-    const { result, calls } = await run(at('04:00:00'), [rawPage(1000), []], { statuses: [200, 503] });
+    const { result, calls } = await run(at('04:00:00'), [rawPage(1000), []], { statuses: [200, ...exhausted(503)] });
     expect(result.status).toBe('retry_scheduled');
-    expect(calls.urls).toHaveLength(2);
+    expect(calls.urls).toHaveLength(5);
     expect(calls.bulk).toHaveLength(0);
   });
 
@@ -481,7 +483,7 @@ describe('trigger d\'Atlas: reintents si l\'API de la Generalitat està saturada
   it('si l\'últim reintent de la franja també falla, llança l\'error i no ho torna a provar fins demà', async () => {
     const state = { _id: 'daily_agenda_sync', day: '2026-12-02', status: 'retry_scheduled', attempts: 2, nextRetryAt: at('05:30:00') };
     jest.setSystemTime(at('05:30:00'));
-    const first = fakeContext([[]], { statuses: [503], state });
+    const first = fakeContext([[]], { statuses: exhausted(503), state });
     await expect(loadTrigger(first.context).run()).rejects.toThrow(/després de 3 intents; es tornarà a provar demà/);
     expect(first.calls.state).toMatchObject({ status: 'gave_up', attempts: 3, nextRetryAt: null });
 
@@ -518,5 +520,139 @@ describe('trigger d\'Atlas: reintents si l\'API de la Generalitat està saturada
   it('un estat amb una data de reintent no vàlida no bloqueja la ingesta', () => {
     const state = { day: '2026-12-02', status: 'retry_scheduled', nextRetryAt: 'x' };
     expect(T.skipReason(state, at('04:30:00'))).toBeNull();
+  });
+});
+
+describe('trigger d\'Atlas: reintents amb espera creixent dins l\'execució (#279)', () => {
+  const rawPage = (n) => Array.from({ length: n }, (_, i) => item(i));
+  // Executa el trigger i registra les esperes que demana (sense esperar de veritat).
+  const run = async (pages, options) => {
+    jest.setSystemTime(new Date('2026-12-02T04:00:00Z'));
+    const waits = [];
+    const fake = fakeContext(pages, options);
+    const trigger = loadTrigger(fake.context, { setTimeout: (fn, ms) => { waits.push(ms); fn(); } });
+    const outcome = await trigger.run().then((result) => ({ result }), (error) => ({ error }));
+    return { ...outcome, waits, calls: fake.calls };
+  };
+  let log;
+
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate', 'setTimeout'] });
+    log = jest.spyOn(console, 'log').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+  const retryLogs = () => log.mock.calls.map(([line]) => line).filter((line) => /Reintent|cancel·lada|no s'espera/.test(line));
+
+  it('les esperes creixen: 2, 4 i 8 s, i com a màxim n\'hi ha 3', () => {
+    expect(T.REQUEST_RETRY_DELAYS_MS).toEqual([2000, 4000, 8000]);
+  });
+
+  it.each([429, 502, 503, 504, 'throw'])('un error temporal (%s) es torna a provar al moment i la ingesta continua', async (status) => {
+    const { result, waits, calls } = await run([rawPage(3)], { statuses: [status, 200] });
+
+    expect(result).toMatchObject({ status: 'success', intents: 1, esdeveniments_processats: 3, reintents: 1 });
+    expect(calls.urls).toHaveLength(2);
+    expect(calls.urls[1]).toBe(calls.urls[0]); // la mateixa petició
+    expect(waits).toEqual([2000]);
+    expect(calls.bulk).toHaveLength(1);
+    expect(calls.state).toMatchObject({ status: 'success', attempts: 1, lastError: null });
+  });
+
+  it('amb tres errors seguits espera 2, 4 i 8 s i al 3r reintent ja respon', async () => {
+    const { result, waits, calls } = await run([rawPage(3)], { statuses: [503, 'throw', 502, 200] });
+
+    expect(result).toMatchObject({ status: 'success', reintents: 3 });
+    expect(waits).toEqual([2000, 4000, 8000]);
+    expect(calls.urls).toHaveLength(4);
+  });
+
+  it('si el 3r reintent també falla, cancel·la la ingesta sense escriure res i la reprograma', async () => {
+    const { result, waits, calls } = await run([rawPage(3)], { statuses: [503, 503, 503, 503, 200] });
+
+    expect(result).toMatchObject({ status: 'retry_scheduled', intents: 1, motiu: 'L\'API està saturada (503)' });
+    expect(calls.urls).toHaveLength(4); // la petició i 3 reintents; la cinquena no es fa
+    expect(waits).toEqual([2000, 4000, 8000]);
+    expect(calls.bulk).toHaveLength(0);
+  });
+
+  it('els 3 reintents són per a tota l\'execució, no per pàgina', async () => {
+    // Pàgina 1: dos errors i respon. Pàgina 2: només queda un reintent.
+    const { result, waits, calls } = await run([rawPage(1000), rawPage(2)], { statuses: [503, 503, 200, 503, 503, 200] });
+
+    expect(result).toMatchObject({ status: 'retry_scheduled' });
+    expect(calls.urls).toHaveLength(5);
+    expect(waits).toEqual([2000, 4000, 8000]);
+    expect(calls.bulk).toHaveLength(0); // la pàgina 1 tampoc s'ha desat
+  });
+
+  it.each([400, 404, 500])('un error no temporal (%i) no es reintenta', async (status) => {
+    const { error, waits, calls } = await run([rawPage(3)], { statuses: [status, 200] });
+
+    expect(error.message).toMatch(new RegExp(`Error de l'API \\(${status}\\)`));
+    expect(calls.urls).toHaveLength(1);
+    expect(waits).toEqual([]);
+    expect(calls.state).toMatchObject({ status: 'failed' });
+  });
+
+  it('un JSON trencat no es reintenta', async () => {
+    const fake = fakeContext([]);
+    fake.context.http.get = async () => ({ statusCode: 200, headers: {}, body: { text: () => '[{"codi"' } });
+    jest.setSystemTime(new Date('2026-12-02T04:00:00Z'));
+    await expect(loadTrigger(fake.context).run()).rejects.toThrow('Error llegint el JSON de l\'API.');
+  });
+
+  it('respecta un Retry-After curt, però mai espera menys que l\'espera prevista', async () => {
+    const short = await run([rawPage(3)], { statuses: [429, 200], headers: [{ 'Retry-After': ['5'] }] });
+    expect(short.result).toMatchObject({ status: 'success', reintents: 1 });
+    expect(short.waits).toEqual([5000]);
+
+    const tiny = await run([rawPage(3)], { statuses: [429, 200], headers: [{ 'Retry-After': ['1'] }] });
+    expect(tiny.waits).toEqual([2000]);
+  });
+
+  it('un Retry-After de més de 15 s no s\'espera dins l\'execució: es reprograma directament', async () => {
+    const { result, waits, calls } = await run([rawPage(3)], { statuses: [429, 200], headers: [{ 'Retry-After': ['600'] }] });
+
+    expect(result).toMatchObject({ status: 'retry_scheduled', proper_intent: '2026-12-02T04:30:00.000Z' });
+    expect(calls.urls).toHaveLength(1);
+    expect(waits).toEqual([]);
+  });
+
+  it('deixa una línia al log per cada error, amb el motiu i el reintent', async () => {
+    await run([rawPage(3)], { statuses: [503, 'throw', 503, 503] });
+
+    expect(retryLogs()).toEqual([
+      'L\'API està saturada (503). Reintent 1/3 d\'aquesta execució en 2 s.',
+      'No s\'ha pogut connectar amb l\'API: timeout. Reintent 2/3 d\'aquesta execució en 4 s.',
+      'L\'API està saturada (503). Reintent 3/3 d\'aquesta execució en 8 s.',
+      'L\'API està saturada (503). Ingesta cancel·lada: ja s\'han fet els 3 reintents.',
+    ]);
+  });
+
+  it('sense reintents, el resultat no canvia de forma', async () => {
+    const { result } = await run([rawPage(3)]);
+    expect(result).not.toHaveProperty('reintents');
+  });
+
+  it('espera de debò abans de reintentar', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
+    jest.setSystemTime(new Date('2026-12-02T04:00:00Z'));
+    const fake = fakeContext([rawPage(3)], { statuses: [503, 200] });
+    const running = loadTrigger(fake.context, { setTimeout }).run();
+
+    await jest.advanceTimersByTimeAsync(1999);
+    expect(fake.calls.urls).toHaveLength(1);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(fake.calls.urls).toHaveLength(2);
+    await expect(running).resolves.toMatchObject({ status: 'success', reintents: 1 });
+  });
+
+  it('si l\'entorn no té setTimeout, reintenta sense esperar', async () => {
+    jest.setSystemTime(new Date('2026-12-02T04:00:00Z'));
+    const fake = fakeContext([rawPage(3)], { statuses: [503, 200] });
+    await expect(loadTrigger(fake.context, { setTimeout: null }).run()).resolves.toMatchObject({ status: 'success', reintents: 1 });
   });
 });

@@ -10,13 +10,17 @@ const SOURCE = fs.readFileSync(TRIGGER_PATH, 'utf8');
 const EXPORTED = [
   'normalizeItem', 'parseDate', 'parsePrice', 'hourFromSchedule', 'categorize', 'parsePlace',
   'slugToLabel', 'gencatTaxonomy', 'pickEventUrl', 'parseImages', 'cleanText', 'buildOperation',
-  'EVENT_CATEGORIES', 'skipReason', 'planRetry', 'parseRetryAfterMs',
+  'EVENT_CATEGORIES', 'skipReason', 'planRetry', 'parseRetryAfterMs', 'REQUEST_RETRY_DELAYS_MS',
 ];
 
-export function loadTrigger(context) {
-  return new Function('exports', 'context', `${SOURCE}\nreturn { run: exports, ${EXPORTED.join(', ')} };`)(
+// `setTimeout` substitueix el global dins del trigger (#279): per defecte les esperes dels reintents no esperen,
+// i un test el pot passar per registrar-les, p. ex. (fn, ms) => { waits.push(ms); fn(); }.
+const immediate = (fn) => fn();
+export function loadTrigger(context, { setTimeout = immediate } = {}) {
+  return new Function('exports', 'context', 'setTimeout', `${SOURCE}\nreturn { run: exports, ${EXPORTED.join(', ')} };`)(
     undefined,
     context,
+    setTimeout,
   );
 }
 
@@ -64,7 +68,8 @@ export function fakeContext(pages, { statuses = [], headers = [], state = null }
         const n = calls.urls.length - 1;
         const statusCode = statuses[n] ?? 200;
         if (statusCode === 'throw') throw new Error('timeout');
-        const body = queue.shift() ?? [];
+        // Una resposta d'error no consumeix cap pàgina: el reintent rep la mateixa.
+        const body = statusCode === 200 ? (queue.shift() ?? []) : { error: statusCode };
         return { statusCode, headers: headers[n] ?? {}, body: { text: () => JSON.stringify(body) } };
       },
     },
