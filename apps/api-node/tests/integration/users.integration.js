@@ -379,7 +379,7 @@ it('manté les preferències push independents i restringeix els avisos al desti
   const a = (await register('admin@example.cat')).body;
   const b = (await register('lector@example.cat')).body;
   const settings = await auth(request(app).patch('/users/me/settings'), b.token).send({ language: 'es', chatMessages: false });
-  expect(settings.body).toEqual({ language: 'es', chatMessages: false, nearbyEvents: true });
+  expect(settings.body).toEqual({ language: 'es', chatMessages: false, nearbyEvents: true, eventReminders: true });
   const url = '/users/' + b.user.id + '/warnings';
   expect((await auth(request(app).post(url), b.token).send({ text: 'prova' })).status).toBe(403);
   await User.collection.updateOne({ _id: new mongoose.Types.ObjectId(a.user.id) }, { $set: { role: 'admin' } });
@@ -397,11 +397,23 @@ it('esborra les dades dependents i conserva les d’un altre compte', async () =
   const { default: Warning } = await import('../../src/models/Warning.js');
   const { default: Chat } = await import('../../src/models/SessioXatbot.js');
   const { default: Message } = await import('../../src/models/MissatgeXatbot.js');
+  const { default: Room } = await import('../../src/models/XatEsdeveniment.js');
+  const { default: RoomMessage } = await import('../../src/models/MissatgeEsdeveniment.js');
+  const { default: DeviceToken } = await import('../../src/models/DeviceToken.js');
+  const { default: EventReminder } = await import('../../src/models/EventReminder.js');
+  const { listEventMessages } = await import('../../src/services/eventMessages.js');
   const a = (await register('personaA@example.cat')).body;
   const b = (await register('personaB@example.cat')).body;
   const userId = a.user.id;
   const other = b.user.id;
   const eventId = new mongoose.Types.ObjectId();
+  const room = await Room.create({ eventId });
+  const neighbor = await RoomMessage.create({ xatId: room._id, senderId: other, text: 'Es conserva' });
+  const own = await RoomMessage.create({ xatId: room._id, senderId: userId, text: 'Soc aquí' });
+  for (const id of [userId, other]) {
+    await DeviceToken.create({ userId: id, token: id, platform: 'android', sessionJti: id, lastSeenAt: new Date() });
+    await EventReminder.create({ userId: id, eventId, sentAt: new Date() });
+  }
   await Interaction.create([{ userId, eventId, type: 'favorite' }, { userId: other, eventId, type: 'favorite' }]);
   await Follow.create([{ follower: userId, followed: other }, { follower: other, followed: userId }]);
   const chat = await Chat.create({ userId });
@@ -409,11 +421,22 @@ it('esborra les dades dependents i conserva les d’un altre compte', async () =
   await Warning.create({ recipient: userId, sender: other, text: 'prova' });
   const sent = await Warning.create({ recipient: other, sender: userId, text: 'pendent' });
   expect((await auth(request(app).delete('/users/me'), a.token).send({ password: 'incorrecta' })).status).toBe(403);
+  expect((await RoomMessage.findById(own._id)).text).toBe('Soc aquí');
   expect(await User.exists({ _id: userId })).toBeTruthy();
   expect((await auth(request(app).delete('/users/me'), a.token).send({ password: PASSWORD })).status).toBe(204);
+  const deleted = await RoomMessage.findById(own._id).lean();
+  expect(deleted.deletedAt).toBeInstanceOf(Date);
+  expect(deleted.text).toBeUndefined();
+  const page = await listEventMessages(eventId, { limit: 5, before: own._id });
+  expect(page.items).toEqual([expect.objectContaining({ id: String(neighbor._id), text: 'Es conserva', deletedAt: null })]);
+  for (const model of [DeviceToken, EventReminder]) {
+    expect(await model.countDocuments({ userId })).toBe(0);
+    expect(await model.countDocuments({ userId: other })).toBe(1);
+  }
   const retained = await Warning.findById(sent._id).lean();
   expect(String(retained.recipient)).toBe(other);
   expect(retained.sender).toBeUndefined();
+  await (await Warning.findById(sent._id)).validate();
   for (const [model, filter] of [[User, { _id: userId }], [Session, { userId }], [Interaction, { userId }],
     [Chat, { userId }], [Message, { sessionId: chat._id }], [Warning, { recipient: userId }],
     [Follow, { $or: [{ follower: userId }, { followed: userId }] }]]) {

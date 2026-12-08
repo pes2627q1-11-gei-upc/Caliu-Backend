@@ -22,6 +22,7 @@ URL actual: **https://caliu-api.onrender.com**
 | Docker Build Context Directory | `.` |
 | `MONGO_URI` | URI d’Atlas amb `/Caliu?...` |
 | `JWT_SECRET` | string llarg (només a Render) |
+| `FIREBASE_SERVICE_ACCOUNT` | Opcional: JSON del compte de servei de Firebase (o en base64) per a les notificacions push (#270). Secret: només a Render. Sense ella, no s’envien notificacions |
 | `CORS_ORIGINS` | `http://localhost:5000,https://pes2627q1-11-gei-upc.github.io` (Flutter Web de testing) |
 
 `PORT` el posa Render sol.
