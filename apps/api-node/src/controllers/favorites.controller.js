@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import Event from '../models/Event.js';
 import Interaction from '../models/Interaction.js';
 import User from '../models/User.js';
+import { eventLanguage } from '../domain/eventLanguage.js';
 
 export async function addFavorite(req, res, next) {
   const { eventId } = req.body ?? {};
@@ -67,10 +68,15 @@ async function listInteractions(req, res, next, type, serialize, userId = req.us
 }
 
 export function listFavorites(req, res, next) {
-  return listInteractions(req, res, next, 'favorite', ({ eventId, notificacionsActives }) => ({
-    ...toApi(eventId, new Set([String(eventId._id)])),
-    notificacionsActives: notificacionsActives ?? true,
-  }));
+  try {
+    const language = eventLanguage(req, res);
+    return listInteractions(req, res, next, 'favorite', ({ eventId, notificacionsActives }) => ({
+      ...toApi(eventId, new Set([String(eventId._id)]), language),
+      notificacionsActives: notificacionsActives ?? true,
+    }));
+  } catch (err) {
+    return next(err);
+  }
 }
 
 // GET /users/{id}/favorites (#371): preferits d'un altre usuari, amb el mateix format que /users/me/favorites
@@ -79,31 +85,38 @@ export async function listUserFavorites(req, res, next) {
   try {
     const { id } = req.params;
     if (typeof id !== 'string' || !mongoose.isObjectIdOrHexString(id)) return res.status(400).json({ error: 'Identificador no vàlid' });
+    const language = eventLanguage(req, res);
     const userId = String(id);
     if (!await User.exists({ _id: userId })) return res.status(404).json({ error: 'Usuari no trobat' });
-    return listInteractions(req, res, next, 'favorite', ({ eventId }) => toApi(eventId), userId);
+    return listInteractions(req, res, next, 'favorite', ({ eventId }) => toApi(eventId, null, language), userId);
   } catch (err) {
     return next(err);
   }
 }
 
 export function listActivity(req, res, next) {
-  return listInteractions(req, res, next, 'attended', ({ _id, eventId, createdAt }) => ({
-    id: String(_id),
-    event: toApi(eventId),
-    attendedAt: createdAt,
-  }));
+  try {
+    const language = eventLanguage(req, res);
+    return listInteractions(req, res, next, 'attended', ({ _id, eventId, createdAt }) => ({
+      id: String(_id),
+      event: toApi(eventId, null, language),
+      attendedAt: createdAt,
+    }));
+  } catch (err) {
+    return next(err);
+  }
 }
 
 export async function listAttended(req, res, next) {
   try {
+    const language = eventLanguage(req, res);
     const interactions = await Interaction.find({ userId: req.user._id, type: 'attended' })
       .populate({ path: 'eventId', match: { endDate: { $lt: new Date() } } })
       .lean();
     const items = interactions.map(({ eventId }) => eventId)
       .filter(Boolean)
       .sort((a, b) => b.endDate - a.endDate || String(a._id).localeCompare(String(b._id)))
-      .map((event) => toApi(event));
+      .map((event) => toApi(event, null, language));
     return res.json({ items });
   } catch (err) {
     return next(err);

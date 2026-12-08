@@ -125,8 +125,11 @@ paths:
       schema:
         type: string
         format: date
+    - { $ref: '#/components/parameters/EventLanguage' }
+    - { $ref: '#/components/parameters/EventAcceptLanguage' }
     get:
       summary: Llista els actes preferits o previstos que se solapen amb el rang
+      description: Localitza el títol amb lang o Accept-Language. No exposa metadades de traducció.
       responses:
         '200':
           description: Operació completada
@@ -150,6 +153,8 @@ paths:
                           type: string
                         endDate:
                           type: string
+        '400':
+          description: Rang o idioma invàlid
         '401':
           description: Sessió no vàlida
       security:
@@ -302,9 +307,12 @@ paths:
         Qualsevol usuari autenticat la pot consultar, també la pròpia. Mateix format `Event` que
         `GET /users/me/favorites`, però sense `notificacionsActives` (les alertes són privades) ni
         `isFavorite`. Es descarten els esdeveniments que ja no existeixen. Sense paginació.
+        Localitza title, description i schedule amb lang o Accept-Language.
       security: [{ bearerAuth: [] }]
       parameters:
         - { in: path, name: id, required: true, schema: { type: string }, example: "6710f1c2a1b2c3d4e5f60718" }
+        - { $ref: '#/components/parameters/EventLanguage' }
+        - { $ref: '#/components/parameters/EventAcceptLanguage' }
       responses:
         '200':
           description: Llista (buida si no en té cap)
@@ -1002,9 +1010,12 @@ paths:
         - Un usuari sense preferits ni preferències rep igualment la llista (per proximitat o per data).
         - Es recalcula a cada petició (resposta amb `Cache-Control: no-store`): després de marcar o treure un
           preferit, n'hi ha prou amb tornar a demanar les recomanacions per veure el reajust.
+        Localitza title, description i schedule amb lang o Accept-Language.
       security:
         - bearerAuth: []
       parameters:
+        - { $ref: '#/components/parameters/EventLanguage' }
+        - { $ref: '#/components/parameters/EventAcceptLanguage' }
         - { name: lat, in: query, schema: { type: number, minimum: -90, maximum: 90 }, description: "Ubicació de l'usuari. Requereix lng." }
         - { name: lng, in: query, schema: { type: number, minimum: -180, maximum: 180 }, description: "Ubicació de l'usuari. Requereix lat." }
         - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
@@ -1029,7 +1040,7 @@ paths:
                   limit: { type: integer }
                   total: { type: integer, description: "Nombre d'esdeveniments recomanats (sense els preferits, màxim 200)" }
         '400':
-          description: Paràmetre invàlid o no admès (només lat, lng, page i limit)
+          description: Paràmetre invàlid o no admès (només lat, lng, page, limit i lang) o idioma invàlid
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1139,7 +1150,10 @@ paths:
         per sobre del màxim de 100 de GET /events. Un valor més gran es limita a 500 i, si `total` és més
         gran que `limit`, hi ha més esdeveniments a la zona (`page` per obtenir-los o un radi més petit).
         Públic: no inclou `isFavorite`.
+        Localitza title, description i schedule amb lang o Accept-Language.
       parameters:
+        - { $ref: '#/components/parameters/EventLanguage' }
+        - { $ref: '#/components/parameters/EventAcceptLanguage' }
         - { name: lat, in: query, required: true, schema: { type: number, minimum: -90, maximum: 90 } }
         - { name: lng, in: query, required: true, schema: { type: number, minimum: -180, maximum: 180 } }
         - { name: radiusKm, in: query, schema: { type: number, minimum: 0.1, maximum: 500, default: 10 }, description: "Radi en km al voltant de (lat, lng)." }
@@ -1169,7 +1183,7 @@ paths:
                   limit: { type: integer }
                   total: { type: integer, description: "Total d'esdeveniments de la zona que compleixen el filtre" }
         '400':
-          description: Falten `lat`/`lng` o hi ha un paràmetre invàlid
+          description: Falten `lat`/`lng`, hi ha un paràmetre invàlid o idioma invàlid
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1533,8 +1547,12 @@ paths:
   /users/me/attended:
     get:
       summary: Consulta els esdeveniments acabats als quals ha assistit l'usuari autenticat
+      description: Localitza title, description i schedule amb lang o Accept-Language.
       security:
         - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/EventLanguage' }
+        - { $ref: '#/components/parameters/EventAcceptLanguage' }
       responses:
         '200':
           description: Llista del més recent al més antic segons la data de finalització. Pot ser buida.
@@ -1561,8 +1579,12 @@ paths:
   /users/me/activity:
     get:
       summary: Consulta les assistències de l'usuari autenticat
+      description: Localitza title, description i schedule de l'esdeveniment amb lang o Accept-Language.
       security:
         - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/EventLanguage' }
+        - { $ref: '#/components/parameters/EventAcceptLanguage' }
       responses:
         '200':
           description: Llista del més recent al més antic. Pot ser buida.
@@ -1595,8 +1617,12 @@ paths:
   /users/me/favorites:
     get:
       summary: Consulta els preferits de l'usuari autenticat
+      description: Localitza title, description i schedule amb lang o Accept-Language.
       security:
         - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/EventLanguage' }
+        - { $ref: '#/components/parameters/EventAcceptLanguage' }
       responses:
         '200':
           description: Llista del més recent al més antic. Pot ser buida.
