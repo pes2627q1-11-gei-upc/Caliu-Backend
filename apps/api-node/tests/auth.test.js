@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import User from '../src/models/User.js';
 import Session from '../src/models/Session.js';
+import DeviceToken from '../src/models/DeviceToken.js';
 import { authRateLimitStore } from '../src/middlewares/authRateLimit.js';
 import app from '../src/app.js';
 import { getAuthConfig } from '../src/config/auth.js';
@@ -32,6 +33,7 @@ beforeEach(() => {
   jest.spyOn(Session, 'create').mockImplementation(async (data) => data);
   jest.spyOn(Session, 'exists').mockResolvedValue({ _id: 'session' });
   jest.spyOn(Session, 'deleteOne').mockResolvedValue({ deletedCount: 1 });
+  jest.spyOn(DeviceToken, 'deleteMany').mockResolvedValue({ deletedCount: 0 });
   jest.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(() => { jest.restoreAllMocks(); });
@@ -328,6 +330,17 @@ describe('middleware Bearer JWT (a través de logout)', () => {
     const res = await request(app).post('/auth/logout').auth(token(), { type: 'bearer' });
     expect(res.status).toBe(204);
     expect(Session.exists).toHaveBeenCalledWith({ userId: ID, jti: JTI, expiresAt: { $gt: expect.any(Date) } });
+  });
+
+  it('#270 el logout esborra els tokens FCM registrats amb aquesta sessió', async () => {
+    expect((await request(app).post('/auth/logout').auth(token(), { type: 'bearer' })).status).toBe(204);
+    expect(DeviceToken.deleteMany).toHaveBeenCalledWith({ userId: ID, sessionJti: JTI });
+  });
+
+  it('#270 si la sessió no és vàlida, el logout no esborra cap token', async () => {
+    Session.deleteOne.mockResolvedValue({ deletedCount: 0 });
+    assertError(await request(app).post('/auth/logout').auth(token(), { type: 'bearer' }), 401);
+    expect(DeviceToken.deleteMany).not.toHaveBeenCalled();
   });
 
   it('no concedeix accés si falla la consulta de l’usuari', async () => {

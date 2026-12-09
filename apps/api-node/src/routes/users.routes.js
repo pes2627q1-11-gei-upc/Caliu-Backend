@@ -1,4 +1,5 @@
 import { calendar } from '../controllers/calendar.controller.js';
+import { registerDevice, unregisterDevice } from '../controllers/devices.controller.js';
 import { getSettings, patchSettings } from '../controllers/settings.controller.js';
 import { readAvatar, saveAvatar, getAvatar } from '../controllers/avatar.controller.js';
 import { getPublicProfile } from '../controllers/publicProfile.controller.js';
@@ -9,7 +10,7 @@ import {
 import { Router } from 'express';
 import { getMe, updateMe, getPreferences, replacePreferences } from '../controllers/users.controller.js';
 import {
-  addFavorite, listActivity, listAttended, listFavorites, listUserFavorites, removeFavorite, updateFavoriteAlerts,
+  listGoing, addFavorite, listActivity, listAttended, listFavorites, listUserFavorites, removeFavorite, updateFavoriteAlerts,
 } from '../controllers/favorites.controller.js';
 import { noStore, requireAuth } from '../middlewares/auth.js';
 
@@ -22,8 +23,10 @@ router.patch('/me', updateMe);
 router.route('/me/settings').get(getSettings).patch(patchSettings);
 router.get('/me/preferences', getPreferences);
 router.put('/me/preferences', replacePreferences);
+router.route('/me/devices').put(registerDevice).delete(unregisterDevice); // tokens FCM per a les notificacions push (#270)
 
 router.get('/me/calendar', calendar);
+router.get('/me/going', listGoing);
 router.get('/me/activity', listActivity);
 router.get('/me/attended', listAttended);
 router.get('/me/favorites', listFavorites);

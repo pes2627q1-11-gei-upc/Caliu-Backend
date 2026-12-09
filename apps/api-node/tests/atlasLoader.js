@@ -10,7 +10,7 @@ const SOURCE = fs.readFileSync(TRIGGER_PATH, 'utf8');
 const EXPORTED = [
   'normalizeItem', 'parseDate', 'parsePrice', 'hourFromSchedule', 'categorize', 'parsePlace',
   'slugToLabel', 'gencatTaxonomy', 'pickEventUrl', 'parseImages', 'cleanText', 'buildOperation',
-  'EVENT_CATEGORIES', 'skipReason', 'planRetry', 'parseRetryAfterMs',
+  'EVENT_CATEGORIES', 'skipReason', 'planRetry', 'parseRetryAfterMs', 'REQUEST_RETRY_DELAYS_MS',
 ];
 
 export function loadTrigger(context) {
@@ -64,7 +64,8 @@ export function fakeContext(pages, { statuses = [], headers = [], state = null }
         const n = calls.urls.length - 1;
         const statusCode = statuses[n] ?? 200;
         if (statusCode === 'throw') throw new Error('timeout');
-        const body = queue.shift() ?? [];
+        // Una resposta d'error no consumeix cap pàgina: el reintent rep la mateixa.
+        const body = statusCode === 200 ? (queue.shift() ?? []) : { error: statusCode };
         return { statusCode, headers: headers[n] ?? {}, body: { text: () => JSON.stringify(body) } };
       },
     },
