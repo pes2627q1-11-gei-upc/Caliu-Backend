@@ -96,6 +96,23 @@ def test_itinerary_request_returns_a_plan():
     assert all(p.get("location") == 1 for p in collection.projections)  # coordenades per a les distàncies
 
 
+def test_exhausted_quota_on_extraction_skips_the_answer_call():
+    # #361: si l'extracció de filtres ja rep un 429, la segona crida també fallaria: es dona la resposta
+    # alternativa amb els esdeveniments propers, sense tornar a cridar Gemini.
+    from app.chatbot.intent import IntentQuotaError
+
+    def exhausted(message, now):
+        raise IntentQuotaError("Quota de Gemini esgotada")
+
+    gemini = FakeGemini()
+    answer = answer_chat("què faig dissabte?", now=NOW, client=gemini, collection=FakeCollection(SATURDAY),
+                         filter_extractor=exhausted)
+
+    assert answer["type"] == "fallback"
+    assert "Visita guiada al Call" in answer["reply"]
+    assert gemini.calls == []
+
+
 def test_steps_keep_the_widget_fields():
     answer = answer_chat("itinerari", now=NOW, client=FakeGemini(), collection=FakeCollection(SATURDAY),
                          filter_extractor=extractor({"itinerary": True}))

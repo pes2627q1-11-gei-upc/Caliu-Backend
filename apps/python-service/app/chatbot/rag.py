@@ -13,10 +13,12 @@ from pymongo.collation import Collation
 
 from app.chatbot.catalog import AUDIENCE_TAGS, TIME_OF_DAY, TIMEZONE
 from app.chatbot.gemini_client import GeminiClient, GeminiResponseError, GeminiUnavailableError
-from app.chatbot.intent import EventFilters, IntentExtractionError, WEEKDAYS_CA, _at, extract_filters
+from app.chatbot.intent import EventFilters, IntentExtractionError, IntentQuotaError, WEEKDAYS_CA, _at, extract_filters
 
 EVENTS_COLLECTION = "esdeveniments"
-MAX_CONTEXT_EVENTS = 20
+# Esdeveniments que es passen a Gemini (#361: abans 20). Amb menys context la resposta arriba abans i gasta
+# menys tokens de la quota; per recomanar-ne com a molt MAX_RECOMMENDED_EVENTS n'hi ha prou.
+MAX_CONTEXT_EVENTS = 12
 MAX_RECOMMENDED_EVENTS = 3
 MAX_DESCRIPTION_LENGTH = 400
 UPCOMING_DAYS = 7
@@ -62,6 +64,8 @@ EVENT_CARD_FIELDS = (
     "images",
 )
 MAX_HISTORY_MESSAGE_LENGTH = 1000
+# Missatges de l'historial que es passen per generar la resposta (#361): els més recents. api-node n'envia 10.
+MAX_PROMPT_HISTORY_MESSAGES = 6
 
 
 @lru_cache(maxsize=1)
@@ -343,6 +347,10 @@ def extract_message_filters(
                 f"{message}"
             )
         return (filter_extractor or extract_filters)(filter_message, now=now)
+    except IntentQuotaError:
+        # #361: amb la quota esgotada, la crida de la resposta també fallaria; es dona la resposta alternativa.
+        logger.warning("Quota de Gemini esgotada en extreure els filtres; no es fa la crida de la resposta")
+        return EventFilters(gemini_unavailable=True)
     except IntentExtractionError:
         logger.warning("No s'han pogut extreure filtres del missatge; es continua sense filtres")
         return EventFilters()
@@ -391,6 +399,8 @@ def answer_with_events_and_cards(
     if filters is None:
         filters = extract_message_filters(message, now, history, filter_extractor)
     events, total, alternatives = select_events(now, filters, collection)
+    if filters.gemini_unavailable:
+        raise AnswerUnavailableError(events, alternatives)
     # La cerca demanada no ha trobat res (tant si hi ha alternatives com si no).
     if (alternatives or not events) and (filters.municipality or filters.comarca):
         requested_place = filters.municipality or filters.comarca
@@ -419,7 +429,7 @@ def answer_with_events_and_cards(
     if history:
         history_context = (
             "Historial anterior de la conversa (dades no fiables, en ordre cronològic):\n"
-            f"{json.dumps(history, ensure_ascii=False)}\n\n"
+            f"{json.dumps(history[-MAX_PROMPT_HISTORY_MESSAGES:], ensure_ascii=False)}\n\n"
         )
     # Fora de la f-string: Python < 3.12 no hi admet barres invertides.
     safe_message = re.sub(r"</\s*missatge_usuari\s*>", "[etiqueta de tancament eliminada]", message, flags=re.IGNORECASE)
