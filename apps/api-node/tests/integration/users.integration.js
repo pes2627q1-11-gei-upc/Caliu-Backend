@@ -349,14 +349,24 @@ describe('#287 arxivament d’esdeveniments', () => {
 
 it('separa la previsió del check-in i inclou els actes que se solapen amb el mes', async () => {
   const { token, user } = (await register('agenda@example.cat')).body;
-  const event = await Event.create({ code: 'CAL', title: 'Mostra', startDate: '2099-11-29', endDate: '2099-12-03' });
+  const event = await Event.create({ code: 'CAL', title: 'Mostra', startDate: '2099-11-29', endDate: '2099-12-03',
+    images: ['https://example.test/mostra.jpg'] });
   const going = '/events/' + event._id + '/going';
   for (let i = 0; i < 2; i++) expect((await auth(request(app).put(going), token)).status).toBe(204);
   expect((await auth(request(app).get(going), token)).body.going).toBe(true);
   expect(await Interaction.countDocuments({ userId: user.id, type: 'attended' })).toBe(0);
+  const withoutImage = await Event.create({ code: 'CAL-NO-IMAGE', title: 'Sense imatge', startDate: '2099-12-04' });
+  await Interaction.create({ userId: user.id, eventId: withoutImage._id, type: 'favorite' });
   const calendar = () => auth(request(app).get('/users/me/calendar?from=2099-12-01&to=2100-01-01'), token);
-  expect((await calendar()).body.items.map(x => x.title)).toEqual(['Mostra']);
+  const response = await calendar();
+  expect(response.status).toBe(200);
+  const items = response.body.items;
+  expect(items.map(x => x.title)).toEqual(['Mostra', 'Sense imatge']);
+  expect(items[1].images).toEqual([]);
+  expect(items[0].images).toEqual(['https://example.test/mostra.jpg']);
   await auth(request(app).delete(going), token);
+  expect((await calendar()).body.items.map(x => x.title)).toEqual(['Sense imatge']);
+  await Interaction.deleteOne({ userId: user.id, eventId: withoutImage._id, type: 'favorite' });
   expect((await calendar()).body.items).toEqual([]);
 });
 
