@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { normalizeUsername } from '../domain/userValidation.js';
+import { MAX_REASON_LENGTH } from '../domain/moderation.js';
 
 export const USERNAME_COLLATION = { locale: 'ca', strength: 2, normalization: true };
 // Rols (#321): només els administradors poden fer servir els endpoints de moderació (/admin).
@@ -17,6 +18,15 @@ const userSchema = new mongoose.Schema(
     sessionVersion: { type: Number, default: 0 },
     // Els comptes antics no tenen el camp: compten com a 'user' (vegeu isAdmin).
     role: { type: String, enum: USER_ROLES, default: 'user' },
+    // Bloqueig (#322). Només existeix mentre el compte està bloquejat: desbloquejar l'esborra.
+    block: {
+      type: new mongoose.Schema({
+        reason: { type: String, required: true, trim: true, minlength: 1, maxlength: MAX_REASON_LENGTH },
+        at: { type: Date, required: true },
+        by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+      }, { _id: false }),
+      default: undefined,
+    },
     username: {
       type: String,
       required: true,

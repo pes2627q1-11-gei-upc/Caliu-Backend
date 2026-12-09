@@ -49,6 +49,10 @@ export async function login(req, res, next) {
     if (!user || !matches) {
       return res.status(401).json({ error: 'Credencials incorrectes' });
     }
+    // Només després de comprovar la contrasenya: sense credencials no se sap si un compte està bloquejat (#322).
+    if (user.block) {
+      return res.status(403).json({ error: 'El compte està bloquejat', code: 'ACCOUNT_BLOCKED' });
+    }
     const session = prepareSession(user._id, config, user.sessionVersion);
     await Session.create({ userId: user._id, jti: session.jti, expiresAt: session.expiresAt });
     res.json(sessionResponse(user, session, config));

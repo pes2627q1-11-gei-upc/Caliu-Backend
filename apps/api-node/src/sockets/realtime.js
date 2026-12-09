@@ -20,6 +20,7 @@ export const CLOSE = Object.freeze({
   MALFORMED_TOKEN: { code: 4002, reason: 'Token mal format' },
   TOKEN_EXPIRED: { code: 4003, reason: 'Token caducat' },
   INVALID_SESSION: { code: 4004, reason: 'Sessió no vàlida' },
+  ACCOUNT_BLOCKED: { code: 4005, reason: 'Compte bloquejat' }, // #322
   AUTH_TIMEOUT: { code: 4008, reason: 'Temps d’autenticació esgotat' },
   INTERNAL_ERROR: { code: 1011, reason: 'Error intern del servidor' },
 });
@@ -160,6 +161,12 @@ export function attachRealtimeServer(httpServer, options = {}) {
     registry,
     wss,
     broadcastToRoom: chatRooms.broadcastToRoom,
+    // Tanca totes les connexions d'un usuari (p. ex. en bloquejar-lo, #322). Retorna quantes n'ha tancat.
+    closeUserSockets(userId, close = CLOSE.INVALID_SESSION) {
+      const sockets = registry.getSockets(userId);
+      for (const ws of sockets) closeWith(ws, close);
+      return sockets.length;
+    },
     close() {
       clearInterval(heartbeat);
       httpServer.off('upgrade', onUpgrade);
