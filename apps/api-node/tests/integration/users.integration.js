@@ -63,7 +63,11 @@ it('desa només el hash amb salt i normalitza el correu a MongoDB', async () => 
   expect((await auth(request(app).get('/users/me'), res.body.token)).status).toBe(200);
   expect((await User.findById(stored._id).lean()).passwordHash).toBeUndefined();
   expect((await User.findById(stored._id).lean()).tokenVersion).toBeUndefined();
-  expect(res.body.user).toEqual({ id: String(stored._id), email: stored.email, username: 'PERSONA', preferences: [] });
+  // Un compte nou és 'user' (#321), també desat a MongoDB.
+  expect(stored.role).toBe('user');
+  expect(res.body.user).toEqual({
+    id: String(stored._id), email: stored.email, username: 'PERSONA', preferences: [], role: 'user',
+  });
 });
 
 it('l’índex únic rebutja correus equivalents en registres concurrents amb 409', async () => {

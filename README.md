@@ -118,6 +118,17 @@ Endpoints principals:
 
 Coordenades en ordre **GeoJSON** `[lng, lat]`. Errors: `{ "error": "…" }`.
 
+### Administradors
+
+Cada compte té un rol, `user` o `admin` (#321). Les rutes de `/admin` (moderació) només les poden fer servir els administradors; la resta d'usuaris reben `403` amb `{ "error": "Cal ser administrador", "code": "ADMIN_REQUIRED" }`. El rol es llegeix de MongoDB a cada petició, així que un canvi té efecte de seguida, sense tornar a iniciar sessió.
+
+L'API no permet canviar el rol. Per fer administrador un compte (o tornar-lo a `user`), cal accés a la BD:
+
+```bash
+cd apps/api-node
+MONGO_URI=... npm run users:role -- correu@example.cat admin
+```
+
 ## Stack
 
 | Peça | Tecnologia |

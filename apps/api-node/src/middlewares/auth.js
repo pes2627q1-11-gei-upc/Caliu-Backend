@@ -1,6 +1,7 @@
-import User from '../models/User.js';
+import User, { isAdmin } from '../models/User.js';
 import Session from '../models/Session.js';
 import { verifyAccessToken } from '../domain/auth.js';
+import { httpError } from '../domain/httpError.js';
 
 export function noStore(_req, res, next) {
   res.set('Cache-Control', 'no-store');
@@ -34,6 +35,12 @@ export async function requireAuth(req, res, next) {
   } catch (err) {
     next(err);
   }
+}
+
+// Va sempre després de requireAuth (#321). El rol es llegeix de l'usuari que requireAuth acaba de carregar de
+// MongoDB, no del token: si es treu el rol a algú, deixa de tenir accés a la petició següent.
+export function requireAdmin(req, _res, next) {
+  next(isAdmin(req.user) ? undefined : httpError(403, 'Cal ser administrador', 'ADMIN_REQUIRED'));
 }
 
 export function authenticateEventReader(req, res, next) {
