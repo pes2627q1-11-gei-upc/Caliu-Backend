@@ -15,7 +15,7 @@ export async function forgotPassword(req, res, next) {
       return res.status(503).json({ error: 'Servei de recuperació no disponible' });
     }
     const token = randomBytes(24).toString('hex');
-    const result = await User.updateOne({ email }, {
+    const result = await User.updateOne({ email, passwordHash: { $type: 'string' } }, {
       $set: { resetDigest: digest(token), resetExpiresAt: new Date(Date.now() + 30 * 60_000) },
     });
     if (result.matchedCount) {

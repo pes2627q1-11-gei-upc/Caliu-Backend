@@ -27,7 +27,7 @@ export function normalizeEmail(value) {
 }
 
 export function validateCredentials(body, registration = false) {
-  validateFields(body, registration ? ['username', 'email', 'password'] : ['email', 'password']);
+  validateFields(body, registration ? ['username', 'email', 'password', 'acceptedTermsVersion'] : ['email', 'password']);
   const email = normalizeEmail(body.email);
   return { email, password: validatePassword(body.password) };
 }

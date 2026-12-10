@@ -6,7 +6,7 @@ import Session from '../src/models/Session.js';
 import SessioXatbot from '../src/models/SessioXatbot.js';
 import MissatgeXatbot from '../src/models/MissatgeXatbot.js';
 import User from '../src/models/User.js';
-import { chatRateLimiter } from '../src/middlewares/chatRateLimit.js';
+import { chatRateLimiter, chatSessionRateLimiter } from '../src/middlewares/chatRateLimit.js';
 import { httpError } from '../src/domain/httpError.js';
 
 const proxyToPython = jest.fn();
@@ -42,6 +42,7 @@ beforeEach(() => {
   validSessions = new Set();
   token = createToken();
   chatRateLimiter.resetKey(USER_ID);
+  chatSessionRateLimiter.resetKey(USER_ID);
 
   jest.spyOn(User, 'findById').mockImplementation((id) => ({
     lean: async () => (id === USER_ID ? { _id: USER_ID } : null),
@@ -377,6 +378,15 @@ describe('POST /chat/messages', () => {
       code: 'RATE_LIMITED',
     });
     expect(proxyToPython).toHaveBeenCalledTimes(10);
+  });
+
+  it('#361 crear converses no gasta el límit de missatges', async () => {
+    SessioXatbot.create.mockImplementation(async (values) => ({ _id: CHAT_SESSION_ID, createdAt: new Date(), ...values }));
+    for (let i = 0; i < 10; i += 1) expect((await auth(request(app).post('/chat/sessions'))).status).toBe(201);
+    const session = await auth(request(app).post('/chat/sessions'));
+    expect(session.status).toBe(429);
+    expect(session.body).toEqual({ error: 'Has creat massa converses; torna-ho a provar més tard', code: 'RATE_LIMITED' });
+    expect((await auth(request(app).post('/chat/messages').send({ message: 'teatre' }))).status).toBe(200);
   });
 });
 
