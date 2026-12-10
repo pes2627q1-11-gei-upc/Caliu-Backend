@@ -25,7 +25,8 @@ if (destination.protocol !== 'mongodb:' || !['localhost', '127.0.0.1'].includes(
 const originalSecret = process.env.JWT_SECRET;
 const originalTtl = process.env.JWT_TTL_SECONDS;
 const PASSWORD = 'Contrasenya-test-42';
-const register = (email, username = email.trim().split('@')[0]) => request(app).post('/auth/register').send({ username, email, password: PASSWORD });
+process.env.TERMS_VERSION = 'test-v1';
+const register = (email, username = email.trim().split('@')[0]) => request(app).post('/auth/register').send({ acceptedTermsVersion: 'test-v1', username, email, password: PASSWORD });
 const login = (email) => request(app).post('/auth/login').send({ email, password: PASSWORD });
 const auth = (req, token) => req.auth(token, { type: 'bearer' });
 
@@ -372,4 +373,21 @@ it('un check-in verificat compta només una vegada i activa el llindar per etiqu
     const result = await auth(request(app).get('/achievements'), token);
     expect(result.body.items.find(x => x.id === 'museums')).toMatchObject({ progress: i, unlocked: i === 3 });
   }
+});
+
+it('manté les preferències push independents i restringeix els avisos al destinatari', async () => {
+  const a = (await register('admin@example.cat')).body;
+  const b = (await register('lector@example.cat')).body;
+  const settings = await auth(request(app).patch('/users/me/settings'), b.token).send({ language: 'es', chatMessages: false });
+  expect(settings.body).toEqual({ language: 'es', chatMessages: false, nearbyEvents: true, eventReminders: true });
+  const url = '/users/' + b.user.id + '/warnings';
+  expect((await auth(request(app).post(url), b.token).send({ text: 'prova' })).status).toBe(403);
+  await User.collection.updateOne({ _id: new mongoose.Types.ObjectId(a.user.id) }, { $set: { role: 'admin' } });
+  const warning = await auth(request(app).post(url), a.token).send({ text: 'prova' });
+  expect(warning.status).toBe(201);
+  expect((await auth(request(app).get('/users/me/warnings'), b.token)).body.items).toHaveLength(1);
+  const read = '/users/me/warnings/' + warning.body.id + '/read';
+  expect((await auth(request(app).put(read), a.token)).status).toBe(404);
+  expect((await auth(request(app).put(read), b.token)).status).toBe(204);
+  expect((await auth(request(app).get('/users/me/warnings'), b.token)).body.items).toEqual([]);
 });
