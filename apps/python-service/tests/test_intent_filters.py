@@ -8,6 +8,7 @@ from app.chatbot.intent import (
     FUNCTION_NAME,
     TZ,
     IntentExtractionError,
+    IntentQuotaError,
     build_system_instruction,
     extract_filters,
     normalize_filters,
@@ -137,6 +138,32 @@ def test_other_function_name_is_ignored():
 def test_gemini_error_is_wrapped():
     with pytest.raises(IntentExtractionError):
         extract_filters("x", now=NOW, client=FakeGemini(error=RuntimeError("quota")))
+
+
+def test_quota_error_is_reported_apart():
+    # #361: amb la quota esgotada, el xat no fa la crida de la resposta, que també fallaria.
+    from google.genai.errors import ClientError
+
+    quota = ClientError(429, {"error": {"code": 429, "message": "quota", "status": "RESOURCE_EXHAUSTED"}}, None)
+    with pytest.raises(IntentQuotaError):
+        extract_filters("x", now=NOW, client=FakeGemini(error=quota))
+    assert issubclass(IntentQuotaError, IntentExtractionError)  # /chat/filters continua responent 503
+
+
+@pytest.mark.parametrize("model,level", [("gemini-3.1-flash-lite", "MINIMAL"), ("gemini-3-pro", "LOW")])
+def test_extraction_limits_thinking_on_gemini_3(model, level):
+    # #361: sense nivell explícit, un model Gemini 3 pensa tant com vol i la primera crida tarda més.
+    from google.genai import types
+
+    client = FakeGemini({})
+    extract_filters("teatre", now=NOW, client=client, model=model)
+    assert client.requests[0]["config"]["thinking_config"] == types.ThinkingConfig(thinking_level=level)
+
+
+def test_extraction_without_thinking_on_older_models():
+    client = FakeGemini({})
+    extract_filters("teatre", now=NOW, client=client, model="gemini-2.5-flash")
+    assert "thinking_config" not in client.requests[0]["config"]
 
 
 def test_missing_api_key(monkeypatch):
