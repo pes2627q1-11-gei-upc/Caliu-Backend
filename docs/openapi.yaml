@@ -117,7 +117,7 @@ paths:
         '201':
           description: Compte creat i sessió oberta
         '400':
-          description: Dades de registre incompletes
+          description: Dades de registre incompletes. Amb `code` `TERMS_VERSION_MISMATCH`, la versió acceptada no és la vigent (cal tornar a demanar GET /auth/terms).
         '401':
           description: Token no vàlid
         '403':
@@ -151,7 +151,7 @@ paths:
         '201':
           description: Operació completada
         '400':
-          description: Dades o versió no vàlides
+          description: Dades no vàlides. Amb `code` `TERMS_VERSION_MISMATCH`, la versió acceptada no és la vigent (cal tornar a demanar GET /auth/terms).
         '503':
           description: Versió sense configurar
       requestBody:
