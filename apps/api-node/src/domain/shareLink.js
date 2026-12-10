@@ -31,7 +31,10 @@ export function generateShareCode(random = randomBytes) {
 // la de l'API, com els avatars. Accepta la base amb o sense barra final.
 export function shareLinkUrl(code, env = process.env) {
   const base = env.PUBLIC_SHARE_BASE_URL || env.PUBLIC_API_URL || env.RENDER_EXTERNAL_URL || 'http://localhost:3000';
-  return `${base.replace(/\/+$/, '')}/s/${code}`;
+  // Sense expressió regular: /\/+$/ és lenta amb moltes barres seguides (avís S8786 de Sonar).
+  let end = base.length;
+  while (base[end - 1] === '/') end -= 1;
+  return `${base.slice(0, end)}/s/${code}`;
 }
 
 // Resposta de la creació. Mai inclou `createdBy`.
