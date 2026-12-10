@@ -2067,7 +2067,7 @@ paths:
         `/s/{code}` (#344) i l'app en obrir l'enllaç (#346).
         - Els esdeveniments van en l'ordre de l'enllaç, amb dades públiques: no surt qui ha creat l'enllaç ni cap
           dada de contacte de l'esdeveniment (RNF-12).
-        - `status`: `upcoming` si encara no ha acabat; `past` si ja ha acabat o està arxivat (#285); `missing` si
+        - `status`: `upcoming` si encara no ha acabat; `past` si ja ha acabat (segons la data de fi); `missing` si
           s'ha esborrat (llavors només porta `id` i `status`).
         - `address`, `officialUrl` (enllaç oficial de l'agenda) i `imageUrl` (primera imatge) només hi són si
           l'esdeveniment en té.
