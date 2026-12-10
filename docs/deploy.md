@@ -87,7 +87,7 @@ amb limitar CORS o documentar aquests passos.
 
 ### Redeploy
 
-1. Push a `main` (o Manual Deploy a Render).
+1. Push a `main` (o Manual Deploy a Render). A **Settings → Build & Deploy → Auto-Deploy**, l'opció ha de ser **After CI Checks Pass**: així Render no desplega cap commit si `test-node` o `test-python` fallen.
 2. Mirar logs: `Connectat a MongoDB` + `api-node escoltant…`.
 3. Provar `/health`.
 

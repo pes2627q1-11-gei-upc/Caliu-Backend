@@ -29,3 +29,7 @@ jobs:
       - run: npm run test:translations:integration
         env:
           TEST_MONGO_URI: mongodb://127.0.0.1:27017/caliu_event_translations_test
+      # Ingesta de punta a punta (#293): trigger d'Atlas + MongoDB real + API, amb dades simulades de l'agenda.
+      - run: npm run test:ingestion:integration
+        env:
+          TEST_MONGO_URI: mongodb://127.0.0.1:27017/caliu_events_integration_test
