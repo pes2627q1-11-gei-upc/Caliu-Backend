@@ -27,9 +27,24 @@ export function normalizeEmail(value) {
 }
 
 export function validateCredentials(body, registration = false) {
-  validateFields(body, registration ? ['username', 'email', 'password', 'acceptedTermsVersion'] : ['email', 'password']);
-  const email = normalizeEmail(body.email);
-  return { email, password: validatePassword(body.password) };
+  validateFields(body, registration ? ['username', 'email', 'password', 'acceptedTermsVersion'] : ['email', 'identifier', 'password']);
+  let identity;
+  if (registration) {
+    identity = { email: normalizeEmail(body.email) };
+  } else {
+    const hasEmail = Object.hasOwn(body, 'email');
+    const hasIdentifier = Object.hasOwn(body, 'identifier');
+    if (hasEmail === hasIdentifier) throw invalid('Cal enviar exactament un camp: email o identifier');
+    if (hasEmail) {
+      identity = { email: normalizeEmail(body.email) };
+    } else {
+      if (typeof body.identifier !== 'string') throw invalid('identifier no vàlid');
+      identity = body.identifier.includes('@')
+        ? { email: normalizeEmail(body.identifier) }
+        : { username: normalizeUsername(body.identifier) };
+    }
+  }
+  return { ...identity, password: validatePassword(body.password) };
 }
 
 export function validatePassword(password) {
