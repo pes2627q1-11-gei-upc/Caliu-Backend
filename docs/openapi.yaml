@@ -117,7 +117,7 @@ paths:
         '201':
           description: Compte creat i sessió oberta
         '400':
-          description: Dades de registre incompletes
+          description: Dades de registre incompletes. Amb `code` `TERMS_VERSION_MISMATCH`, la versió acceptada no és la vigent (cal tornar a demanar GET /auth/terms).
         '401':
           description: Token no vàlid
         '403':
@@ -151,7 +151,7 @@ paths:
         '201':
           description: Operació completada
         '400':
-          description: Dades o versió no vàlides
+          description: Dades no vàlides. Amb `code` `TERMS_VERSION_MISMATCH`, la versió acceptada no és la vigent (cal tornar a demanar GET /auth/terms).
         '503':
           description: Versió sense configurar
       requestBody:
@@ -689,8 +689,8 @@ paths:
         Crea una sessió buida per a l'usuari autenticat (#161, HU #47). Els missatges que s'enviïn amb
         aquest `sessionId` a `POST /chat/messages` no porten cap context de les sessions anteriors.
         Les sessions anteriors i els seus missatges no s'esborren (es conserven per a l'historial).
-        No admet cos; si se n'envia, ha de ser buit (`{}`). Comparteix el límit de 10 peticions per minut
-        i usuari amb `POST /chat/messages`.
+        No admet cos; si se n'envia, ha de ser buit (`{}`). Té el seu propi límit de 10 converses per minut
+        i usuari, separat del dels missatges (`POST /chat/messages`, #361).
       security:
         - bearerAuth: []
       responses:
@@ -725,7 +725,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ChatError' }
-              example: { error: Has arribat al límit de missatges; torna-ho a provar més tard, code: RATE_LIMITED }
+              example: { error: Has creat massa converses; torna-ho a provar més tard, code: RATE_LIMITED }
         '500':
           description: Error intern de persistència (error comú de l'API, sense `code`).
           content:

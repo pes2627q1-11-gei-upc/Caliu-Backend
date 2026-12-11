@@ -3,21 +3,24 @@ import { rateLimit, MemoryStore } from 'express-rate-limit';
 export const EVENT_MESSAGE_LIMIT = 30;
 export const RATE_LIMITED_MESSAGE = 'Has arribat al límit de missatges; torna-ho a provar més tard';
 
-// Límit de missatges per usuari i minut. Va després de requireAuth: la clau és l'usuari, no la IP.
-function messageRateLimiter(limit, store) {
+// Límit de peticions per usuari i minut. Va després de requireAuth: la clau és l'usuari, no la IP.
+function messageRateLimiter(limit, store, error = RATE_LIMITED_MESSAGE) {
   return rateLimit({
     windowMs: 60 * 1000,
     limit,
     keyGenerator: (req) => String(req.user._id),
     standardHeaders: 'draft-8',
     legacyHeaders: false,
-    message: { error: RATE_LIMITED_MESSAGE, code: 'RATE_LIMITED' },
+    message: { error, code: 'RATE_LIMITED' },
     ...(store ? { store } : {}),
   });
 }
 
 // Xatbot: cada missatge és una crida al model de llenguatge.
 export const chatRateLimiter = messageRateLimiter(10);
+// «Nova conversa» té el seu propi comptador (#361): abans compartia el dels missatges i crear converses en
+// gastava, de manera que l'usuari es quedava sense poder preguntar abans d'hora.
+export const chatSessionRateLimiter = messageRateLimiter(10, undefined, 'Has creat massa converses; torna-ho a provar més tard');
 
 // Xat d'un esdeveniment (#256): conversa entre persones, amb més marge. El comptador és compartit entre
 // POST /events/{id}/messages i el WebSocket, perquè no es pugui esquivar el límit canviant de canal.

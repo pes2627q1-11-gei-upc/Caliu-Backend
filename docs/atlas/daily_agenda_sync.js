@@ -4,6 +4,9 @@
 // HORES VALL: la descàrrega es fa de matinada per no sobrecarregar els servidors de la Generalitat. El primer
 // intent és a les 04:00 UTC. Si l'API respon saturada, es reprograma més tard dins la mateixa franja (vegeu
 // "reintents" més avall); les altres execucions del cron no fan res si avui ja s'ha sincronitzat.
+// Dins de cada execució, una petició que falla per saturació o connexió es torna a provar al moment amb una
+// espera creixent (2, 4 i 8 s), amb un màxim de 3 reintents per execució; si no n'hi ha prou, la ingesta es
+// cancel·la sense escriure res i es reprograma (vegeu "reintents dins l'execució").
 //
 // ÚNICA COL·LECCIÓ: aquest trigger escriu directament a `Caliu.esdeveniments` amb el MATEIX
 // esquema que llegeix api-node (apps/api-node/src/models/Event.js): code, title, startDate,
@@ -652,8 +655,61 @@ function planRetry(attempts, now, retryAfterMs) {
   return next.getTime() <= lastTick + RETRY_TOLERANCE_MS ? next : null;
 }
 
+// ---------------------------------------------------------------- reintents dins l'execució (#279)
+// Una petició a Dades Obertes que falla per un error temporal (saturació o connexió) es torna a provar al
+// moment, amb una espera que creix a cada reintent. Són 3 reintents com a màxim per a tota l'execució (no per
+// pàgina): amb el 3r esgotat, la ingesta es cancel·la (no s'ha escrit res) i passa a la reprogramació de més amunt.
+// Les esperes són curtes perquè una funció d'Atlas té un temps màxim d'execució: com a molt 3 × 15 s.
+const REQUEST_RETRY_DELAYS_MS = [2000, 4000, 8000]; // espera abans del 1r, 2n i 3r reintent
+const MAX_REQUEST_RETRIES = REQUEST_RETRY_DELAYS_MS.length;
+// Un Retry-After més llarg no s'espera dins l'execució: es cancel·la i el respecta la reprogramació.
+const MAX_INLINE_RETRY_AFTER_MS = 15000;
+
+// Si l'entorn no té setTimeout, el reintent es fa sense esperar: millor que no reintentar.
+function wait(ms) {
+  return typeof setTimeout === "function" ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
+}
+
+// GET amb reintents. `retries` és el comptador compartit de l'execució ({ used }).
+// Retorna la resposta 200 o llança: error temporal esgotat -> `saturated`; qualsevol altre, tal qual.
+async function fetchWithRetries(url, retries) {
+  for (;;) {
+    let response = null;
+    let failure;
+    try {
+      response = await context.http.get({ url });
+    } catch (err) { // temps esgotat o connexió tallada: el servidor no dona l'abast
+      failure = saturatedError(`No s'ha pogut connectar amb l'API: ${(err && err.message) || err}`, null);
+    }
+    if (response) {
+      if (SATURATED_STATUSES.indexOf(response.statusCode) === -1) {
+        if (response.statusCode !== 200) { // error no temporal (400, 404, 500...): no es reintenta
+          throw new Error(`Error de l'API (${response.statusCode}): ${response.body.text()}`);
+        }
+        return response;
+      }
+      const retryAfter = parseRetryAfterMs(headerValue(response.headers, "Retry-After"), Date.now());
+      failure = saturatedError(`L'API està saturada (${response.statusCode})`, retryAfter);
+    }
+
+    if (retries.used >= MAX_REQUEST_RETRIES) {
+      console.log(`${failure.message}. Ingesta cancel·lada: ja s'han fet els ${MAX_REQUEST_RETRIES} reintents.`);
+      throw failure;
+    }
+    if (failure.retryAfterMs !== null && failure.retryAfterMs > MAX_INLINE_RETRY_AFTER_MS) {
+      console.log(`${failure.message}. Retry-After de ${Math.round(failure.retryAfterMs / 1000)} s: no s'espera ara.`);
+      throw failure;
+    }
+    const delay = Math.max(REQUEST_RETRY_DELAYS_MS[retries.used], failure.retryAfterMs || 0);
+    retries.used += 1;
+    console.log(`${failure.message}. Reintent ${retries.used}/${MAX_REQUEST_RETRIES} d'aquesta execució en ${delay / 1000} s.`);
+    await wait(delay);
+  }
+}
+
 // ---------------------------------------------------------------- sincronització
-// Descarrega i desa els esdeveniments. Llança un error amb `saturated` si la font està saturada.
+// Descarrega i desa els esdeveniments. Llança un error amb `saturated` si la font continua saturada
+// després dels reintents.
 async function syncAgenda(eventsCol, now) {
   const today = isoDay(now);
   // Fins al final del dia límit (sense l'hora, els esdeveniments d'aquell dia quedaven fora)
@@ -669,23 +725,12 @@ async function syncAgenda(eventsCol, now) {
 
   // Totes les pàgines es descarreguen abans d'escriure: si una falla, no es desa res (ni parcialment).
   const rawItems = [];
+  const retries = { used: 0 };
   for (let page = 0; page < MAX_PAGES; page++) {
     const url = `${SOURCE_URL}?$limit=${PAGE_SIZE}&$offset=${page * PAGE_SIZE}&$order=${order}&$where=${encodeURIComponent(whereFilter)}`;
     console.log(`Descarregant esdeveniments (pàgina ${page + 1}): ${url}`);
 
-    let response;
-    try {
-      response = await context.http.get({ url });
-    } catch (err) { // temps esgotat o connexió tallada: el servidor no dona l'abast
-      throw saturatedError(`No s'ha pogut connectar amb l'API: ${(err && err.message) || err}`, null);
-    }
-    if (SATURATED_STATUSES.indexOf(response.statusCode) !== -1) {
-      const retryAfter = parseRetryAfterMs(headerValue(response.headers, "Retry-After"), now.getTime());
-      throw saturatedError(`L'API està saturada (${response.statusCode})`, retryAfter);
-    }
-    if (response.statusCode !== 200) {
-      throw new Error(`Error de l'API (${response.statusCode}): ${response.body.text()}`);
-    }
+    const response = await fetchWithRetries(url, retries);
     let batch;
     try {
       batch = JSON.parse(response.body.text());
@@ -713,10 +758,12 @@ async function syncAgenda(eventsCol, now) {
     byCode.set(result.doc.code, result.doc); // l'últim guanya
   }
 
+  // Només si n'hi ha hagut: es veu al resultat de l'execució als logs d'Atlas.
+  const retried = retries.used > 0 ? { reintents: retries.used } : {};
   const docs = Array.from(byCode.values());
   if (docs.length === 0) {
     console.log(`No hi ha esdeveniments nous per afegir. Descartats: ${JSON.stringify(skipped)}`);
-    return { status: "no_data", llegits: rawItems.length, saltats: skipped };
+    return Object.assign({ status: "no_data", llegits: rawItems.length, saltats: skipped }, retried);
   }
 
   let inserted = 0;
@@ -729,14 +776,14 @@ async function syncAgenda(eventsCol, now) {
   }
 
   console.log(`Guardat a la DB amb èxit! Llegits: ${rawItems.length}, vàlids: ${docs.length}, descartats: ${JSON.stringify(skipped)}`);
-  return {
+  return Object.assign({
     status: "success",
     llegits: rawItems.length,
     esdeveniments_processats: docs.length,
     nous_inserits: inserted,
     actualitzats: modified,
     saltats: skipped,
-  };
+  }, retried);
 }
 
 // ---------------------------------------------------------------- trigger

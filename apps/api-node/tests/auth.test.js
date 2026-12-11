@@ -363,7 +363,15 @@ describe('JSON malformat', () => {
 it.each([undefined, 'antiga'])('exigeix acceptació de la versió vigent', async version => {
   const res = await request(app).post('/auth/register').send({ ...registration, acceptedTermsVersion: version });
   expect(res.status).toBe(400);
+  // Codi propi: l'app el distingeix d'una dada no vàlida i torna a mostrar els termes vigents.
+  expect(res.body).toEqual({ error: 'Cal acceptar la versió vigent dels termes', code: 'TERMS_VERSION_MISMATCH' });
   expect(User.create).not.toHaveBeenCalled();
+});
+
+it('una dada no vàlida no es confon amb una versió dels termes antiga', async () => {
+  const res = await request(app).post('/auth/register').send({ ...registration, email: 'no-es-un-correu' });
+  expect(res.status).toBe(400);
+  expect(res.body.code).toBeUndefined();
 });
 
 it('un compte només Google no pot entrar amb el login local', async () => {
