@@ -165,7 +165,7 @@ describe('#335 llistat i cerca d\'usuaris (#332)', () => {
     const admin = await registerAdmin('Admin_1');
     const res = await get(admin, '/admin/users');
     for (const item of res.body.items) {
-      expect(Object.keys(item).sort()).toEqual(['block', 'createdAt', 'email', 'id', 'role', 'status', 'username']);
+      expect(Object.keys(item).sort((a, b) => a.localeCompare(b))).toEqual(['block', 'createdAt', 'email', 'id', 'role', 'status', 'username']);
     }
     expect(JSON.stringify(res.body)).not.toMatch(/passwordHash|sessionVersion|\$2[aby]\$/);
   });
