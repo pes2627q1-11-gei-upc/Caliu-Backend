@@ -120,7 +120,7 @@ Coordenades en ordre **GeoJSON** `[lng, lat]`. Errors: `{ "error": "…" }`.
 
 ### Administradors
 
-Cada compte té un rol, `user` o `admin` (#321). Les rutes de `/admin` (moderació) només les poden fer servir els administradors; la resta d'usuaris reben `403` amb `{ "error": "Cal ser administrador", "code": "ADMIN_REQUIRED" }`. El rol es llegeix de MongoDB a cada petició, així que un canvi té efecte de seguida, sense tornar a iniciar sessió.
+Cada compte té un rol, `user` o `admin` (#321). Els endpoints de moderació (les rutes de `/admin` i l'enviament d'avisos, `POST /users/:id/warnings`) només els poden fer servir els administradors; la resta d'usuaris reben `403` amb `{ "error": "Cal ser administrador", "code": "ADMIN_REQUIRED" }`. El rol es llegeix de MongoDB a cada petició, així que un canvi té efecte de seguida, sense tornar a iniciar sessió.
 
 L'API no permet canviar el rol. Per fer administrador un compte (o tornar-lo a `user`), cal accés a la BD:
 
@@ -129,7 +129,7 @@ cd apps/api-node
 MONGO_URI=... npm run users:role -- correu@example.cat admin
 ```
 
-Un administrador pot bloquejar i desbloquejar comptes (#322) amb `POST /admin/users/:id/block` i `POST /admin/users/:id/unblock`, sempre amb un motiu (`{ "reason": "…" }`, fins a 500 caràcters). En bloquejar, tots els tokens del compte deixen de valer a l'instant, se n'esborren les sessions i els dispositius de notificacions, i els seus WebSockets es tanquen amb el codi `4005`. Mentre estigui bloquejat, el login respon `403` amb el codi `ACCOUNT_BLOCKED` (només si la contrasenya és correcta). Cap administrador es pot bloquejar, tampoc un mateix.
+Un administrador pot bloquejar i desbloquejar comptes (#322) amb `POST /admin/users/:id/block` i `POST /admin/users/:id/unblock`, sempre amb un motiu (`{ "reason": "…" }`, fins a 500 caràcters). En bloquejar, tots els tokens del compte deixen de valer a l'instant, se n'esborren les sessions i els dispositius de notificacions, i els seus WebSockets es tanquen amb el codi `4005`. Mentre estigui bloquejat, el login respon `403` amb el codi `ACCOUNT_BLOCKED` (només si la contrasenya és correcta), i el login amb Google també. Cap administrador es pot bloquejar, tampoc un mateix.
 
 Cada bloqueig i desbloqueig queda registrat a la col·lecció `accionsModeracio` (#324): qui l'ha fet, a qui, quan i el motiu. Els administradors el poden consultar amb `GET /admin/moderation-actions` (filtres `userId` i `action`, paginat amb `page` i `limit`).
 

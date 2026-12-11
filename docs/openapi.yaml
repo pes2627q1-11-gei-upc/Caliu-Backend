@@ -16,6 +16,169 @@ servers:
     description: API de Caliu a Render
 
 paths:
+  /auth/terms:
+    get:
+      summary: Consulta la versió vigent i el document de termes
+      responses:
+        "200":
+          description: Termes vigents
+          content:
+            application/json:
+              schema: { type: object, required: [version, url], properties: { version: { type: string }, url: { type: string, format: uri } } }
+        "503": { description: TERMS_NOT_CONFIGURED }
+  /users/me/warnings/{id}/read:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+    put:
+      summary: Marca un avís propi com a llegit
+      responses:
+        '204':
+          description: Operació completada
+        '401':
+          description: Sessió no vàlida
+      security:
+      - bearerAuth: []
+  /users/me/warnings:
+    get:
+      summary: Llista els avisos pendents
+      responses:
+        '200':
+          description: Operació completada
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      properties:
+                        _id:
+                          type: string
+                        text:
+                          type: string
+                        createdAt:
+                          type: string
+        '401':
+          description: Sessió no vàlida
+      security:
+      - bearerAuth: []
+  /users/{id}/warnings:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+    post:
+      summary: Envia un avís com a administrador
+      responses:
+        '201':
+          description: Operació completada
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+        '403':
+          description: Cal ser administrador (requireAdmin, #321)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Cal ser administrador, code: ADMIN_REQUIRED }
+        '401':
+          description: Sessió no vàlida
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                text:
+                  type: string
+              required:
+              - text
+  /auth/google:
+    post:
+      summary: Verifica el token i obre una sessió Caliu. Per a comptes nous calen username i acceptedTermsVersion.
+      responses:
+        '200':
+          description: Operació completada
+        '201':
+          description: Compte creat i sessió oberta
+        '400':
+          description: Dades de registre incompletes. Amb `code` `TERMS_VERSION_MISMATCH`, la versió acceptada no és la vigent (cal tornar a demanar GET /auth/terms).
+        '401':
+          description: Token no vàlid
+        '403':
+          description: Cal confirmar la contrasenya per vincular el compte, o el compte està bloquejat (codi ACCOUNT_BLOCKED, #322)
+        '409':
+          description: GOOGLE_REGISTRATION_REQUIRED si cal triar username i acceptar els termes, o conflicte de vinculació
+        '503':
+          description: OAuth sense configurar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                idToken:
+                  type: string
+                username:
+                  type: string
+                acceptedTermsVersion:
+                  type: string
+                password:
+                  type: string
+              required:
+              - idToken
+  /auth/register:
+    post:
+      summary: Crea el compte amb la versió dels termes acceptada
+      responses:
+        '201':
+          description: Operació completada
+        '400':
+          description: Dades no vàlides. Amb `code` `TERMS_VERSION_MISMATCH`, la versió acceptada no és la vigent (cal tornar a demanar GET /auth/terms).
+        '503':
+          description: Versió sense configurar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                email:
+                  type: string
+                password:
+                  type: string
+                username:
+                  type: string
+                acceptedTermsVersion:
+                  type: string
+              required:
+              - email
+              - password
+              - username
+              - acceptedTermsVersion
   /users/me/going:
     get:
       summary: Actes no arxivats amb assistència prevista, del marcatge més recent al més antic
@@ -565,8 +728,8 @@ paths:
         Crea una sessió buida per a l'usuari autenticat (#161, HU #47). Els missatges que s'enviïn amb
         aquest `sessionId` a `POST /chat/messages` no porten cap context de les sessions anteriors.
         Les sessions anteriors i els seus missatges no s'esborren (es conserven per a l'historial).
-        No admet cos; si se n'envia, ha de ser buit (`{}`). Comparteix el límit de 10 peticions per minut
-        i usuari amb `POST /chat/messages`.
+        No admet cos; si se n'envia, ha de ser buit (`{}`). Té el seu propi límit de 10 converses per minut
+        i usuari, separat del dels missatges (`POST /chat/messages`, #361).
       security:
         - bearerAuth: []
       responses:
@@ -601,7 +764,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ChatError' }
-              example: { error: Has arribat al límit de missatges; torna-ho a provar més tard, code: RATE_LIMITED }
+              example: { error: Has creat massa converses; torna-ho a provar més tard, code: RATE_LIMITED }
         '500':
           description: Error intern de persistència (error comú de l'API, sense `code`).
           content:
@@ -2175,7 +2338,7 @@ components:
         role:
           type: string
           enum: [user, admin]
-          description: "Rol del compte (#321). Només els admin poden fer servir /admin; la resta reben 403 amb el codi ADMIN_REQUIRED. No es pot canviar per l'API: s'assigna amb npm run users:role."
+          description: "Rol del compte (#321). Només els admin poden fer servir els endpoints de moderació (/admin i POST /users/{id}/warnings); la resta reben 403 amb el codi ADMIN_REQUIRED. No es pot canviar per l'API: s'assigna amb npm run users:role."
         avatarUrl: { type: string, format: uri, description: Present quan té foto }
     Preferences:
       type: object
