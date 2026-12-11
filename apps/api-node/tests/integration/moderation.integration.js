@@ -4,6 +4,7 @@ import Session from '../../src/models/Session.js';
 import DeviceToken from '../../src/models/DeviceToken.js';
 import User from '../../src/models/User.js';
 import AccioModeracio from '../../src/models/AccioModeracio.js';
+import Warning from '../../src/models/Warning.js';
 import { initializeUserIndexes } from '../../src/config/userIndexes.js';
 import { authRateLimitStore } from '../../src/middlewares/authRateLimit.js';
 import { setUserRole } from '../../src/scripts/setUserRole.js';
@@ -11,7 +12,7 @@ import app from '../../src/app.js';
 
 // Moderació d'usuaris de punta a punta (HU #235): API real + MongoDB real, sense cap model simulat.
 // #322: bloquejar i desbloquejar, amb invalidació de sessions.
-// #324: registre de les accions i permisos de tots els endpoints d'administrador.
+// #324: registre de les accions (també els avisos de la #323) i permisos de tots els endpoints de moderació.
 
 // Opt-in explícit i destí restringit: mai es reutilitza MONGO_URI ni es llegeix .env.
 const uri = process.env.TEST_MONGO_URI;
@@ -59,11 +60,13 @@ beforeAll(async () => {
   await Session.init();
   await DeviceToken.init();
   await AccioModeracio.init();
+  await Warning.init();
 }, 15000);
 beforeEach(async () => {
   authRateLimitStore.resetAll();
   await Promise.all([
     Session.deleteMany({}), User.deleteMany({}), DeviceToken.deleteMany({}), AccioModeracio.deleteMany({}),
+    Warning.deleteMany({}),
   ]);
 });
 afterAll(async () => {
@@ -168,11 +171,13 @@ describe('#324 permisos dels endpoints d\'administrador', () => {
     ['POST /admin/users/:id/block', (req) => req.post(`/admin/users/${targetId}/block`).send({ reason: 'Spam' })],
     ['POST /admin/users/:id/unblock', (req) => req.post(`/admin/users/${targetId}/unblock`).send({ reason: 'Spam' })],
     ['GET /admin/moderation-actions', (req) => req.get('/admin/moderation-actions')],
+    ['POST /users/:id/warnings', (req) => req.post(`/users/${targetId}/warnings`).send({ text: 'Avís' })],
     ['GET /admin/no-existeix', (req) => req.get('/admin/no-existeix')],
   ];
 
   async function expectNothingChanged(target) {
     expect(await AccioModeracio.countDocuments()).toBe(0);
+    expect(await Warning.countDocuments()).toBe(0);
     expect(await User.findById(target.id).lean()).not.toHaveProperty('block');
   }
 
@@ -223,7 +228,7 @@ describe('#324 permisos dels endpoints d\'administrador', () => {
     const target = await register('Usuari_1');
     const statuses = [];
     for (const [, call] of endpoints(target.id)) statuses.push((await auth(call(request(app)), admin.token)).status);
-    expect(statuses).toEqual([200, 200, 200, 404]);
+    expect(statuses).toEqual([200, 200, 200, 201, 404]);
   });
 });
 
@@ -305,6 +310,22 @@ describe('#324 registre d\'accions de moderació', () => {
     expect(blocks.body).toMatchObject({ page: 2, limit: 1, total: 2 });
     expect(blocks.body.items.map((item) => item.user.username)).toEqual(['Anna_1']);
     expect((await log(admin, '?userId=x')).status).toBe(400);
+  });
+
+  it('enviar un avís queda registrat amb el text com a motiu', async () => {
+    const admin = await registerAdmin('Admin_1');
+    const user = await register('Usuari_1');
+    const sent = await auth(request(app).post(`/users/${user.id}/warnings`).send({ text: '  Respecta les normes  ' }), admin.token);
+    expect(sent.status).toBe(201);
+    expect(await Warning.countDocuments({ recipient: user.id })).toBe(1);
+
+    const res = await log(admin, '?action=warning');
+    expect(res.body.items).toEqual([expect.objectContaining({
+      action: 'warning', reason: 'Respecta les normes',
+      admin: { id: admin.id, username: 'Admin_1' }, user: { id: user.id, username: 'Usuari_1' },
+    })]);
+    // L'usuari continua veient l'avís com sempre (#323).
+    expect((await auth(request(app).get('/users/me/warnings'), user.token)).body.items).toHaveLength(1);
   });
 
   it('el registre es conserva encara que l\'usuari ja no existeixi', async () => {

@@ -79,6 +79,7 @@ paths:
         type: string
     post:
       summary: Envia un avís com a administrador
+      description: L'avís queda al registre de moderació (#324) amb el text com a motiu.
       responses:
         '201':
           description: Operació completada
@@ -2103,13 +2104,13 @@ paths:
     get:
       summary: Registre d'accions de moderació
       description: |
-        Només administradors (#324). Cada bloqueig i desbloqueig queda registrat amb qui l'ha fet (admin), a qui
-        (user), quan (at) i el motiu. Només hi consten les accions que s'han aplicat (un 404 o un 409 no hi deixa
-        res). Del més recent al més antic. El registre es conserva encara que el compte s'esborri (username null).
+        Només administradors (#324). Cada bloqueig, desbloqueig i avís (#323) queda registrat amb qui l'ha fet
+        (admin), a qui (user), quan (at) i el motiu (en un avís, el text). Només hi consten les accions que s'han
+        aplicat (un 404 o un 409 no hi deixa res). Del més recent al més antic. El registre es conserva encara que el compte s'esborri (username null).
       security: [{ bearerAuth: [] }]
       parameters:
         - { in: query, name: userId, schema: { type: string }, description: Només les accions sobre aquest usuari }
-        - { in: query, name: action, schema: { type: string, enum: [block, unblock] } }
+        - { in: query, name: action, schema: { type: string, enum: [block, unblock, warning] } }
         - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
         - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 50, default: 20 }, description: Els valors més grans de 50 es limiten a 50 }
       responses:
@@ -2164,11 +2165,11 @@ components:
         reason: { type: string, minLength: 1, maxLength: 500, description: Motiu (sense espais als extrems), example: Insults reiterats al xat }
     ModerationAction:
       type: object
-      description: Una entrada del registre de moderació (#324). Mai inclou el correu.
+      description: Una entrada del registre de moderació (#324). Mai inclou el correu. En un avís (warning), reason és el text de l'avís.
       required: [id, action, reason, at, admin, user]
       properties:
         id: { type: string }
-        action: { type: string, enum: [block, unblock] }
+        action: { type: string, enum: [block, unblock, warning] }
         reason: { type: string }
         at: { type: string, format: date-time }
         admin: { $ref: '#/components/schemas/ModerationPerson' }

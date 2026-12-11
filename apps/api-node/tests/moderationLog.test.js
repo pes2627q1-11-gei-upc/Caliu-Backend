@@ -5,6 +5,7 @@ import User from '../src/models/User.js';
 import Session from '../src/models/Session.js';
 import DeviceToken from '../src/models/DeviceToken.js';
 import AccioModeracio, { MODERATION_ACTIONS } from '../src/models/AccioModeracio.js';
+import Warning from '../src/models/Warning.js';
 import { moderationEntry, parseModerationLogQuery } from '../src/domain/moderation.js';
 import app from '../src/app.js';
 
@@ -72,7 +73,7 @@ describe('#324 model AccioModeracio', () => {
   it('desa qui, a qui, quan i el motiu a la col·lecció accionsModeracio', () => {
     expect(AccioModeracio.collection.collectionName).toBe('accionsModeracio');
     expect(new AccioModeracio(valid).validateSync()).toBeUndefined();
-    expect(MODERATION_ACTIONS).toEqual(['block', 'unblock']);
+    expect(MODERATION_ACTIONS).toEqual(['block', 'unblock', 'warning']);
   });
 
   it.each(['action', 'admin', 'user', 'reason', 'at'])('el camp %s és obligatori', (field) => {
@@ -82,7 +83,9 @@ describe('#324 model AccioModeracio', () => {
 
   it('rebutja accions desconegudes i motius massa llargs', () => {
     expect(new AccioModeracio({ ...valid, action: 'ban' }).validateSync()?.errors.action).toBeDefined();
-    expect(new AccioModeracio({ ...valid, reason: 'x'.repeat(501) }).validateSync()?.errors.reason).toBeDefined();
+    // Fins a 1000 caràcters, el màxim del text d'un avís (#323).
+    expect(new AccioModeracio({ ...valid, action: 'warning', reason: 'x'.repeat(1000) }).validateSync()).toBeUndefined();
+    expect(new AccioModeracio({ ...valid, reason: 'x'.repeat(1001) }).validateSync()?.errors.reason).toBeDefined();
   });
 });
 
@@ -148,6 +151,47 @@ describe('#324 cada acció queda registrada', () => {
   });
 });
 
+describe('#324 enviar un avís (#323) també queda registrat', () => {
+  const warn = (body = { text: '  Recorda respectar les normes del xat  ' }) => asAdmin(
+    request(app).post(`/users/${TARGET_ID}/warnings`).send(body),
+  );
+  beforeEach(() => {
+    jest.spyOn(User, 'exists').mockImplementation(async ({ _id }) => (users[String(_id)] ? { _id } : null));
+    jest.spyOn(Warning, 'create').mockImplementation(async (data) => ({ _id: 'avis', ...data }));
+  });
+
+  it('registra l\'avís, amb el text com a motiu, abans de crear-lo', async () => {
+    expect((await warn()).status).toBe(201);
+    expect(entries).toEqual([{
+      _id: ENTRY_ID, action: 'warning', admin: ADMIN_ID, user: TARGET_ID,
+      reason: 'Recorda respectar les normes del xat', at: expect.any(Date),
+    }]);
+    expect(AccioModeracio.create.mock.invocationCallOrder[0]).toBeLessThan(Warning.create.mock.invocationCallOrder[0]);
+  });
+
+  it('si no es pot crear l\'avís, l\'entrada s\'esborra i es respon 500', async () => {
+    Warning.create.mockRejectedValue(new Error('mongo caigut'));
+    expect((await warn()).status).toBe(500);
+    expect(entries).toEqual([]);
+  });
+
+  it('si no es pot registrar, no s\'envia l\'avís', async () => {
+    AccioModeracio.create.mockRejectedValue(new Error('mongo caigut'));
+    expect((await warn()).status).toBe(500);
+    expect(Warning.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['un destinatari inexistent', () => { delete users[TARGET_ID]; return warn(); }, 404],
+    ['un text buit', () => warn({ text: '  ' }), 400],
+    ['un usuari normal', () => { users[ADMIN_ID].role = 'user'; return warn(); }, 403],
+  ])('amb %s no s\'escriu res al registre', async (_label, action, status) => {
+    expect((await action()).status).toBe(status);
+    expect(AccioModeracio.create).not.toHaveBeenCalled();
+    expect(Warning.create).not.toHaveBeenCalled();
+  });
+});
+
 describe('#324 paràmetres del registre', () => {
   it('per defecte, primera pàgina de 20 sense filtres', () => {
     expect(parseModerationLogQuery({}, MODERATION_ACTIONS)).toEqual({ filter: {}, page: 1, limit: 20, skip: 0 });
@@ -163,6 +207,7 @@ describe('#324 paràmetres del registre', () => {
     [{ userId: [TARGET_ID, TARGET_ID] }],
     [{ userId: { $ne: null } }],
     [{ action: 'ban' }],
+    [{ action: ['block', 'warning'] }],
     [{ page: '0' }],
     [{ limit: '-1' }],
     [{ sort: 'at' }],

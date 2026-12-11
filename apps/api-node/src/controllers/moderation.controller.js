@@ -3,13 +3,14 @@ import User from '../models/User.js';
 import Session from '../models/Session.js';
 import DeviceToken from '../models/DeviceToken.js';
 import AccioModeracio, { MODERATION_ACTIONS } from '../models/AccioModeracio.js';
+import { withModerationLog } from '../services/moderationLog.js';
 import { httpError } from '../domain/httpError.js';
 import {
   moderatedUser, moderationEntry, parseModerationLogQuery, validateReason,
 } from '../domain/moderation.js';
 import { CLOSE } from '../sockets/realtime.js';
 
-// Bloquejar i desbloquejar usuaris (#322) i registre de moderació (#324), HU #235.
+// Bloquejar i desbloquejar usuaris (#322) i consulta del registre de moderació (#324), HU #235.
 // Les rutes ja passen per requireAuth i requireAdmin.
 
 export function validateTarget(req, _res, next) {
@@ -25,32 +26,12 @@ async function notUpdated(id, explain) {
   return user ? explain(user) : httpError(404, 'Usuari no trobat', 'USER_NOT_FOUND');
 }
 
-async function discard(entry) {
-  try {
-    await AccioModeracio.deleteOne({ _id: entry._id });
-  } catch (err) {
-    console.error('Moderació: no s’ha pogut esborrar una entrada del registre d’una acció no aplicada', err.name);
-  }
-}
-
-// Cada acció queda registrada (#324). Sense transaccions (MongoDB pot ser standalone), l'ordre és: primer el
-// registre i després el canvi. Si el canvi no s'aplica (404, 409 o error), l'entrada s'esborra. Així no hi pot
-// haver mai un bloqueig sense registrar; com a molt, si també fallés aquest esborrat, una entrada de més.
+// Registra l'acció i l'aplica (vegeu withModerationLog). Si no s'aplica, s'explica per què (404 o 409).
 async function moderate(req, action, apply, explain) {
   const reason = validateReason(req.body);
   const { id } = req.params;
-  const entry = await AccioModeracio.create({ action, admin: req.user._id, user: id, reason, at: new Date() });
-  let user;
-  try {
-    user = await apply(id, entry);
-  } catch (err) {
-    await discard(entry);
-    throw err;
-  }
-  if (!user) {
-    await discard(entry);
-    throw await notUpdated(id, explain);
-  }
+  const user = await withModerationLog({ action, admin: req.user._id, user: id, reason }, (entry) => apply(id, entry));
+  if (!user) throw await notUpdated(id, explain);
   return user;
 }
 
