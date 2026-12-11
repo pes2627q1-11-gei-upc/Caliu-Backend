@@ -887,7 +887,18 @@ exports = async function (options) {
   const now = new Date();
   const day = isoDay(now);
   const runLog = createRunLog(now, forced);
-  const state = await stateCol.findOne({ _id: STATE_ID });
+  let state;
+  try {
+    state = await stateCol.findOne({ _id: STATE_ID });
+  } catch (err) {
+    // Sense l'estat no se sap si avui ja s'ha fet: no es crida l'API ni es desa res (la BD no respon), però
+    // queda la línia d'error i un resum `failed` als logs, amb zero peticions.
+    const lastError = String((err && err.message) || err).slice(0, 500);
+    logError(runLog, "estat", `no s'ha pogut llegir l'estat de la sincronització: ${lastError}`, null,
+      "La ingesta s'atura sense cridar l'API.");
+    logSummary(buildSummary(runLog, day, null, { status: "failed", motiu: lastError }));
+    throw err;
+  }
   if (!forced) {
     const skip = skipReason(state, now);
     if (skip) {

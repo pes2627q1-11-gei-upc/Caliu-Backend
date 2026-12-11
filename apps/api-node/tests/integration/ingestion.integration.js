@@ -86,9 +86,11 @@ const codes = (items) => items.map((e) => e.code).sort(byText);
 const listEvents = async (query = {}) => (await request(app).get('/events').query({ limit: 100, ...query }).expect(200)).body;
 const eventByCode = (code) => Event.findOne({ code }).lean();
 
-const savedSecret = process.env.JWT_SECRET;
+const TERMS = 'test-v1';
+const savedEnv = { JWT_SECRET: process.env.JWT_SECRET, TERMS_VERSION: process.env.TERMS_VERSION };
 beforeAll(async () => {
   process.env.JWT_SECRET = 'caliu-ingestion-integration-test-secret-32b';
+  process.env.TERMS_VERSION = TERMS;
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
 }, 15000);
 beforeEach(async () => {
@@ -108,8 +110,10 @@ afterEach(() => {
 afterAll(async () => {
   if (mongoose.connection.readyState === 1) await mongoose.connection.dropDatabase();
   await mongoose.disconnect();
-  if (savedSecret === undefined) delete process.env.JWT_SECRET;
-  else process.env.JWT_SECRET = savedSecret;
+  for (const [name, value] of Object.entries(savedEnv)) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
 });
 
 describe('#293 ingesta amb dades simulades de l’Agenda Cultural', () => {
@@ -214,7 +218,7 @@ describe('#293 ingesta amb dades simulades de l’Agenda Cultural', () => {
   it('una nova sincronització actualitza el mateix document sense trencar els preferits', async () => {
     await sync([AGENDA]);
     const credentials = { email: 'qa@example.cat', password: `qa-${randomUUID()}` }; // contrasenya d'un sol ús
-    let { token } = (await request(app).post('/auth/register').send({ username: 'qa_ingesta', ...credentials }).expect(201)).body;
+    let { token } = (await request(app).post('/auth/register').send({ username: 'qa_ingesta', ...credentials, acceptedTermsVersion: TERMS }).expect(201)).body;
     const auth = (req) => req.auth(token, { type: 'bearer' });
     const expo = await eventByCode('2026100800007');
     const migas = await eventByCode('2026120300009');

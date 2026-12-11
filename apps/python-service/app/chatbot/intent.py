@@ -17,6 +17,7 @@ from app.chatbot.catalog import (
     fold,
 )
 from app.chatbot.config import DEFAULT_MODEL, gemini_timeout_ms
+from app.chatbot.gemini_client import is_quota_error, thinking_config
 
 FUNCTION_NAME = "aplicar_filtres_esdeveniments"
 MAX_MESSAGE_LENGTH = 500
@@ -97,6 +98,11 @@ class IntentExtractionError(Exception):
     pass
 
 
+# Quota de Gemini esgotada en extreure els filtres (#361): la crida de la resposta també fallaria.
+class IntentQuotaError(IntentExtractionError):
+    pass
+
+
 @dataclass
 class EventFilters:
     from_: datetime | None = None
@@ -109,6 +115,8 @@ class EventFilters:
     audience: str | None = None
     max_price: float | None = None  # 0 = només gratuïts
     itinerary: bool = False  # l'usuari demana un pla de passos encadenats (#140), no un filtre
+    # La quota de Gemini s'ha esgotat en extreure els filtres (#361): no es torna a cridar per a la resposta.
+    gemini_unavailable: bool = False
 
     def is_empty(self) -> bool:
         return (
@@ -296,6 +304,7 @@ def _call_args(response) -> dict:
 def extract_filters(message: str, now: datetime | None = None, client=None, model: str | None = None) -> EventFilters:
     now = (now or datetime.now(TZ)).astimezone(TZ)
     client = client or _default_client()
+    model = model or os.environ.get("GEMINI_MODEL", "").strip() or DEFAULT_MODEL
     config = {
         "system_instruction": build_system_instruction(now),
         "tools": [{"function_declarations": [FUNCTION_DECLARATION]}],
@@ -304,12 +313,14 @@ def extract_filters(message: str, now: datetime | None = None, client=None, mode
         },
         "temperature": 0,
     }
+    # Sense nivell explícit, un model Gemini 3 pensa tant com vol: extreure filtres no ho necessita (#361).
+    thinking = thinking_config(model)
+    if thinking:
+        config["thinking_config"] = thinking
     try:
-        response = client.models.generate_content(
-            model=model or os.environ.get("GEMINI_MODEL", "").strip() or DEFAULT_MODEL,
-            contents=message,
-            config=config,
-        )
+        response = client.models.generate_content(model=model, contents=message, config=config)
     except Exception as exc:
+        if is_quota_error(exc):
+            raise IntentQuotaError("Quota de Gemini esgotada") from exc
         raise IntentExtractionError(f"Error en cridar Gemini: {exc}") from exc
     return normalize_filters(_call_args(response), now)
