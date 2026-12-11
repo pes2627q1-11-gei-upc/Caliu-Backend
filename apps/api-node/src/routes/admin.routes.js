@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { noStore, requireAdmin, requireAuth } from '../middlewares/auth.js';
 import {
-  blockUser, listModerationActions, unblockUser, validateTarget,
+  blockUser, listModerationActions, listUserModerationActions, unblockUser, validateTarget,
 } from '../controllers/moderation.controller.js';
 import { listUsers } from '../controllers/adminUsers.controller.js';
 
@@ -13,6 +13,7 @@ router.use(noStore, requireAuth, requireAdmin);
 router.get('/users', listUsers); // #332
 router.post('/users/:id/block', validateTarget, blockUser); // #322
 router.post('/users/:id/unblock', validateTarget, unblockUser); // #322
-router.get('/moderation-actions', listModerationActions); // #324
+router.get('/users/:id/moderation-actions', validateTarget, listUserModerationActions); // #333
+router.get('/moderation-actions', listModerationActions); // #324, filtres de #333
 
 export default router;

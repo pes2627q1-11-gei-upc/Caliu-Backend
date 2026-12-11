@@ -27,26 +27,50 @@ export function moderatedUser(user) {
   };
 }
 
-// Paràmetres de GET /admin/moderation-actions (#324). Mateixa paginació que GET /users/search.
-const LOG_PARAMS = ['userId', 'action', 'page', 'limit'];
+// Paràmetres de GET /admin/moderation-actions (#324) i de l'historial d'un usuari (#333). Mateixa paginació que
+// GET /users/search. Filtres: usuari afectat, administrador, tipus d'acció i interval de dates.
+const LOG_PARAMS = ['userId', 'adminId', 'action', 'from', 'to', 'page', 'limit'];
 const LOG_DEFAULT_LIMIT = 20;
 const LOG_MAX_LIMIT = 50;
+const DAY_MS = 24 * 60 * 60 * 1000;
+// Una data (2026-12-09) o una data i hora ISO 8601 amb zona (2026-12-09T10:00:00Z, ...+01:00).
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
 
-export function parseModerationLogQuery(query, actions) {
-  if (Object.keys(query).some((key) => !LOG_PARAMS.includes(key))) throw invalid('Paràmetres no vàlids');
-  const filter = {};
-  if (query.userId !== undefined) {
-    if (typeof query.userId !== 'string' || !mongoose.isObjectIdOrHexString(query.userId)) {
-      throw invalid('Paràmetre "userId" invàlid');
-    }
-    // Valors nous, no els de la consulta: cap objecte de l'usuari pot arribar a MongoDB com a operador.
-    filter.user = new mongoose.Types.ObjectId(String(query.userId));
+// Valors nous, no els de la consulta: cap objecte de l'usuari pot arribar a MongoDB com a operador.
+function objectIdParam(value, name) {
+  if (typeof value !== 'string' || !mongoose.isObjectIdOrHexString(value)) throw invalid(`Paràmetre "${name}" invàlid`);
+  return new mongoose.Types.ObjectId(String(value));
+}
+
+// `to` amb només la data inclou tot aquell dia (UTC).
+function dateParam(value, name, endOfDay) {
+  const dateOnly = typeof value === 'string' && DATE_ONLY.test(value);
+  if (!dateOnly && !(typeof value === 'string' && DATE_TIME.test(value))) {
+    throw invalid(`Paràmetre "${name}" invàlid (data ISO 8601, p. ex. 2026-12-09 o 2026-12-09T10:00:00Z)`);
   }
+  const ms = Date.parse(dateOnly ? `${value}T00:00:00Z` : value);
+  if (Number.isNaN(ms)) throw invalid(`Paràmetre "${name}" invàlid`);
+  return new Date(dateOnly && endOfDay ? ms + DAY_MS - 1 : ms);
+}
+
+// `fixed.user`: l'usuari ja ve del camí (GET /admin/users/:id/moderation-actions), així que no s'accepta userId.
+export function parseModerationLogQuery(query, actions, fixed = {}) {
+  const allowed = fixed.user ? LOG_PARAMS.filter((key) => key !== 'userId') : LOG_PARAMS;
+  if (Object.keys(query).some((key) => !allowed.includes(key))) throw invalid('Paràmetres no vàlids');
+  const filter = {};
+  if (fixed.user) filter.user = objectIdParam(fixed.user, 'id');
+  else if (query.userId !== undefined) filter.user = objectIdParam(query.userId, 'userId');
+  if (query.adminId !== undefined) filter.admin = objectIdParam(query.adminId, 'adminId');
   if (query.action !== undefined) {
     const action = actions.find((candidate) => candidate === query.action);
     if (!action) throw invalid(`Paràmetre "action" invàlid (${actions.join(', ')})`);
     filter.action = action;
   }
+  const from = query.from === undefined ? null : dateParam(query.from, 'from', false);
+  const to = query.to === undefined ? null : dateParam(query.to, 'to', true);
+  if (from && to && from > to) throw invalid('"from" ha de ser anterior a "to"');
+  if (from || to) filter.at = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
   const page = query.page === undefined ? 1 : parsePositiveInt(query.page, 'page');
   const limit = Math.min(query.limit === undefined ? LOG_DEFAULT_LIMIT : parsePositiveInt(query.limit, 'limit'), LOG_MAX_LIMIT);
   return { filter, page, limit, skip: (page - 1) * limit };
