@@ -16,6 +16,91 @@ servers:
     description: API de Caliu a Render
 
 paths:
+  /auth/login:
+    post:
+      summary: Obre una sessió amb correu o nom d'usuari i contrasenya
+      description: |
+        Envia exactament un dels camps `identifier` o `email`, a més de `password`.
+        Si `identifier` conté `@`, es normalitza com a correu (espais externs i majúscules);
+        altrament, es normalitza com a username (espais externs i Unicode NFC) i es compara
+        amb USERNAME_COLLATION (locale ca, strength 2, normalization true): sense distingir
+        majúscules, però distingint accents. `email` es conserva per compatibilitat amb l'APK
+        i només accepta correus. Els comptes antics sense username només poden entrar amb el correu.
+        Un compte inexistent i una contrasenya incorrecta retornen el mateix 401;
+        també es compara amb bcrypt quan no existeix el compte. Comparteix authLimiter amb el registre.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [password]
+              oneOf:
+                - required: [identifier]
+                - required: [email]
+              properties:
+                identifier:
+                  type: string
+                  description: Correu vàlid o username de 3 a 30 lletres, números, punts, guions o guions baixos.
+                email:
+                  type: string
+                  format: email
+                  description: Camp antic, alternatiu a identifier.
+                password:
+                  type: string
+                  format: password
+                  minLength: 8
+                  description: Com a màxim 72 bytes UTF-8, sense caràcters de control.
+            examples:
+              username:
+                value: { identifier: 'Núria_42', password: 'Contrasenya-de-prova-42' }
+              correu:
+                value: { identifier: 'persona@example.cat', password: 'Contrasenya-de-prova-42' }
+              apk:
+                value: { email: 'persona@example.cat', password: 'Contrasenya-de-prova-42' }
+      responses:
+        '200':
+          description: Sessió oberta. Resposta amb Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user, token, tokenType, expiresIn]
+                properties:
+                  user: { $ref: '#/components/schemas/User' }
+                  token: { type: string }
+                  tokenType: { type: string, enum: [Bearer] }
+                  expiresIn: { type: integer, description: Durada del token en segons }
+        '400':
+          description: Dades no vàlides, camps desconeguts, tots dos camps d'identitat o cap.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Credencials incorrectes, tant si el compte no existeix com si la contrasenya no coincideix.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: 'Credencials incorrectes' }
+        '403':
+          description: |
+            El compte està bloquejat (#322). Només es diu si la contrasenya és correcta i no es crea cap sessió.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: El compte està bloquejat, code: ACCOUNT_BLOCKED }
+        '429':
+          description: Massa intents; torna-ho a provar més tard.
+          headers:
+            Retry-After:
+              schema: { type: integer }
+              description: Segons abans de tornar-ho a provar.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500':
+          description: Error intern del servidor.
   /auth/terms:
     get:
       summary: Consulta la versió vigent i el document de termes
@@ -532,41 +617,6 @@ paths:
                         target: { type: integer, minimum: 1 }
                         progress: { type: integer, minimum: 0 }
                         unlocked: { type: boolean }
-  /auth/login:
-    post:
-      summary: Inicia sessió
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [email, password]
-              properties:
-                email: { type: string }
-                password: { type: string }
-      responses:
-        '200':
-          description: Sessió nova
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  user: { $ref: '#/components/schemas/User' }
-                  token: { type: string }
-                  tokenType: { type: string, example: Bearer }
-                  expiresIn: { type: integer, description: Segons de validesa del token }
-        '400': { description: Petició invàlida }
-        '401': { description: Credencials incorrectes }
-        '403':
-          description: |
-            El compte està bloquejat (#322). Només es diu si la contrasenya és correcta i no es crea cap sessió.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-              example: { error: El compte està bloquejat, code: ACCOUNT_BLOCKED }
-        '429': { description: Massa intents }
   /auth/forgot-password:
     post:
       summary: Demana un codi de recuperació
@@ -2037,6 +2087,128 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /share-links:
+    post:
+      summary: Crea un enllaç compartit amb una llista d'esdeveniments
+      description: |
+        Exportar esdeveniments en un enllaç compartible (#341, HU 238). L'app envia els esdeveniments triats i rep
+        un únic enllaç públic per compartir-los.
+        - `eventIds`: d'1 a 50 identificadors d'esdeveniment, sense repetir (sense distingir majúscules).
+        - Els esdeveniments que no existeixen es descarten; `eventIds` de la resposta són els desats, en l'ordre
+          demanat. Si no n'existeix cap, 404.
+        - `code` és aleatori (10 caràcters `A-Z a-z 0-9 - _`) i `url` és `<PUBLIC_SHARE_BASE_URL>/s/<code>` (si
+          no està definida, la URL pública de l'API).
+        - Es desa qui l'ha creat només per control d'abusos: no es retorna mai ni surt a la consulta pública (RNF-12).
+        - Màxim 10 enllaços per minut i usuari (`RATE_LIMITED`).
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [eventIds]
+              properties:
+                eventIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  uniqueItems: true
+                  items: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
+            example: { eventIds: ["6710f1c2a1b2c3d4e5f60718", "6710f1c2a1b2c3d4e5f60740"] }
+      responses:
+        '201':
+          description: Enllaç creat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShareLink' }
+        '400':
+          description: Cos no vàlid. Amb `code` `INVALID_EVENT_IDS`, la llista és buida, té més de 50 elements, repetits o identificadors no vàlids.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Cal una sessió vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Cap dels esdeveniments existeix (`code` `EVENTS_NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Massa enllaços en poc temps (`code` `RATE_LIMITED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: No s'ha trobat cap codi lliure; es pot tornar a provar (`code` `SHARE_CODE_UNAVAILABLE`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /share-links/{code}:
+    get:
+      summary: Consulta pública d'un enllaç compartit
+      description: |
+        Consulta pública d'un enllaç compartit (#342, HU 238), sense sessió. La fan servir la pàgina pública
+        `/s/{code}` (#344) i l'app en obrir l'enllaç (#346).
+        - Els esdeveniments van en l'ordre de l'enllaç, amb dades públiques: no surt qui ha creat l'enllaç ni cap
+          dada de contacte de l'esdeveniment (RNF-12).
+        - `status`: `upcoming` si encara no ha acabat; `past` si ja ha acabat (segons la data de fi); `missing` si
+          s'ha esborrat (llavors només porta `id` i `status`).
+        - `address`, `officialUrl` (enllaç oficial de l'agenda) i `imageUrl` (primera imatge) només hi són si
+          l'esdeveniment en té.
+        - El títol es tradueix amb `lang` o `Accept-Language` si hi ha traducció vigent, com a `GET /events/{id}`.
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]{10}$' }
+        - $ref: '#/components/parameters/EventLanguage'
+        - $ref: '#/components/parameters/EventAcceptLanguage'
+      responses:
+        '200':
+          description: Enllaç amb els seus esdeveniments
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicShareLink' }
+        '400':
+          description: Paràmetre `lang` no vàlid
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: L'enllaç no existeix (`code` `SHARE_LINK_NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /s/{code}:
+    get:
+      summary: Pàgina web pública d'un enllaç compartit
+      description: |
+        Pàgina HTML que s'obre amb l'enllaç compartit (#344, HU 238), sense sessió i sense JavaScript. Mostra el títol,
+        la data, la ubicació i l'enllaç oficial de cada esdeveniment, i indica els que ja han passat o ja no existeixen.
+        No surt cap dada de qui l'ha compartit (RNF-12). L'idioma és el de `lang` o `Accept-Language` (`ca`, `es` o
+        `en`); si no n'hi ha cap d'admès, català. Les mateixes dades en JSON: `GET /share-links/{code}`.
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]{10}$' }
+        - $ref: '#/components/parameters/EventLanguage'
+        - $ref: '#/components/parameters/EventAcceptLanguage'
+      responses:
+        '200':
+          description: Pàgina amb els esdeveniments
+          content: { text/html: { schema: { type: string } } }
+        '404':
+          description: Pàgina que explica que l'enllaç no existeix
+          content: { text/html: { schema: { type: string } } }
+        '500':
+          description: Pàgina que demana tornar-ho a provar més tard
+          content: { text/html: { schema: { type: string } } }
   /admin/users/{id}/block:
     post:
       summary: Bloqueja un usuari
@@ -2150,6 +2322,58 @@ components:
       properties:
         error: { type: string }
         code: { type: string, description: "Codi estable per a l'app, quan l'error en té (p. ex. ADMIN_REQUIRED, ACCOUNT_BLOCKED)" }
+    ShareLink:
+      type: object
+      description: Enllaç compartit acabat de crear (#341).
+      required: [code, url, eventIds, createdAt]
+      properties:
+        code: { type: string, pattern: '^[A-Za-z0-9_-]{10}$' }
+        url: { type: string, format: uri, description: "URL per compartir: <PUBLIC_SHARE_BASE_URL>/s/<code>" }
+        eventIds: { type: array, items: { type: string }, description: Esdeveniments desats, en l'ordre demanat }
+        createdAt: { type: string, format: date-time }
+      example:
+        code: "k3Z9_qWm-A"
+        url: "https://caliu-api.onrender.com/s/k3Z9_qWm-A"
+        eventIds: ["6710f1c2a1b2c3d4e5f60718", "6710f1c2a1b2c3d4e5f60740"]
+        createdAt: "2026-12-07T10:00:00.000Z"
+    PublicShareLink:
+      type: object
+      description: Enllaç compartit tal com es veu públicament (#342). Sense dades personals.
+      required: [code, createdAt, events]
+      properties:
+        code: { type: string }
+        createdAt: { type: string, format: date-time }
+        events:
+          type: array
+          items: { $ref: '#/components/schemas/PublicShareEvent' }
+      example:
+        code: "k3Z9_qWm-A"
+        createdAt: "2026-12-07T10:00:00.000Z"
+        events:
+          - id: "6710f1c2a1b2c3d4e5f60718"
+            title: "Concert de Sant Esteve"
+            startDate: "2026-12-26T18:00:00.000Z"
+            endDate: "2026-12-26T20:00:00.000Z"
+            municipality: "Girona"
+            address: "Plaça del Vi, 1"
+            officialUrl: "https://agenda.cultura.gencat.cat/..."
+            imageUrl: "https://agenda.cultura.gencat.cat/.../imatge.jpg"
+            status: upcoming
+          - { id: "6710f1c2a1b2c3d4e5f60740", status: missing }
+    PublicShareEvent:
+      type: object
+      description: Esdeveniment d'un enllaç compartit. Si `status` és `missing`, només porta `id` i `status`.
+      required: [id, status]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        startDate: { type: string, format: date-time }
+        endDate: { type: string, format: date-time }
+        municipality: { type: string }
+        address: { type: string }
+        officialUrl: { type: string }
+        imageUrl: { type: string }
+        status: { type: string, enum: [upcoming, past, missing] }
     EventChat:
       type: object
       description: Sala de xat d'un esdeveniment (#253).

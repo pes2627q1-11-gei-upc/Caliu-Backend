@@ -93,7 +93,12 @@ El repositori és públic: **mai** pugeu `.env`, claus d’Atlas ni API keys.
 
 ## Contracte API
 
-El login compara contrasenyes amb bcrypt (cost 12), també quan el correu no existeix:
+`POST /auth/login` accepta `identifier` (correu o nom d'usuari) i `password`.
+Els noms d'usuari es comparen sense distingir majúscules. Per compatibilitat amb l'APK,
+també s'accepta `email` en lloc d'`identifier`; cal enviar exactament un dels dos camps.
+Els comptes antics sense nom d'usuari poden continuar entrant amb el correu.
+
+El login compara contrasenyes amb bcrypt (cost 12), també quan el compte no existeix:
 el hash de farciment es genera una sola vegada per procés abans d'acceptar peticions,
 amb dades aleatòries. No correspon a cap compte ni requereix configuració o secrets nous.
 Les consultes de preferits, xat i autenticació validen els identificadors abans de MongoDB.
