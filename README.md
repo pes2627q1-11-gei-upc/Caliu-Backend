@@ -134,6 +134,8 @@ cd apps/api-node
 MONGO_URI=... npm run users:role -- correu@example.cat admin
 ```
 
+Un administrador pot bloquejar i desbloquejar comptes (#322) amb `POST /admin/users/:id/block` i `POST /admin/users/:id/unblock`, sempre amb un motiu (`{ "reason": "…" }`, fins a 500 caràcters). En bloquejar, tots els tokens del compte deixen de valer a l'instant, se n'esborren les sessions i els dispositius de notificacions, i els seus WebSockets es tanquen amb el codi `4005`. Mentre estigui bloquejat, el login respon `403` amb el codi `ACCOUNT_BLOCKED` (només si la contrasenya és correcta), i el login amb Google també. Cap administrador es pot bloquejar, tampoc un mateix.
+
 ## Stack
 
 | Peça | Tecnologia |
@@ -184,6 +186,13 @@ A cada PR cap a `development` o `main`, la CI executa automàticament `test-node
 ```bash
 cd apps/api-node
 TEST_MONGO_URI=mongodb://127.0.0.1:27017/caliu_events_integration_test npm run test:ingestion:integration
+```
+
+`test-node` també prova la moderació d'usuaris amb MongoDB real (HU #235): rols, bloqueig i invalidació de sessions.
+
+```bash
+cd apps/api-node
+TEST_MONGO_URI=mongodb://127.0.0.1:27017/caliu_moderation_integration_test npm run test:moderation:integration
 ```
 
 ## Com treballem

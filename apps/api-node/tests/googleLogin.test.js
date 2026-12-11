@@ -127,3 +127,12 @@ it('només vincula si el compte no té cap altre sub de Google i respon 409 si j
   expect(link.mock.calls[0][1]).toEqual({ $set: { googleSubject: claims.sub } });
   expect(Session.create).not.toHaveBeenCalled();
 });
+
+it('un compte bloquejat (#322) no pot entrar amb Google ni rep cap sessió', async () => {
+  User.findOne.mockResolvedValue({ ...account, block: { reason: 'Spam', at: new Date(), by: account._id } });
+  const res = await login();
+  expect(res.status).toBe(403);
+  expect(res.body).toEqual({ error: 'El compte està bloquejat', code: 'ACCOUNT_BLOCKED' });
+  expect(res.body).not.toHaveProperty('token');
+  expect(Session.create).not.toHaveBeenCalled();
+});

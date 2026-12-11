@@ -16,7 +16,8 @@ export async function authenticateAccessToken(token) {
   const userId = String(payload.sub);
   const jti = String(payload.jti);
   const user = await User.findById(userId).lean();
-  if (!user || (user.sessionVersion ?? 0) !== (payload.sessionVersion ?? 0)) return null;
+  // Un compte bloquejat (#322) no té cap sessió vàlida, encara que la neteja de sessions hagués fallat.
+  if (!user || user.block || (user.sessionVersion ?? 0) !== (payload.sessionVersion ?? 0)) return null;
   const session = await Session.exists({
     jti, userId, expiresAt: { $gt: new Date() },
   });

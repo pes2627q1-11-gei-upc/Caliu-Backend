@@ -12,6 +12,7 @@
     "test:integration": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --testRegex=users.integration.js$",
     "test:messages:integration": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --testRegex=eventMessages.integration.js$",
     "test:ingestion:integration": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --testRegex=ingestion.integration.js$ --testRegex=eventUpsert.integration.js$",
+    "test:moderation:integration": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --testRegex=moderation.integration.js$",
     "test:share-links:integration": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --testRegex=shareLinks.integration.js$",
     "test:translations:integration": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --testRegex=eventTranslations.integration.js$",
     "users:audit": "node src/scripts/auditUsers.js",
