@@ -1,6 +1,7 @@
 import { jest } from '@jest/globals';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
 import User from '../src/models/User.js';
 import Session from '../src/models/Session.js';
 import DeviceToken from '../src/models/DeviceToken.js';
@@ -199,7 +200,7 @@ describe('#324 paràmetres del registre', () => {
 
   it('filtra per usuari i acció i limita la mida de pàgina a 50', () => {
     expect(parseModerationLogQuery({ userId: TARGET_ID.toUpperCase(), action: 'unblock', page: '3', limit: '500' }, MODERATION_ACTIONS))
-      .toEqual({ filter: { user: TARGET_ID, action: 'unblock' }, page: 3, limit: 50, skip: 100 });
+      .toEqual({ filter: { user: new mongoose.Types.ObjectId(TARGET_ID), action: 'unblock' }, page: 3, limit: 50, skip: 100 });
   });
 
   it.each([
@@ -244,7 +245,8 @@ describe('#324 GET /admin/moderation-actions', () => {
       }],
       page: 2, limit: 20, total: 21,
     });
-    expect(AccioModeracio.find).toHaveBeenCalledWith({ user: TARGET_ID });
+    // Un ObjectId nou, no el text de la consulta (#324, S5147).
+    expect(AccioModeracio.find).toHaveBeenCalledWith({ user: new mongoose.Types.ObjectId(TARGET_ID) });
     expect(chain.sort).toHaveBeenCalledWith({ at: -1, _id: -1 });
     expect(chain.skip).toHaveBeenCalledWith(20);
     expect(chain.limit).toHaveBeenCalledWith(20);

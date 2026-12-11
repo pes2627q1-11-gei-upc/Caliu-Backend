@@ -39,11 +39,13 @@ export function parseModerationLogQuery(query, actions) {
     if (typeof query.userId !== 'string' || !mongoose.isObjectIdOrHexString(query.userId)) {
       throw invalid('Paràmetre "userId" invàlid');
     }
-    filter.user = query.userId.toLowerCase();
+    // Valors nous, no els de la consulta: cap objecte de l'usuari pot arribar a MongoDB com a operador.
+    filter.user = new mongoose.Types.ObjectId(String(query.userId));
   }
   if (query.action !== undefined) {
-    if (!actions.includes(query.action)) throw invalid(`Paràmetre "action" invàlid (${actions.join(', ')})`);
-    filter.action = query.action;
+    const action = actions.find((candidate) => candidate === query.action);
+    if (!action) throw invalid(`Paràmetre "action" invàlid (${actions.join(', ')})`);
+    filter.action = action;
   }
   const page = query.page === undefined ? 1 : parsePositiveInt(query.page, 'page');
   const limit = Math.min(query.limit === undefined ? LOG_DEFAULT_LIMIT : parsePositiveInt(query.limit, 'limit'), LOG_MAX_LIMIT);
