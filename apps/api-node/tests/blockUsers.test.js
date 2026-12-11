@@ -6,6 +6,7 @@ import { WebSocket } from 'ws';
 import User from '../src/models/User.js';
 import Session from '../src/models/Session.js';
 import DeviceToken from '../src/models/DeviceToken.js';
+import AccioModeracio from '../src/models/AccioModeracio.js';
 import { authRateLimitStore } from '../src/middlewares/authRateLimit.js';
 import { authenticateAccessToken } from '../src/middlewares/auth.js';
 import { MAX_REASON_LENGTH, moderatedUser, validateReason } from '../src/domain/moderation.js';
@@ -52,6 +53,9 @@ beforeEach(() => {
   jest.spyOn(Session, 'exists').mockResolvedValue({ _id: 'session' });
   jest.spyOn(Session, 'deleteMany').mockResolvedValue({ deletedCount: 2 });
   jest.spyOn(DeviceToken, 'deleteMany').mockResolvedValue({ deletedCount: 1 });
+  // Registre de moderació (#324): es prova a tests/moderationLog.test.js.
+  jest.spyOn(AccioModeracio, 'create').mockImplementation(async (data) => ({ _id: 'entrada', ...data }));
+  jest.spyOn(AccioModeracio, 'deleteOne').mockResolvedValue({ deletedCount: 1 });
   jest.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(() => {

@@ -1,4 +1,6 @@
+import mongoose from 'mongoose';
 import { invalid, validateFields } from './userValidation.js';
+import { parsePositiveInt } from './userSearch.js';
 
 // Moderació d'usuaris (HU #235). Motiu obligatori per bloquejar i desbloquejar (#322).
 export const MAX_REASON_LENGTH = 500;
@@ -22,5 +24,41 @@ export function moderatedUser(user) {
     block: user.block
       ? { reason: user.block.reason, at: new Date(user.block.at).toISOString(), by: String(user.block.by) }
       : null,
+  };
+}
+
+// Paràmetres de GET /admin/moderation-actions (#324). Mateixa paginació que GET /users/search.
+const LOG_PARAMS = ['userId', 'action', 'page', 'limit'];
+const LOG_DEFAULT_LIMIT = 20;
+const LOG_MAX_LIMIT = 50;
+
+export function parseModerationLogQuery(query, actions) {
+  if (Object.keys(query).some((key) => !LOG_PARAMS.includes(key))) throw invalid('Paràmetres no vàlids');
+  const filter = {};
+  if (query.userId !== undefined) {
+    if (typeof query.userId !== 'string' || !mongoose.isObjectIdOrHexString(query.userId)) {
+      throw invalid('Paràmetre "userId" invàlid');
+    }
+    filter.user = query.userId.toLowerCase();
+  }
+  if (query.action !== undefined) {
+    if (!actions.includes(query.action)) throw invalid(`Paràmetre "action" invàlid (${actions.join(', ')})`);
+    filter.action = query.action;
+  }
+  const page = query.page === undefined ? 1 : parsePositiveInt(query.page, 'page');
+  const limit = Math.min(query.limit === undefined ? LOG_DEFAULT_LIMIT : parsePositiveInt(query.limit, 'limit'), LOG_MAX_LIMIT);
+  return { filter, page, limit, skip: (page - 1) * limit };
+}
+
+// Un element del registre. Els usernames poden ser null si el compte ja no existeix.
+export function moderationEntry(entry, usernames) {
+  const person = (id) => ({ id: String(id), username: usernames.get(String(id)) ?? null });
+  return {
+    id: String(entry._id),
+    action: entry.action,
+    reason: entry.reason,
+    at: new Date(entry.at).toISOString(),
+    admin: person(entry.admin),
+    user: person(entry.user),
   };
 }

@@ -1881,7 +1881,7 @@ paths:
         Només administradors (#322). Bloqueja el compte amb el motiu indicat i tanca totes les seves sessions:
         els tokens emesos deixen de ser vàlids a l'instant, s'esborren els dispositius de notificacions push i es
         tanquen els seus WebSockets amb el codi 4005. Mentre estigui bloquejat, el login respon 403 amb el codi
-        ACCOUNT_BLOCKED.
+        ACCOUNT_BLOCKED. L'acció queda al registre de moderació (#324).
       security: [{ bearerAuth: [] }]
       parameters:
         - { in: path, name: id, required: true, schema: { type: string }, example: "6710f1c2a1b2c3d4e5f60718" }
@@ -1911,7 +1911,7 @@ paths:
       summary: Desbloqueja un usuari
       description: |
         Només administradors (#322). Treu el bloqueig: l'usuari pot tornar a iniciar sessió. Les sessions
-        tancades en bloquejar-lo no es recuperen.
+        tancades en bloquejar-lo no es recuperen. L'acció i el motiu queden al registre de moderació (#324).
       security: [{ bearerAuth: [] }]
       parameters:
         - { in: path, name: id, required: true, schema: { type: string }, example: "6710f1c2a1b2c3d4e5f60718" }
@@ -1936,6 +1936,40 @@ paths:
               example: { error: Cal ser administrador, code: ADMIN_REQUIRED }
         '404': { description: Usuari no trobat (codi USER_NOT_FOUND) }
         '409': { description: "No estava bloquejat (USER_NOT_BLOCKED)" }
+  /admin/moderation-actions:
+    get:
+      summary: Registre d'accions de moderació
+      description: |
+        Només administradors (#324). Cada bloqueig i desbloqueig queda registrat amb qui l'ha fet (admin), a qui
+        (user), quan (at) i el motiu. Només hi consten les accions que s'han aplicat (un 404 o un 409 no hi deixa
+        res). Del més recent al més antic. El registre es conserva encara que el compte s'esborri (username null).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: userId, schema: { type: string }, description: Només les accions sobre aquest usuari }
+        - { in: query, name: action, schema: { type: string, enum: [block, unblock] } }
+        - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 50, default: 20 }, description: Els valors més grans de 50 es limiten a 50 }
+      responses:
+        '200':
+          description: Pàgina del registre
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, limit, total]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ModerationAction' } }
+                  page: { type: integer }
+                  limit: { type: integer }
+                  total: { type: integer }
+        '400': { description: Paràmetres desconeguts o invàlids }
+        '401': { description: Sessió no vàlida }
+        '403':
+          description: Cal ser administrador
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Cal ser administrador, code: ADMIN_REQUIRED }
 components:
   securitySchemes:
     bearerAuth:
@@ -1965,6 +1999,23 @@ components:
       additionalProperties: false
       properties:
         reason: { type: string, minLength: 1, maxLength: 500, description: Motiu (sense espais als extrems), example: Insults reiterats al xat }
+    ModerationAction:
+      type: object
+      description: Una entrada del registre de moderació (#324). Mai inclou el correu.
+      required: [id, action, reason, at, admin, user]
+      properties:
+        id: { type: string }
+        action: { type: string, enum: [block, unblock] }
+        reason: { type: string }
+        at: { type: string, format: date-time }
+        admin: { $ref: '#/components/schemas/ModerationPerson' }
+        user: { $ref: '#/components/schemas/ModerationPerson' }
+    ModerationPerson:
+      type: object
+      required: [id, username]
+      properties:
+        id: { type: string }
+        username: { type: string, nullable: true, description: null si el compte ja no existeix }
     ModeratedUser:
       type: object
       description: Vista d'un usuari per als administradors (#322), sense el correu.
