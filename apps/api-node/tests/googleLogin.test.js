@@ -49,6 +49,15 @@ it('crea el compte amb consentiment i sense password local', async () => {
   expect(create.mock.calls[0][0]).toMatchObject({ googleSubject: claims.sub, terms: { version: 'v-test' } });
   expect(create.mock.calls[0][0]).not.toHaveProperty('passwordHash');
 });
+
+it('un registre amb Google amb una versió dels termes antiga respon TERMS_VERSION_MISMATCH', async () => {
+  User.findOne.mockResolvedValueOnce(null).mockReturnValueOnce({ select: async () => null });
+  const create = jest.spyOn(User, 'create');
+  const res = await login({ username: 'quim', acceptedTermsVersion: 'v-antiga' });
+  expect(res.status).toBe(400);
+  expect(res.body.code).toBe('TERMS_VERSION_MISMATCH');
+  expect(create).not.toHaveBeenCalled();
+});
 it('exigeix la contrasenya local també per a Gmail abans de vincular el compte', async () => {
   const local = { ...account, passwordHash: await bcrypt.hash('clau-local-test', 4) };
   const link = jest.spyOn(User, 'findOneAndUpdate').mockResolvedValue(account);

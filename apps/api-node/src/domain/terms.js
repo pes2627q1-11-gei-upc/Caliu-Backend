@@ -1,10 +1,13 @@
 import { httpError } from './httpError.js';
-import { invalid } from './userValidation.js';
 
 export function acceptedTerms(version) {
   const current = process.env.TERMS_VERSION;
   if (!current) throw httpError(503, 'Versió de termes sense configurar', 'TERMS_NOT_CONFIGURED');
-  if (version !== current) throw invalid('Cal acceptar la versió vigent dels termes');
+  // Codi propi perquè l'app distingeixi aquest 400 de la resta (dades no vàlides): si la versió ha canviat
+  // mentre l'usuari es registrava, torna a demanar GET /auth/terms i a mostrar els termes.
+  if (version !== current) {
+    throw httpError(400, 'Cal acceptar la versió vigent dels termes', 'TERMS_VERSION_MISMATCH');
+  }
   return { version, acceptedAt: new Date() };
 }
 
