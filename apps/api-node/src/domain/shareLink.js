@@ -1,10 +1,13 @@
 import { randomBytes } from 'node:crypto';
+import { localizeEvent } from './eventTranslation.js';
 
 // Enllaços compartits d'una llista d'esdeveniments (#341, HU 238). Lògica pura (no toca la base de dades).
 
 export const MAX_SHARE_EVENTS = 50;
 export const SHARE_CODE_LENGTH = 10;
 export const INVALID_EVENT_IDS_MESSAGE = `Cal una llista "eventIds" d'entre 1 i ${MAX_SHARE_EVENTS} identificadors d'esdeveniment vàlids i sense repetir`;
+
+export const SHARE_CODE_PATTERN = new RegExp(`^[A-Za-z0-9_-]{${SHARE_CODE_LENGTH}}$`);
 
 const OBJECT_ID = /^[a-f0-9]{24}$/i;
 
@@ -42,4 +45,38 @@ export function shareLinkToApi(link, env = process.env) {
     eventIds: link.eventIds.map(String),
     createdAt: link.createdAt,
   };
+}
+
+// Codi rebut a GET /share-links/{code}: si no té el format, l'enllaç no pot existir i no cal consultar MongoDB.
+export const isShareCode = (value) => typeof value === 'string' && SHARE_CODE_PATTERN.test(value);
+
+// Camps de l'esdeveniment que llegeix la consulta pública (inclosos els de les traduccions del títol).
+export const PUBLIC_EVENT_FIELDS = 'title startDate endDate municipality address url images sourceLanguage translations';
+
+// Estat d'un esdeveniment de l'enllaç (#342): `missing` si s'ha esborrat, `past` si ja ha acabat i `upcoming` si
+// encara no. Sense data de fi, compta la d'inici, com a la resta de l'API. No es mira `archivedAt` (#285): l'arxivat
+// surt de la mateixa data, però si l'agenda allarga un esdeveniment no es desfà fins a la següent execució diària.
+export function shareEventStatus(event, now = new Date()) {
+  if (!event) return 'missing';
+  return (event.endDate ?? event.startDate) < now ? 'past' : 'upcoming';
+}
+
+// Esdeveniment tal com surt a la consulta pública (#342): llista explícita de camps, sense dades de contacte
+// (correu, telèfon) ni cap camp intern. Un esdeveniment esborrat només porta l'id i l'estat. El títol, en
+// l'idioma demanat si n'hi ha traducció vigent (vegeu domain/eventTranslation.js).
+export function publicShareEvent(id, event, { now = new Date(), language = null } = {}) {
+  if (!event) return { id, status: 'missing' };
+  const { title } = localizeEvent(event, language);
+  const out = {
+    id,
+    title,
+    startDate: event.startDate,
+    endDate: event.endDate ?? event.startDate,
+    municipality: event.municipality ?? '',
+  };
+  if (event.address) out.address = event.address;
+  if (event.url) out.officialUrl = event.url;
+  if (event.images?.[0]) out.imageUrl = event.images[0];
+  out.status = shareEventStatus(event, now);
+  return out;
 }

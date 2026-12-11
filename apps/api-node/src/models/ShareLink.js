@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { MAX_SHARE_EVENTS, SHARE_CODE_LENGTH } from '../domain/shareLink.js';
+import { MAX_SHARE_EVENTS, SHARE_CODE_PATTERN } from '../domain/shareLink.js';
 
 const { Schema } = mongoose;
 
@@ -13,7 +13,7 @@ const shareLinkSchema = new Schema(
     code: {
       type: String,
       required: true,
-      match: new RegExp(`^[A-Za-z0-9_-]{${SHARE_CODE_LENGTH}}$`),
+      match: SHARE_CODE_PATTERN,
     },
     eventIds: {
       type: [{ type: Schema.Types.ObjectId, ref: 'Event' }],

@@ -2059,6 +2059,42 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+  /share-links/{code}:
+    get:
+      summary: Consulta pública d'un enllaç compartit
+      description: |
+        Consulta pública d'un enllaç compartit (#342, HU 238), sense sessió. La fan servir la pàgina pública
+        `/s/{code}` (#344) i l'app en obrir l'enllaç (#346).
+        - Els esdeveniments van en l'ordre de l'enllaç, amb dades públiques: no surt qui ha creat l'enllaç ni cap
+          dada de contacte de l'esdeveniment (RNF-12).
+        - `status`: `upcoming` si encara no ha acabat; `past` si ja ha acabat (segons la data de fi); `missing` si
+          s'ha esborrat (llavors només porta `id` i `status`).
+        - `address`, `officialUrl` (enllaç oficial de l'agenda) i `imageUrl` (primera imatge) només hi són si
+          l'esdeveniment en té.
+        - El títol es tradueix amb `lang` o `Accept-Language` si hi ha traducció vigent, com a `GET /events/{id}`.
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]{10}$' }
+        - $ref: '#/components/parameters/EventLanguage'
+        - $ref: '#/components/parameters/EventAcceptLanguage'
+      responses:
+        '200':
+          description: Enllaç amb els seus esdeveniments
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicShareLink' }
+        '400':
+          description: Paràmetre `lang` no vàlid
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: L'enllaç no existeix (`code` `SHARE_LINK_NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 components:
   securitySchemes:
     bearerAuth:
@@ -2100,6 +2136,44 @@ components:
         url: "https://caliu-api.onrender.com/s/k3Z9_qWm-A"
         eventIds: ["6710f1c2a1b2c3d4e5f60718", "6710f1c2a1b2c3d4e5f60740"]
         createdAt: "2026-12-07T10:00:00.000Z"
+    PublicShareLink:
+      type: object
+      description: Enllaç compartit tal com es veu públicament (#342). Sense dades personals.
+      required: [code, createdAt, events]
+      properties:
+        code: { type: string }
+        createdAt: { type: string, format: date-time }
+        events:
+          type: array
+          items: { $ref: '#/components/schemas/PublicShareEvent' }
+      example:
+        code: "k3Z9_qWm-A"
+        createdAt: "2026-12-07T10:00:00.000Z"
+        events:
+          - id: "6710f1c2a1b2c3d4e5f60718"
+            title: "Concert de Sant Esteve"
+            startDate: "2026-12-26T18:00:00.000Z"
+            endDate: "2026-12-26T20:00:00.000Z"
+            municipality: "Girona"
+            address: "Plaça del Vi, 1"
+            officialUrl: "https://agenda.cultura.gencat.cat/..."
+            imageUrl: "https://agenda.cultura.gencat.cat/.../imatge.jpg"
+            status: upcoming
+          - { id: "6710f1c2a1b2c3d4e5f60740", status: missing }
+    PublicShareEvent:
+      type: object
+      description: Esdeveniment d'un enllaç compartit. Si `status` és `missing`, només porta `id` i `status`.
+      required: [id, status]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        startDate: { type: string, format: date-time }
+        endDate: { type: string, format: date-time }
+        municipality: { type: string }
+        address: { type: string }
+        officialUrl: { type: string }
+        imageUrl: { type: string }
+        status: { type: string, enum: [upcoming, past, missing] }
     EventChat:
       type: object
       description: Sala de xat d'un esdeveniment (#253).
