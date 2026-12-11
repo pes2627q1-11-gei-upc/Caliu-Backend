@@ -864,6 +864,57 @@ describe('trigger d\'Atlas: registre d\'errors i resum de cada execució (#280)'
     expect(summaries()).toHaveLength(1); // el resum ja s'ha escrit al log abans
   });
 
+  it('si no es pot llegir l\'estat, ho diu al log, deixa un resum failed i no crida l\'API', async () => {
+    const fake = fakeContext([rawPage(3)]);
+    const { get } = fake.context.services;
+    let writes = 0;
+    fake.context.services.get = (name) => {
+      const service = get(name);
+      return service && { db: (d) => {
+        const db = service.db(d);
+        return { collection: (c) => (c === 'estatSincronitzacio'
+          ? {
+            findOne: async () => { throw new Error('connexió amb Atlas perduda'); },
+            updateOne: async () => { writes += 1; },
+          }
+          : db.collection(c)) };
+      } };
+    };
+    const { error } = await settle(loadTrigger(fake.context).run());
+
+    expect(error.message).toBe('connexió amb Atlas perduda');
+    expect(errorLines()).toEqual([
+      'Error de la ingesta [estat]: no s\'ha pogut llegir l\'estat de la sincronització: connexió amb Atlas perduda. '
+        + 'La ingesta s\'atura sense cridar l\'API.',
+    ]);
+    expect(summaries()).toEqual([expect.objectContaining({
+      dia: '2026-12-02', intent: null, resultat: 'failed', motiu: 'connexió amb Atlas perduda',
+      peticions: 0, reintents: 0, llegits: 0, errors: 1,
+      detall_errors: [expect.objectContaining({ tipus: 'estat', accio: 'La ingesta s\'atura sense cridar l\'API.' })],
+    })]);
+    expect(fake.calls.urls).toEqual([]);
+    expect(writes).toBe(0);
+  });
+
+  it('una execució forçada tampoc continua si no es pot llegir l\'estat', async () => {
+    const fake = fakeContext([rawPage(3)]);
+    const { get } = fake.context.services;
+    fake.context.services.get = (name) => {
+      const service = get(name);
+      return service && { db: (d) => {
+        const db = service.db(d);
+        return { collection: (c) => (c === 'estatSincronitzacio'
+          ? { findOne: async () => { throw new Error('timeout'); } }
+          : db.collection(c)) };
+      } };
+    };
+    const { error } = await settle(loadTrigger(fake.context).run({ force: true }));
+
+    expect(error.message).toBe('timeout');
+    expect(summaries()).toEqual([expect.objectContaining({ forcada: true, resultat: 'failed', peticions: 0 })]);
+    expect(fake.calls.urls).toEqual([]);
+  });
+
   it('sense el servei de BD, ho diu al log', async () => {
     const { error } = await settle(loadTrigger({ services: { get: () => null } }).run());
     expect(error.message).toMatch(/No s'ha trobat el servei de base de dades/);
