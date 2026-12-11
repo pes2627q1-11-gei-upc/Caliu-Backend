@@ -2,7 +2,9 @@ import { httpError } from '../domain/httpError.js';
 import { validateFields } from '../domain/userValidation.js';
 import { INVALID_EVENT_IDS_MESSAGE, parseShareEventIds, shareLinkToApi } from '../domain/shareLink.js';
 import { eventLanguage } from '../domain/eventLanguage.js';
-import { DEFAULT_PAGE_LANGUAGE, SHARE_PAGE_CSP, renderShareError, renderShareNotFound, renderSharePage } from '../domain/sharePage.js';
+import {
+  DEFAULT_PAGE_LANGUAGE, PAGE_LANGUAGES, SHARE_PAGE_CSP, renderShareError, renderShareNotFound, renderSharePage,
+} from '../domain/sharePage.js';
 import { createShareLink, findPublicShareLink } from '../services/shareLinks.js';
 
 // POST /share-links (#341, HU 238): crea un enllaç públic amb una llista d'esdeveniments triats a l'app.
@@ -39,7 +41,9 @@ export async function getShareLink(req, res, next) {
 // ensenyar un error a qui obre l'enllaç.
 function pageLanguage(req, res) {
   try {
-    return eventLanguage(req, res) ?? DEFAULT_PAGE_LANGUAGE;
+    const requested = eventLanguage(req, res);
+    // El valor de la llista, no el de la petició: a l'HTML només hi arriben constants conegudes.
+    return PAGE_LANGUAGES.find((language) => language === requested) ?? DEFAULT_PAGE_LANGUAGE;
   } catch {
     return DEFAULT_PAGE_LANGUAGE;
   }

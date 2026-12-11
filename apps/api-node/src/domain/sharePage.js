@@ -46,6 +46,7 @@ const TEXTS = {
 };
 
 const LOCALES = { ca: 'ca-ES', es: 'es-ES', en: 'en-GB' };
+export const PAGE_LANGUAGES = Object.freeze(Object.keys(LOCALES));
 
 // Colors de l'app (lib/theme/caliu_colors.dart del frontend).
 const STYLE = `
