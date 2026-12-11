@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import User, { isAdmin, publicUser, USER_ROLES } from '../src/models/User.js';
 import Session from '../src/models/Session.js';
+import Warning from '../src/models/Warning.js';
 import { authRateLimitStore } from '../src/middlewares/authRateLimit.js';
 import { parseRoleArgs, runRoleCommand, setUserRole } from '../src/scripts/setUserRole.js';
 import app from '../src/app.js';
@@ -15,6 +16,7 @@ const ID = '64b7f0c2a1b2c3d4e5f60718';
 const JTI = 'a'.repeat(64);
 const originalSecret = process.env.JWT_SECRET;
 const originalTtl = process.env.JWT_TTL_SECONDS;
+const originalTerms = process.env.TERMS_VERSION;
 let user;
 let passwordHash;
 
@@ -30,6 +32,7 @@ beforeEach(() => {
   authRateLimitStore.resetAll();
   process.env.JWT_SECRET = SECRET;
   process.env.JWT_TTL_SECONDS = '3600';
+  process.env.TERMS_VERSION = 'test-v1';
   user = { _id: ID, email: 'prova@example.cat', username: 'Prova_42', preferences: [], sessionVersion: 0 };
   jest.spyOn(User, 'findById').mockImplementation(() => ({ lean: async () => user && { ...user } }));
   jest.spyOn(User, 'findOne').mockImplementation(() => ({ select: async () => user && { ...user, passwordHash } }));
@@ -45,6 +48,8 @@ afterAll(() => {
   else process.env.JWT_SECRET = originalSecret;
   if (originalTtl === undefined) delete process.env.JWT_TTL_SECONDS;
   else process.env.JWT_TTL_SECONDS = originalTtl;
+  if (originalTerms === undefined) delete process.env.TERMS_VERSION;
+  else process.env.TERMS_VERSION = originalTerms;
 });
 
 describe('#321 model: rol de l\'usuari', () => {
@@ -133,6 +138,21 @@ describe('#321 requireAdmin: només els administradors passen de /admin', () => 
     expect(res.status).toBe(200);
     expect(res.body.role).toBe('user');
   });
+
+  it('enviar un avís (POST /users/:id/warnings, #323) també exigeix ser administrador', async () => {
+    const create = jest.spyOn(Warning, 'create').mockResolvedValue({ _id: ID });
+    jest.spyOn(User, 'exists').mockResolvedValue(true);
+    const send = () => asUser(request(app).post(`/users/${ID}/warnings`).send({ text: 'Avís de prova' }));
+
+    const denied = await send();
+    expect(denied.status).toBe(403);
+    expect(denied.body).toEqual({ error: 'Cal ser administrador', code: 'ADMIN_REQUIRED' });
+    expect(create).not.toHaveBeenCalled();
+
+    user = { ...user, role: 'admin' };
+    expect((await send()).status).toBe(201);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('#321 ningú no es pot donar el rol per l\'API', () => {
@@ -145,14 +165,14 @@ describe('#321 ningú no es pot donar el rol per l\'API', () => {
 
   it('el registre rebutja el camp role i no crea cap compte', async () => {
     const res = await request(app).post('/auth/register')
-      .send({ email: 'nou@example.cat', password: PASSWORD, username: 'Nou_1', role: 'admin' });
+      .send({ email: 'nou@example.cat', password: PASSWORD, username: 'Nou_1', acceptedTermsVersion: 'test-v1', role: 'admin' });
     expect(res.status).toBe(400);
     expect(User.create).not.toHaveBeenCalled();
   });
 
   it('un registre normal crea el compte sense rol explícit (per defecte, user)', async () => {
     const res = await request(app).post('/auth/register')
-      .send({ email: 'nou@example.cat', password: PASSWORD, username: 'Nou_1' });
+      .send({ email: 'nou@example.cat', password: PASSWORD, username: 'Nou_1', acceptedTermsVersion: 'test-v1' });
     expect(res.status).toBe(201);
     expect(User.create.mock.calls[0][0]).not.toHaveProperty('role');
     expect(res.body.user.role).toBe('user');

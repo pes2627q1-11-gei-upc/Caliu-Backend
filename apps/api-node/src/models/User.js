@@ -17,7 +17,6 @@ const userSchema = new mongoose.Schema(
     googleSubject: { type: String, unique: true, sparse: true },
     displayName: String,
     passwordHash: { type: String, required() { return !this.googleSubject; }, select: false },
-    role: { type: String, enum: ['user', 'admin'], default: 'user' },
     sessionVersion: { type: Number, default: 0 },
     // Els comptes antics no tenen el camp: compten com a 'user' (vegeu isAdmin).
     role: { type: String, enum: USER_ROLES, default: 'user' },
