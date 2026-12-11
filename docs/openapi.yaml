@@ -1998,6 +1998,67 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /share-links:
+    post:
+      summary: Crea un enllaç compartit amb una llista d'esdeveniments
+      description: |
+        Exportar esdeveniments en un enllaç compartible (#341, HU 238). L'app envia els esdeveniments triats i rep
+        un únic enllaç públic per compartir-los.
+        - `eventIds`: d'1 a 50 identificadors d'esdeveniment, sense repetir (sense distingir majúscules).
+        - Els esdeveniments que no existeixen es descarten; `eventIds` de la resposta són els desats, en l'ordre
+          demanat. Si no n'existeix cap, 404.
+        - `code` és aleatori (10 caràcters `A-Z a-z 0-9 - _`) i `url` és `<PUBLIC_SHARE_BASE_URL>/s/<code>` (si
+          no està definida, la URL pública de l'API).
+        - Es desa qui l'ha creat només per control d'abusos: no es retorna mai ni surt a la consulta pública (RNF-12).
+        - Màxim 10 enllaços per minut i usuari (`RATE_LIMITED`).
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [eventIds]
+              properties:
+                eventIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  uniqueItems: true
+                  items: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
+            example: { eventIds: ["6710f1c2a1b2c3d4e5f60718", "6710f1c2a1b2c3d4e5f60740"] }
+      responses:
+        '201':
+          description: Enllaç creat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShareLink' }
+        '400':
+          description: Cos no vàlid. Amb `code` `INVALID_EVENT_IDS`, la llista és buida, té més de 50 elements, repetits o identificadors no vàlids.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Cal una sessió vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Cap dels esdeveniments existeix (`code` `EVENTS_NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Massa enllaços en poc temps (`code` `RATE_LIMITED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: No s'ha trobat cap codi lliure; es pot tornar a provar (`code` `SHARE_CODE_UNAVAILABLE`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 components:
   securitySchemes:
     bearerAuth:
@@ -2025,6 +2086,20 @@ components:
       type: object
       properties:
         error: { type: string }
+    ShareLink:
+      type: object
+      description: Enllaç compartit acabat de crear (#341).
+      required: [code, url, eventIds, createdAt]
+      properties:
+        code: { type: string, pattern: '^[A-Za-z0-9_-]{10}$' }
+        url: { type: string, format: uri, description: "URL per compartir: <PUBLIC_SHARE_BASE_URL>/s/<code>" }
+        eventIds: { type: array, items: { type: string }, description: Esdeveniments desats, en l'ordre demanat }
+        createdAt: { type: string, format: date-time }
+      example:
+        code: "k3Z9_qWm-A"
+        url: "https://caliu-api.onrender.com/s/k3Z9_qWm-A"
+        eventIds: ["6710f1c2a1b2c3d4e5f60718", "6710f1c2a1b2c3d4e5f60740"]
+        createdAt: "2026-12-07T10:00:00.000Z"
     EventChat:
       type: object
       description: Sala de xat d'un esdeveniment (#253).
