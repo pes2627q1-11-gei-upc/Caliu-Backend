@@ -235,7 +235,7 @@ describe('#40 login', () => {
     expect(res.status).toBe(200);
     expect(User.findOne).toHaveBeenCalledWith({ email: credentials.email });
     expect(res.body).toMatchObject({ user: { id: ID, email: credentials.email }, tokenType: 'Bearer', expiresIn: 3600 });
-    expect(Object.keys(res.body.user).sort()).toEqual(['email', 'id', 'preferences', 'username']);
+    expect(Object.keys(res.body.user).sort()).toEqual(['email', 'id', 'preferences', 'role', 'username']);
     const payload = jwt.verify(res.body.token, SECRET, { algorithms: ['HS256'], issuer: 'caliu-api', audience: 'caliu-android' });
     expect(payload).toMatchObject({ sub: ID, jti: expect.stringMatching(/^[a-f0-9]{64}$/) });
     expect(Session.create).toHaveBeenCalledWith({ userId: ID, jti: payload.jti, expiresAt: new Date(payload.exp * 1000) });

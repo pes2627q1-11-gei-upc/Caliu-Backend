@@ -13,7 +13,7 @@ import { getMe, updateMe, getPreferences, replacePreferences } from '../controll
 import {
   listGoing, addFavorite, listActivity, listAttended, listFavorites, listUserFavorites, removeFavorite, updateFavoriteAlerts,
 } from '../controllers/favorites.controller.js';
-import { noStore, requireAuth } from '../middlewares/auth.js';
+import { noStore, requireAdmin, requireAuth } from '../middlewares/auth.js';
 
 const router = Router();
 router.get('/:id/avatar/:version', noStore, getAvatar);
@@ -21,7 +21,7 @@ router.use(noStore, requireAuth);
 router.get('/me', getMe);
 router.get('/me/warnings', pendingWarnings);
 router.put('/me/warnings/:id/read', readWarning);
-router.post('/:id/warnings', createWarning);
+router.post('/:id/warnings', requireAdmin, createWarning); // enviar avisos: només administradors (#321)
 router.put('/me/avatar', readAvatar, saveAvatar);
 router.patch('/me', updateMe);
 router.route('/me/settings').get(getSettings).patch(patchSettings);

@@ -169,7 +169,11 @@ paths:
                   id:
                     type: string
         '403':
-          description: Cal ser administrador
+          description: Cal ser administrador (requireAdmin, #321)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Cal ser administrador, code: ADMIN_REQUIRED }
         '401':
           description: Sessió no vàlida
       security:
@@ -2409,12 +2413,16 @@ components:
     User:
       type: object
       description: Usuari autenticat retornat per GET /users/me i al camp user del registre i del login.
-      required: [id, email, username, preferences]
+      required: [id, email, username, preferences, role]
       properties:
         id: { type: string }
         email: { type: string }
         username: { type: string, nullable: true }
         preferences: { type: array, items: { type: string } }
+        role:
+          type: string
+          enum: [user, admin]
+          description: "Rol del compte (#321). Només els admin poden fer servir els endpoints de moderació (/admin i POST /users/{id}/warnings); la resta reben 403 amb el codi ADMIN_REQUIRED. No es pot canviar per l'API: s'assigna amb npm run users:role."
         avatarUrl: { type: string, format: uri, description: Present quan té foto }
     Preferences:
       type: object

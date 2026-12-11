@@ -2,6 +2,8 @@ import mongoose from 'mongoose';
 import { normalizeUsername } from '../domain/userValidation.js';
 
 export const USERNAME_COLLATION = { locale: 'ca', strength: 2, normalization: true };
+// Rols (#321): només els administradors poden fer servir els endpoints de moderació (/admin).
+export const USER_ROLES = Object.freeze(['user', 'admin']);
 
 const userSchema = new mongoose.Schema(
   {
@@ -15,8 +17,9 @@ const userSchema = new mongoose.Schema(
     googleSubject: { type: String, unique: true, sparse: true },
     displayName: String,
     passwordHash: { type: String, required() { return !this.googleSubject; }, select: false },
-    role: { type: String, enum: ['user', 'admin'], default: 'user' },
     sessionVersion: { type: Number, default: 0 },
+    // Els comptes antics no tenen el camp: compten com a 'user' (vegeu isAdmin).
+    role: { type: String, enum: USER_ROLES, default: 'user' },
     username: {
       type: String,
       required: true,
@@ -53,7 +56,13 @@ export function publicUser(user) {
     email: user.email,
     username: user.username ?? null,
     preferences: [...user.preferences],
+    role: isAdmin(user) ? 'admin' : 'user',
   };
+}
+
+// Només 'admin' exacte dona permisos: un camp absent o amb qualsevol altre valor és un usuari normal.
+export function isAdmin(user) {
+  return user?.role === 'admin';
 }
 
 export default mongoose.model('User', userSchema);
