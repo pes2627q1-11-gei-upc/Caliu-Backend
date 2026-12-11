@@ -24,7 +24,8 @@ if (target?.protocol !== 'mongodb:' || !['localhost', '127.0.0.1'].includes(targ
   throw new Error('Cal TEST_MONGO_URI=mongodb://127.0.0.1:<port>/caliu_messages_integration_test, sense credencials ni opcions');
 }
 
-const savedEnv = { secret: process.env.JWT_SECRET, ttl: process.env.JWT_TTL_SECONDS };
+const savedEnv = { secret: process.env.JWT_SECRET, ttl: process.env.JWT_TTL_SECONDS, terms: process.env.TERMS_VERSION };
+const TERMS = 'messages-test-v1'; // el registre exigeix acceptar la versió vigent dels termes (#296)
 const PASSWORD = 'Contrasenya-test-42';
 let server;
 let realtime;
@@ -32,7 +33,8 @@ let port;
 let event;
 
 async function register(username) {
-  const res = await request(app).post('/auth/register').send({ username, email: `${username}@example.cat`, password: PASSWORD });
+  const res = await request(app).post('/auth/register')
+    .send({ username, email: `${username}@example.cat`, password: PASSWORD, acceptedTermsVersion: TERMS });
   return { id: res.body.user.id, token: res.body.token };
 }
 const as = (req, user) => req.set('Authorization', `Bearer ${user.token}`);
@@ -59,6 +61,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
 
 beforeAll(async () => {
   process.env.JWT_SECRET = 'caliu-messages-integration-test-secret-32b';
+  process.env.TERMS_VERSION = TERMS;
   process.env.JWT_TTL_SECONDS = '3600';
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
   await mongoose.connection.dropDatabase();
@@ -84,7 +87,7 @@ afterAll(async () => {
   await new Promise((resolve) => (server ? server.close(resolve) : resolve()));
   if (mongoose.connection.readyState === 1) await mongoose.connection.dropDatabase();
   await mongoose.disconnect();
-  for (const [name, value] of [['JWT_SECRET', savedEnv.secret], ['JWT_TTL_SECONDS', savedEnv.ttl]]) {
+  for (const [name, value] of [['JWT_SECRET', savedEnv.secret], ['JWT_TTL_SECONDS', savedEnv.ttl], ['TERMS_VERSION', savedEnv.terms]]) {
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
   }

@@ -45,7 +45,8 @@ afterAll(() => {
 });
 
 const credentials = { email: 'prova@example.cat', password: PASSWORD };
-const registration = { ...credentials, username: 'Prova_42' };
+process.env.TERMS_VERSION = 'test-v1';
+const registration = { acceptedTermsVersion: 'test-v1', ...credentials, username: 'Prova_42' };
 function token(payload = {}, options = {}) {
   return jwt.sign({ jti: JTI, ...payload }, SECRET, {
     algorithm: 'HS256', subject: ID, issuer: 'caliu-api', audience: 'caliu-android',
@@ -125,7 +126,8 @@ describe('#39 registre', () => {
     expect((await request(app).get('/users/me').auth(res.body.token, { type: 'bearer' })).status).toBe(200);
     expect(res.headers['cache-control']).toBe('no-store');
     const data = User.create.mock.calls[0][0];
-    expect(Object.keys(data).sort()).toEqual(['_id', 'email', 'passwordHash', 'username']);
+    expect(data.terms).toEqual({ version: 'test-v1', acceptedAt: expect.any(Date) });
+    expect(Object.keys(data).sort()).toEqual(['_id', 'email', 'passwordHash', 'terms', 'username']);
     expect(data.email).toBe(credentials.email);
     expect(data.passwordHash).not.toBe(PASSWORD);
     expect(bcrypt.getRounds(data.passwordHash)).toBe(12);
@@ -356,4 +358,25 @@ describe('JSON malformat', () => {
     assertError(res, 400);
     expect(res.body).toEqual({ error: 'JSON no vàlid' });
   });
+});
+
+it.each([undefined, 'antiga'])('exigeix acceptació de la versió vigent', async version => {
+  const res = await request(app).post('/auth/register').send({ ...registration, acceptedTermsVersion: version });
+  expect(res.status).toBe(400);
+  // Codi propi: l'app el distingeix d'una dada no vàlida i torna a mostrar els termes vigents.
+  expect(res.body).toEqual({ error: 'Cal acceptar la versió vigent dels termes', code: 'TERMS_VERSION_MISMATCH' });
+  expect(User.create).not.toHaveBeenCalled();
+});
+
+it('una dada no vàlida no es confon amb una versió dels termes antiga', async () => {
+  const res = await request(app).post('/auth/register').send({ ...registration, email: 'no-es-un-correu' });
+  expect(res.status).toBe(400);
+  expect(res.body.code).toBeUndefined();
+});
+
+it('un compte només Google no pot entrar amb el login local', async () => {
+  delete user.passwordHash;
+  jest.spyOn(bcrypt, 'compare').mockResolvedValue(true); // fins i tot si coincideix amb el hash de farciment
+  expect((await request(app).post('/auth/login').send(credentials)).status).toBe(401);
+  expect(Session.create).not.toHaveBeenCalled();
 });
