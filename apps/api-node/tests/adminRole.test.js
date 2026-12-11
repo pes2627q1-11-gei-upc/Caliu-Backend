@@ -5,6 +5,7 @@ import bcrypt from 'bcryptjs';
 import User, { isAdmin, publicUser, USER_ROLES } from '../src/models/User.js';
 import Session from '../src/models/Session.js';
 import Warning from '../src/models/Warning.js';
+import AccioModeracio from '../src/models/AccioModeracio.js';
 import { authRateLimitStore } from '../src/middlewares/authRateLimit.js';
 import { parseRoleArgs, runRoleCommand, setUserRole } from '../src/scripts/setUserRole.js';
 import app from '../src/app.js';
@@ -141,6 +142,7 @@ describe('#321 requireAdmin: només els administradors passen de /admin', () => 
 
   it('enviar un avís (POST /users/:id/warnings, #323) també exigeix ser administrador', async () => {
     const create = jest.spyOn(Warning, 'create').mockResolvedValue({ _id: ID });
+    jest.spyOn(AccioModeracio, 'create').mockImplementation(async (data) => ({ _id: 'entrada', ...data }));
     jest.spyOn(User, 'exists').mockResolvedValue(true);
     const send = () => asUser(request(app).post(`/users/${ID}/warnings`).send({ text: 'Avís de prova' }));
 

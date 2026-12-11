@@ -2,6 +2,7 @@ import { jest } from '@jest/globals';
 import { createWarning, readWarning } from '../src/controllers/warnings.controller.js';
 import Warning from '../src/models/Warning.js';
 import User from '../src/models/User.js';
+import AccioModeracio from '../src/models/AccioModeracio.js';
 
 afterEach(() => jest.restoreAllMocks());
 it('només un administrador pot crear un avís i només el destinatari el pot llegir', async () => {
@@ -9,6 +10,7 @@ it('només un administrador pot crear un avís i només el destinatari el pot ll
   const req = { user: { _id: 'persona', role: 'user' }, params: { id }, body: { text: 'Avís' } };
   const res = { status: jest.fn().mockReturnThis(), json: jest.fn(), sendStatus: jest.fn() };
   const create = jest.spyOn(Warning, 'create').mockResolvedValue({ _id: id });
+  jest.spyOn(AccioModeracio, 'create').mockImplementation(async (data) => ({ _id: 'entrada', ...data })); // registre (#324)
   await createWarning(req, res, e => { throw e; });
   expect(res.status).toHaveBeenCalledWith(403);
   expect(create).not.toHaveBeenCalled();
