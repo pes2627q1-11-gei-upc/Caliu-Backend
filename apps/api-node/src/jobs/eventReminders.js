@@ -21,7 +21,7 @@ const pushConfigured = async () => Boolean(await getFirebaseMessaging());
 /**
  * Envia els recordatoris pendents a `now`. Retorna el recompte per al log:
  *   events: esdeveniments que en tocaven; reserved: persones a qui s'ha reservat (i enviat) el recordatori;
- *   delivered / rejected: dispositius que FCM ha acceptat / rebutjat; skipped: persones sense cap dispositiu;
+ *   delivered / rejected: dispositius que FCM ha acceptat / rebutjat; skipped: persones sense cap dispositiu o amb recordatoris desactivats;
  *   errors: persones d'un enviament que ha fallat (p. ex. FCM no disponible).
  * Sense Firebase configurat no fa res i retorna `disabled: true`: si reservés, una instància sense Firebase (p. ex.
  * una còpia local connectada a Atlas) es quedaria recordatoris que el servidor ja no enviaria.
@@ -64,7 +64,7 @@ export async function sendDueReminders(now = new Date(), { send = sendReminderPu
   for (const { event, language, userIds } of groups.values()) {
     try {
       const sent = await send(userIds, { ...reminderMessage(event, language), data: { type: 'event_reminder', eventId: String(event._id) } });
-      if (sent?.skipped) result.skipped += userIds.length; // cap d'aquestes persones té cap dispositiu registrat
+      if (sent?.skipped) result.skipped += userIds.length; // sense dispositiu o amb recordatoris desactivats
       else {
         result.delivered += sent?.sent ?? 0;
         result.rejected += sent?.failed ?? 0;
@@ -83,7 +83,7 @@ export function describeReminders({ events, reserved, delivered, rejected, skipp
   if (!reserved) return null;
   return `Recordatoris «Hi aniré» — persones: ${reserved}, esdeveniments: ${events}, `
     + `dispositius lliurats a FCM: ${delivered}, dispositius rebutjats: ${rejected}, `
-    + `persones sense dispositiu: ${skipped}, persones amb error d'enviament: ${errors}`;
+    + `persones sense dispositiu o amb recordatoris desactivats: ${skipped}, persones amb error d'enviament: ${errors}`;
 }
 
 /**

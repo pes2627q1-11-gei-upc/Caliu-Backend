@@ -6,12 +6,16 @@ export const USERNAME_COLLATION = { locale: 'ca', strength: 2, normalization: tr
 const userSchema = new mongoose.Schema(
   {
     email: { type: String, required: true, unique: true, trim: true, lowercase: true, maxlength: 254 },
+    terms: { version: String, acceptedAt: Date },
     avatarUrl: String,
     avatarVersion: { type: String, select: false },
     avatarBytes: { type: Buffer, select: false },
     resetDigest: { type: String, select: false },
     resetExpiresAt: { type: Date, select: false },
-    passwordHash: { type: String, required: true, select: false },
+    googleSubject: { type: String, unique: true, sparse: true },
+    displayName: String,
+    passwordHash: { type: String, required() { return !this.googleSubject; }, select: false },
+    role: { type: String, enum: ['user', 'admin'], default: 'user' },
     sessionVersion: { type: Number, default: 0 },
     username: {
       type: String,
