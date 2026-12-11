@@ -2095,6 +2095,31 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+  /s/{code}:
+    get:
+      summary: Pàgina web pública d'un enllaç compartit
+      description: |
+        Pàgina HTML que s'obre amb l'enllaç compartit (#344, HU 238), sense sessió i sense JavaScript. Mostra el títol,
+        la data, la ubicació i l'enllaç oficial de cada esdeveniment, i indica els que ja han passat o ja no existeixen.
+        No surt cap dada de qui l'ha compartit (RNF-12). L'idioma és el de `lang` o `Accept-Language` (`ca`, `es` o
+        `en`); si no n'hi ha cap d'admès, català. Les mateixes dades en JSON: `GET /share-links/{code}`.
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]{10}$' }
+        - $ref: '#/components/parameters/EventLanguage'
+        - $ref: '#/components/parameters/EventAcceptLanguage'
+      responses:
+        '200':
+          description: Pàgina amb els esdeveniments
+          content: { text/html: { schema: { type: string } } }
+        '404':
+          description: Pàgina que explica que l'enllaç no existeix
+          content: { text/html: { schema: { type: string } } }
+        '500':
+          description: Pàgina que demana tornar-ho a provar més tard
+          content: { text/html: { schema: { type: string } } }
 components:
   securitySchemes:
     bearerAuth:

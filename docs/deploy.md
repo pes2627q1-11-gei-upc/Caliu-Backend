@@ -23,7 +23,7 @@ URL actual: **https://caliu-api.onrender.com**
 | `MONGO_URI` | URI d’Atlas amb `/Caliu?...` |
 | `JWT_SECRET` | string llarg (només a Render) |
 | `FIREBASE_SERVICE_ACCOUNT` | Opcional: JSON del compte de servei de Firebase (o en base64) per a les notificacions push (#270). Secret: només a Render. Sense ella, no s’envien notificacions |
-| `PUBLIC_SHARE_BASE_URL` | Opcional: base de les URL dels enllaços compartits d’esdeveniments (`<base>/s/<codi>`, #341). Mentre no es decideixi on es publica la pàgina pública (#344), es pot deixar buida: llavors s’usa `PUBLIC_API_URL` (o, a Render, `RENDER_EXTERNAL_URL`) |
+| `PUBLIC_SHARE_BASE_URL` | Opcional: base de les URL dels enllaços compartits d’esdeveniments (`<base>/s/<codi>`, #341). La pàgina pública la serveix la mateixa API (#344): es pot deixar buida i s’usa `PUBLIC_API_URL` (o, a Render, `RENDER_EXTERNAL_URL`). Només cal si es publica en un altre domini |
 | `CORS_ORIGINS` | `http://localhost:5000,https://pes2627q1-11-gei-upc.github.io` (Flutter Web de testing) |
 
 `PORT` el posa Render sol.

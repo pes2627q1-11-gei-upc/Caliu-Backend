@@ -27,7 +27,7 @@ export function generateShareCode(random = randomBytes) {
   return random(8).toString('base64url').slice(0, SHARE_CODE_LENGTH);
 }
 
-// URL pública de l'enllaç: PUBLIC_SHARE_BASE_URL (on es publicarà la pàgina /s/{code}, #344) i, si no n'hi ha,
+// URL pública de l'enllaç: PUBLIC_SHARE_BASE_URL si la pàgina /s/{code} (#344) es publica en un altre domini; si no,
 // la de l'API, com els avatars. Accepta la base amb o sense barra final.
 export function shareLinkUrl(code, env = process.env) {
   const base = env.PUBLIC_SHARE_BASE_URL || env.PUBLIC_API_URL || env.RENDER_EXTERNAL_URL || 'http://localhost:3000';
