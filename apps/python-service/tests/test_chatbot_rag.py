@@ -944,6 +944,25 @@ def test_prompt_includes_conversation_history_as_untrusted_context(monkeypatch):
     assert "<missatge_usuari>\ni demà?\n</missatge_usuari>" in captured["contents"]
 
 
+def test_prompt_keeps_only_the_most_recent_history(monkeypatch):
+    # #361: com menys text, abans respon Gemini i menys quota gasta.
+    monkeypatch.setenv("APP_ENV", "development")
+    captured = {}
+    history = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"missatge {i}"} for i in range(10)]
+
+    def fake_generate(contents, **kwargs):
+        captured.update(contents=contents)
+        return "Resposta."
+
+    answer_with_events(
+        "i ara?", now=NOW, client=SimpleNamespace(generate=fake_generate), collection=FakeCollection([]),
+        filter_extractor=lambda message, now: EventFilters(), history=history,
+    )
+
+    assert '"missatge 3"' not in captured["contents"]
+    assert all(f'"missatge {i}"' in captured["contents"] for i in range(4, 10))
+
+
 def test_followup_inherits_location_for_event_retrieval(monkeypatch):
     monkeypatch.setenv("APP_ENV", "development")
     collection = FakeCollection([
