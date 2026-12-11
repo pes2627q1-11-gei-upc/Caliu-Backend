@@ -109,16 +109,16 @@ describe('#343 crear i consultar un enllaç de punta a punta', () => {
     expect(links).toHaveLength(5);
   });
 
-  it('un esdeveniment esborrat després de compartir-lo surt com a missing, i un arxivat o acabat com a past', async () => {
+  it('un esdeveniment esborrat després de compartir-lo surt com a missing, i un d’acabat com a past', async () => {
     const { body: { code } } = await create([oid(1), oid(2), oid(3)]);
     events.delete(oid(1));
-    events.get(oid(2)).archivedAt = new Date();
+    events.get(oid(2)).archivedAt = new Date(); // arxivat però allargat per l'agenda: encara no ha acabat
     Object.assign(events.get(oid(3)), { startDate: new Date(Date.now() - 2 * DAY), endDate: new Date(Date.now() - DAY) });
 
     const { body } = await resolve(code);
     expect(body.events).toEqual([
       { id: oid(1), status: 'missing' },
-      expect.objectContaining({ id: oid(2), status: 'past' }),
+      expect.objectContaining({ id: oid(2), status: 'upcoming' }),
       expect.objectContaining({ id: oid(3), status: 'past' }),
     ]);
   });

@@ -18,12 +18,14 @@ if (target?.protocol !== 'mongodb:' || !['localhost', '127.0.0.1'].includes(targ
   throw new Error('Cal TEST_MONGO_URI=mongodb://127.0.0.1:<port>/caliu_share_links_integration_test, sense credencials ni opcions');
 }
 
-const savedEnv = Object.fromEntries(['JWT_SECRET', 'JWT_TTL_SECONDS', 'PUBLIC_SHARE_BASE_URL'].map((name) => [name, process.env[name]]));
+const TERMS = 'test-v1';
+const savedEnv = Object.fromEntries(['JWT_SECRET', 'JWT_TTL_SECONDS', 'PUBLIC_SHARE_BASE_URL', 'TERMS_VERSION'].map((name) => [name, process.env[name]]));
 const DAY = 24 * 3600_000;
 let events;
 
 async function register(username) {
-  const res = await request(app).post('/auth/register').send({ username, email: `${username}@example.cat`, password: 'Contrasenya-test-42' });
+  const res = await request(app).post('/auth/register')
+    .send({ username, email: `${username}@example.cat`, password: 'Contrasenya-test-42', acceptedTermsVersion: TERMS }).expect(201);
   return { id: res.body.user.id, token: res.body.token };
 }
 const create = (user, eventIds) => request(app).post('/share-links').set('Authorization', `Bearer ${user.token}`).send({ eventIds });
@@ -34,6 +36,7 @@ beforeAll(async () => {
   process.env.JWT_SECRET = 'caliu-share-links-integration-secret-32b';
   process.env.JWT_TTL_SECONDS = '3600';
   process.env.PUBLIC_SHARE_BASE_URL = 'https://caliu.example';
+  process.env.TERMS_VERSION = TERMS;
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
   await mongoose.connection.dropDatabase();
   await initializeUserIndexes();
@@ -84,12 +87,12 @@ describe('#343 enllaços compartits amb MongoDB real', () => {
     for (const leak of [anna.id, 'anna', 'example.cat', '972000000', 'createdBy']) expect(text).not.toContain(leak);
   });
 
-  it('reflecteix els canvis posteriors: esborrat -> missing, arxivat -> past', async () => {
+  it('reflecteix els canvis posteriors: esborrat -> missing, acabat -> past', async () => {
     const anna = await register('anna');
     const [concert, , teatre] = events;
     const { body: { code } } = await create(anna, ids(concert, teatre));
     await Event.deleteOne({ _id: concert._id });
-    await Event.updateOne({ _id: teatre._id }, { $set: { archivedAt: new Date() } });
+    await Event.updateOne({ _id: teatre._id }, { $set: { startDate: new Date(Date.now() - 2 * DAY), endDate: new Date(Date.now() - DAY) } });
     expect((await resolve(code)).body.events).toEqual([
       { id: String(concert._id), status: 'missing' },
       expect.objectContaining({ id: String(teatre._id), status: 'past' }),

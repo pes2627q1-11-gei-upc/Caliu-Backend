@@ -31,7 +31,10 @@ export function generateShareCode(random = randomBytes) {
 // la de l'API, com els avatars. Accepta la base amb o sense barra final.
 export function shareLinkUrl(code, env = process.env) {
   const base = env.PUBLIC_SHARE_BASE_URL || env.PUBLIC_API_URL || env.RENDER_EXTERNAL_URL || 'http://localhost:3000';
-  return `${base.replace(/\/+$/, '')}/s/${code}`;
+  // Sense expressió regular: /\/+$/ és lenta amb moltes barres seguides (avís S8786 de Sonar).
+  let end = base.length;
+  while (base[end - 1] === '/') end -= 1;
+  return `${base.slice(0, end)}/s/${code}`;
 }
 
 // Resposta de la creació. Mai inclou `createdBy`.
@@ -48,13 +51,14 @@ export function shareLinkToApi(link, env = process.env) {
 export const isShareCode = (value) => typeof value === 'string' && SHARE_CODE_PATTERN.test(value);
 
 // Camps de l'esdeveniment que llegeix la consulta pública (inclosos els de les traduccions del títol).
-export const PUBLIC_EVENT_FIELDS = 'title startDate endDate municipality address url images archivedAt sourceLanguage translations';
+export const PUBLIC_EVENT_FIELDS = 'title startDate endDate municipality address url images sourceLanguage translations';
 
-// Estat d'un esdeveniment de l'enllaç (#342): `missing` si s'ha esborrat, `past` si s'ha arxivat (#285) o ja ha
-// acabat, i `upcoming` si encara no. Sense data de fi, compta la d'inici, com a la resta de l'API.
+// Estat d'un esdeveniment de l'enllaç (#342): `missing` si s'ha esborrat, `past` si ja ha acabat i `upcoming` si
+// encara no. Sense data de fi, compta la d'inici, com a la resta de l'API. No es mira `archivedAt` (#285): l'arxivat
+// surt de la mateixa data, però si l'agenda allarga un esdeveniment no es desfà fins a la següent execució diària.
 export function shareEventStatus(event, now = new Date()) {
   if (!event) return 'missing';
-  return event.archivedAt || (event.endDate ?? event.startDate) < now ? 'past' : 'upcoming';
+  return (event.endDate ?? event.startDate) < now ? 'past' : 'upcoming';
 }
 
 // Esdeveniment tal com surt a la consulta pública (#342): llista explícita de camps, sense dades de contacte

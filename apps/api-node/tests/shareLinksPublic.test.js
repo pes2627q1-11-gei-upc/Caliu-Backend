@@ -34,7 +34,7 @@ const EVENTS = {
     phone: '+34 600 000 000',
   },
   [ENDED]: { _id: new mongoose.Types.ObjectId(ENDED), title: 'Fira', startDate: new Date(now - 3 * DAY), endDate: new Date(now - DAY), municipality: 'Vic', address: '', url: '', images: [] },
-  [ARCHIVED]: { _id: new mongoose.Types.ObjectId(ARCHIVED), title: 'Exposició', startDate: new Date(now - DAY), endDate: new Date(now + DAY), municipality: '', archivedAt: new Date(now) },
+  [ARCHIVED]: { _id: new mongoose.Types.ObjectId(ARCHIVED), title: 'Exposició', startDate: new Date(now - DAY), endDate: new Date(now - 3600_000), municipality: '', archivedAt: new Date(now) },
 };
 
 let links;
@@ -70,15 +70,21 @@ describe('#342 domini de la consulta pública', () => {
     expect(isShareCode(undefined)).toBe(false);
   });
 
-  it('decideix l’estat: missing, past (acabat o arxivat) o upcoming', () => {
+  it('decideix l’estat: missing, past o upcoming', () => {
     const at = new Date('2026-12-07T12:00:00Z');
     expect(shareEventStatus(null, at)).toBe('missing');
     expect(shareEventStatus({ startDate: new Date('2026-12-08'), endDate: new Date('2026-12-09') }, at)).toBe('upcoming');
     expect(shareEventStatus({ startDate: new Date('2026-12-06'), endDate: new Date('2026-12-08') }, at)).toBe('upcoming');
     expect(shareEventStatus({ startDate: new Date('2026-12-01'), endDate: new Date('2026-12-02') }, at)).toBe('past');
-    expect(shareEventStatus({ startDate: new Date('2026-12-08'), archivedAt: new Date('2026-12-07') }, at)).toBe('past');
     expect(shareEventStatus({ startDate: new Date('2026-12-06') }, at)).toBe('past');
     expect(shareEventStatus({ startDate: new Date(Date.now() + DAY) })).toBe('upcoming');
+  });
+
+  it('un esdeveniment arxivat que l’agenda ha allargat torna a ser upcoming sense esperar l’arxivat diari', () => {
+    const at = new Date('2026-12-07T12:00:00Z');
+    const extended = { startDate: new Date('2026-11-01'), endDate: new Date('2026-12-31'), archivedAt: new Date('2026-12-01') };
+    expect(shareEventStatus(extended, at)).toBe('upcoming');
+    expect(shareEventStatus({ ...extended, endDate: new Date('2026-11-30') }, at)).toBe('past');
   });
 
   it('només mostra els camps públics i omet els opcionals buits', () => {

@@ -2,10 +2,11 @@ import Interaction from '../models/Interaction.js';
 import { loadRecommenderWeights } from '../models/RecommenderConfig.js';
 import { DEFAULT_WEIGHTS } from '../domain/recommenderWeights.js';
 import { parseEventQuery, QueryError } from '../domain/eventQuery.js';
+import { eventLanguage } from '../domain/eventLanguage.js';
 import { activityRadiusKm, rankEvents } from '../domain/recommendationScore.js';
 import { findEvents, toApi } from './events.controller.js';
 
-const ALLOWED_PARAMS = ['lat', 'lng', 'page', 'limit'];
+const ALLOWED_PARAMS = ['lat', 'lng', 'page', 'limit', 'lang'];
 // Candidats que es puntuen com a màxim: els més propers (amb ubicació) o els pròxims per data.
 export const MAX_CANDIDATES = 200;
 
@@ -44,6 +45,7 @@ async function weightsOrDefaults() {
 // invalidar res. La ruta respon amb Cache-Control: no-store perquè cap client en reutilitzi una de vella.
 export async function getRecommendations(req, res, next) {
   try {
+    const language = eventLanguage(req, res);
     const parsed = parseRecommendationQuery(req.query, req.user.proximitatKm);
     const [favorites, weights, candidates] = await Promise.all([
       favoriteEvents(req.user._id),
@@ -57,7 +59,7 @@ export async function getRecommendations(req, res, next) {
       proximitatKm: req.user.proximitatKm,
     });
     const items = ranked.slice(parsed.skip, parsed.skip + parsed.limit)
-      .map(({ event, score }) => ({ ...toApi(event), score: Math.round(score * 100) / 100 }));
+      .map(({ event, score }) => ({ ...toApi(event, null, language), score: Math.round(score * 100) / 100 }));
     res.json({ items, page: parsed.page, limit: parsed.limit, total: ranked.length });
   } catch (err) {
     next(err);
