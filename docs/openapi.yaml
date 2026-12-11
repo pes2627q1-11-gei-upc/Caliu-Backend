@@ -390,6 +390,10 @@ paths:
                           type: string
                         endDate:
                           type: string
+                        images:
+                          type: array
+                          description: Mateixes imatges públiques que a la fitxa; buit si no n'hi ha.
+                          items: { type: string, format: uri }
         '400':
           description: Rang o idioma invàlid
         '401':
