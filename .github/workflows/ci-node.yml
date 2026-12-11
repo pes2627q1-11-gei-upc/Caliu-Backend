@@ -37,3 +37,6 @@ jobs:
       - run: npm run test:ingestion:integration
         env:
           TEST_MONGO_URI: mongodb://127.0.0.1:27017/caliu_events_integration_test
+      - run: npm run test:share-links:integration
+        env:
+          TEST_MONGO_URI: mongodb://127.0.0.1:27017/caliu_share_links_integration_test

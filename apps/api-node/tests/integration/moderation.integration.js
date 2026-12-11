@@ -108,6 +108,10 @@ describe('#322 bloquejar i desbloquejar', () => {
     const denied = await login(user.email);
     expect(denied.status).toBe(403);
     expect(denied.body).toEqual({ error: 'El compte està bloquejat', code: 'ACCOUNT_BLOCKED' });
+    // També entrant amb el nom d'usuari en lloc del correu.
+    const byUsername = await request(app).post('/auth/login').send({ identifier: 'usuari_1', password: PASSWORD });
+    expect(byUsername.status).toBe(403);
+    expect(byUsername.body.code).toBe('ACCOUNT_BLOCKED');
     expect(await Session.countDocuments({ userId: user.id })).toBe(0);
     expect((await block(admin, user.id)).status).toBe(409);
 
