@@ -16,6 +16,84 @@ servers:
     description: API de Caliu a Render
 
 paths:
+  /auth/login:
+    post:
+      summary: Obre una sessió amb correu o nom d'usuari i contrasenya
+      description: |
+        Envia exactament un dels camps `identifier` o `email`, a més de `password`.
+        Si `identifier` conté `@`, es normalitza com a correu (espais externs i majúscules);
+        altrament, es normalitza com a username (espais externs i Unicode NFC) i es compara
+        amb USERNAME_COLLATION (locale ca, strength 2, normalization true): sense distingir
+        majúscules, però distingint accents. `email` es conserva per compatibilitat amb l'APK
+        i només accepta correus. Els comptes antics sense username només poden entrar amb el correu.
+        Un compte inexistent i una contrasenya incorrecta retornen el mateix 401;
+        també es compara amb bcrypt quan no existeix el compte. Comparteix authLimiter amb el registre.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [password]
+              oneOf:
+                - required: [identifier]
+                - required: [email]
+              properties:
+                identifier:
+                  type: string
+                  description: Correu vàlid o username de 3 a 30 lletres, números, punts, guions o guions baixos.
+                email:
+                  type: string
+                  format: email
+                  description: Camp antic, alternatiu a identifier.
+                password:
+                  type: string
+                  format: password
+                  minLength: 8
+                  description: Com a màxim 72 bytes UTF-8, sense caràcters de control.
+            examples:
+              username:
+                value: { identifier: 'Núria_42', password: 'Contrasenya-de-prova-42' }
+              correu:
+                value: { identifier: 'persona@example.cat', password: 'Contrasenya-de-prova-42' }
+              apk:
+                value: { email: 'persona@example.cat', password: 'Contrasenya-de-prova-42' }
+      responses:
+        '200':
+          description: Sessió oberta. Resposta amb Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user, token, tokenType, expiresIn]
+                properties:
+                  user: { $ref: '#/components/schemas/User' }
+                  token: { type: string }
+                  tokenType: { type: string, enum: [Bearer] }
+                  expiresIn: { type: integer, description: Durada del token en segons }
+        '400':
+          description: Dades no vàlides, camps desconeguts, tots dos camps d'identitat o cap.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Credencials incorrectes, tant si el compte no existeix com si la contrasenya no coincideix.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: 'Credencials incorrectes' }
+        '429':
+          description: Massa intents; torna-ho a provar més tard.
+          headers:
+            Retry-After:
+              schema: { type: integer }
+              description: Segons abans de tornar-ho a provar.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500':
+          description: Error intern del servidor.
   /auth/terms:
     get:
       summary: Consulta la versió vigent i el document de termes

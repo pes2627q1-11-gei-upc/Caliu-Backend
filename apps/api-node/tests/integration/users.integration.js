@@ -136,6 +136,16 @@ it('els comptes antics amb username nul es conserven i poden regularitzar-se amb
   const session = await login('legacy1@example.cat');
   expect(session.status).toBe(200);
   expect(session.body.user.username).toBeNull();
+  for (const email of ['legacy1@example.cat', 'legacy2@example.cat']) {
+    for (const field of ['email', 'identifier']) {
+      const res = await request(app).post('/auth/login').send({ [field]: email, password: PASSWORD });
+      expect(res.status).toBe(200);
+      expect(res.body.user).toMatchObject({ email, username: null });
+    }
+  }
+  const missingUsername = await request(app).post('/auth/login').send({ identifier: 'legacy2', password: PASSWORD });
+  expect(missingUsername.status).toBe(401);
+  expect(missingUsername.body).toEqual({ error: 'Credencials incorrectes' });
   const updated = await auth(request(app).patch('/users/me').send({ username: 'Regularitzat' }), session.body.token);
   expect(updated.status).toBe(200);
   expect(updated.body.user).toBeUndefined();
@@ -183,6 +193,50 @@ it('login comprova la contrasenya desada i no revela si el compte existeix', asy
   expect(wrong.status).toBe(401);
   expect(missing.status).toBe(401);
   expect(wrong.body).toEqual(missing.body);
+});
+
+it('login accepta email antic, identifier amb correu i username amb la col·lació real', async () => {
+  const registered = await register('persona@example.cat', 'Núria_42');
+  expect(registered.status).toBe(201);
+  const identities = [
+    { email: '  PERSONA@EXAMPLE.CAT  ' },
+    { identifier: '  PERSONA@EXAMPLE.CAT  ' },
+    { identifier: 'NÚRIA_42' },
+    { identifier: 'núria_42' },
+    { identifier: '  NU\u0301RIA_42  ' },
+  ];
+  for (const identity of identities) {
+    const res = await request(app).post('/auth/login').send({ ...identity, password: PASSWORD });
+    expect(res.status).toBe(200);
+    expect(res.body.user).toEqual(registered.body.user);
+    expect((await auth(request(app).get('/users/me'), res.body.token)).status).toBe(200);
+  }
+  expect(await Session.countDocuments({ userId: registered.body.user.id })).toBe(1 + identities.length);
+});
+
+it('login amb username retorna el mateix 401 per nom inexistent, accent diferent o password erroni', async () => {
+  const registered = await register('persona@example.cat', 'Núria_42');
+  expect(registered.status).toBe(201);
+  for (const credentials of [
+    { identifier: 'inexistent', password: PASSWORD },
+    { identifier: 'Nuria_42', password: PASSWORD },
+    { identifier: 'núria_42', password: 'password-equivocat' },
+  ]) {
+    const res = await request(app).post('/auth/login').send(credentials);
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual({ error: 'Credencials incorrectes' });
+  }
+  expect(await Session.countDocuments({ userId: registered.body.user.id })).toBe(1);
+});
+
+it('login rebutja tots dos camps o cap camp sense crear sessions a MongoDB', async () => {
+  const registered = await register('persona@example.cat');
+  expect(registered.status).toBe(201);
+  for (const identity of [{ email: 'persona@example.cat', identifier: 'persona' }, {}]) {
+    const res = await request(app).post('/auth/login').send({ ...identity, password: PASSWORD });
+    expect(res.status).toBe(400);
+  }
+  expect(await Session.countDocuments({ userId: registered.body.user.id })).toBe(1);
 });
 
 it('persisteix el perfil propi, rebutja mass assignment i conserva l’altre usuari', async () => {
