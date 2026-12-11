@@ -21,6 +21,7 @@ if (destination.protocol !== 'mongodb:' || !['localhost', '127.0.0.1'].includes(
   throw new Error('TEST_MONGO_URI ha d’apuntar a localhost/caliu_moderation_integration_test sense credencials ni opcions');
 }
 
+process.env.TERMS_VERSION = 'test-v1'; // el registre exigeix acceptar els termes vigents (#296)
 const originalSecret = process.env.JWT_SECRET;
 const originalTtl = process.env.JWT_TTL_SECONDS;
 const PASSWORD = 'Contrasenya-test-42';
@@ -30,7 +31,7 @@ const me = (token) => auth(request(app).get('/users/me'), token);
 
 async function register(name) {
   const res = await request(app).post('/auth/register')
-    .send({ email: `${name}@example.cat`, username: name, password: PASSWORD });
+    .send({ email: `${name}@example.cat`, username: name, password: PASSWORD, acceptedTermsVersion: 'test-v1' });
   expect(res.status).toBe(201);
   return { id: res.body.user.id, email: `${name}@example.cat`, token: res.body.token };
 }

@@ -125,7 +125,7 @@ paths:
         '401':
           description: Token no vàlid
         '403':
-          description: Cal confirmar la contrasenya per vincular el compte
+          description: Cal confirmar la contrasenya per vincular el compte, o el compte està bloquejat (codi ACCOUNT_BLOCKED, #322)
         '409':
           description: GOOGLE_REGISTRATION_REQUIRED si cal triar username i acceptar els termes, o conflicte de vinculació
         '503':
