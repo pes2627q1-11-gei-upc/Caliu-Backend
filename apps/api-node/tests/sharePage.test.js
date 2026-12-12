@@ -77,9 +77,17 @@ describe('#344 domini de la pàgina', () => {
     expect(formatEventDate(several, 'es')).toBe('26 de diciembre de 2026 – 6 de enero de 2027');
   });
 
-  it('adapta el títol a un sol esdeveniment i funciona si tots s’han esborrat', () => {
-    const html = renderSharePage({ events: [{ id: DELETED, status: 'missing' }] });
+  it('el títol només compta els esdeveniments que encara existeixen', () => {
+    const upcoming = { id: UPCOMING, title: 'Concert', startDate: new Date(), endDate: new Date(), municipality: 'Girona', status: 'upcoming' };
+    const html = renderSharePage({ events: [upcoming, { id: DELETED, status: 'missing' }] });
     expect(html).toContain('<title>Un esdeveniment per a tu · Caliu</title>');
+    expect(html).toContain('<meta property="og:title" content="Un esdeveniment per a tu">');
+  });
+
+  it('si tots s’han esborrat, el títol ho diu', () => {
+    const html = renderSharePage({ events: [{ id: DELETED, status: 'missing' }] });
+    expect(html).toContain('<title>Aquest pla ja no està disponible · Caliu</title>');
+    expect(renderSharePage({ events: [{ id: DELETED, status: 'missing' }] }, 'en')).toContain('<h1>This plan is no longer available</h1>');
     expect(html).toContain('ja no està disponible');
     expect(html).not.toContain('og:image');
   });
@@ -91,7 +99,7 @@ describe('#344 GET /s/{code}', () => {
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toBe('text/html; charset=utf-8');
     expect(res.text).toContain('<html lang="ca">');
-    expect(res.text).toContain('<h1>3 esdeveniments per a tu</h1>');
+    expect(res.text).toContain('<h1>2 esdeveniments per a tu</h1>'); // l'esborrat no compta
     expect(res.text).toContain('<p>Plaça del Vi, 1, Girona</p>');
     expect(res.text).toContain('href="https://agenda.example/concert?a=1&amp;b=2"');
     expect(res.text).toContain('src="https://img.example/foto%201.jpg"');
@@ -126,7 +134,7 @@ describe('#344 GET /s/{code}', () => {
     expect(english.text).toContain('<html lang="en">');
     expect(english.text).toContain('Concert and friends');
     expect(english.headers.vary).toMatch(/Accept-Language/);
-    expect((await request(app).get(`/s/${CODE}?lang=es`)).text).toContain('3 eventos para ti');
+    expect((await request(app).get(`/s/${CODE}?lang=es`)).text).toContain('2 eventos para ti');
     expect((await request(app).get(`/s/${CODE}`).set('Accept-Language', 'fr')).text).toContain('<html lang="ca">');
     const invalid = await request(app).get(`/s/${CODE}?lang=fr`);
     expect(invalid.status).toBe(200);

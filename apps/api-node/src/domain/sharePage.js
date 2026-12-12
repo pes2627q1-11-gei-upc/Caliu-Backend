@@ -10,6 +10,7 @@ export const DEFAULT_PAGE_LANGUAGE = 'ca';
 const TEXTS = {
   ca: {
     title: (n) => (n === 1 ? 'Un esdeveniment per a tu' : `${n} esdeveniments per a tu`),
+    noneTitle: 'Aquest pla ja no està disponible',
     intro: 'T’han compartit aquest pla amb Caliu, l’agenda cultural de Catalunya.',
     past: 'Ja ha passat',
     missing: 'Aquest esdeveniment ja no està disponible.',
@@ -22,6 +23,7 @@ const TEXTS = {
   },
   es: {
     title: (n) => (n === 1 ? 'Un evento para ti' : `${n} eventos para ti`),
+    noneTitle: 'Este plan ya no está disponible',
     intro: 'Te han compartido este plan con Caliu, la agenda cultural de Cataluña.',
     past: 'Ya ha pasado',
     missing: 'Este evento ya no está disponible.',
@@ -34,6 +36,7 @@ const TEXTS = {
   },
   en: {
     title: (n) => (n === 1 ? 'An event for you' : `${n} events for you`),
+    noneTitle: 'This plan is no longer available',
     intro: 'Someone shared this plan with you from Caliu, the cultural agenda of Catalonia.',
     past: 'Already over',
     missing: 'This event is no longer available.',
@@ -136,11 +139,12 @@ ${meta}<style>${STYLE}</style>
 `;
 }
 
-// Pàgina de l'enllaç. Les etiquetes Open Graph són les de la vista prèvia de WhatsApp i similars.
+// Pàgina de l'enllaç. Les etiquetes Open Graph són les de la vista prèvia de WhatsApp i similars. El títol només
+// compta els esdeveniments que encara existeixen; si ja no en queda cap, ho diu.
 export function renderSharePage(link, language = DEFAULT_PAGE_LANGUAGE) {
   const texts = TEXTS[language];
-  const title = texts.title(link.events.length);
   const available = link.events.filter(({ status }) => status !== 'missing');
+  const title = available.length ? texts.title(available.length) : texts.noneTitle;
   const image = available.map(({ imageUrl }) => safeUrl(imageUrl, ['https:'])).find(Boolean);
   const description = available.slice(0, 3).map((event) => event.title).join(' · ') || texts.intro;
   const meta = [
