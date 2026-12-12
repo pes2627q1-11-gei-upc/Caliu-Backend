@@ -4,6 +4,9 @@ import { EVENT_CATEGORIES } from '../src/domain/eventCategories.js';
 import { fakeContext, loadTrigger } from './atlasLoader.js';
 
 const T = loadTrigger(undefined);
+// Els errors de la ingesta (#280) van a console.error: es comproven als tests que en depenen.
+beforeEach(() => { jest.spyOn(console, 'error').mockImplementation(() => {}); });
+afterEach(() => { console.error.mockRestore?.(); });
 const plain = (value) => JSON.parse(JSON.stringify(value)); // Date -> ISO string
 
 const item = (n, extra = {}) => ({
@@ -182,7 +185,7 @@ describe('trigger d\'Atlas: descart de registres invàlids (#283)', () => {
       codi_invalid: 1, fora_de_catalunya: 1, data_inici_incoherent: 1, data_fi_anterior_a_inici: 1,
     });
     expect(calls.bulk[0].operations.map((op) => op.updateOne.filter.code)).toEqual(['C1']);
-    expect(log.mock.calls.flat().join(' ')).toMatch(/descartats: \{"codi_invalid":1,/);
+    expect(log.mock.calls.flat().join(' ')).toMatch(/Resum de la ingesta: .*"descartats":\{"codi_invalid":1,/);
     log.mockRestore();
   });
 });
@@ -543,17 +546,18 @@ describe('trigger d\'Atlas: reintents amb espera creixent dins l\'execució (#27
     await jest.runAllTimersAsync();
     return { ...(await outcome), waits: timer.mock.calls.map(([, ms]) => ms), calls: fake.calls };
   };
-  let log;
+  let errors;
 
   beforeEach(() => {
     jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
-    log = jest.spyOn(console, 'log').mockImplementation(() => {});
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    errors = jest.spyOn(console, 'error').mockImplementation(() => {});
   });
   afterEach(() => {
     jest.useRealTimers();
     jest.restoreAllMocks();
   });
-  const retryLogs = () => log.mock.calls.map(([line]) => line).filter((line) => /Reintent|cancel·lada|no s'espera/.test(line));
+  const retryLogs = () => errors.mock.calls.map(([line]) => line);
 
   it('les esperes creixen: 2, 4 i 8 s, i com a màxim n\'hi ha 3', () => {
     expect(T.REQUEST_RETRY_DELAYS_MS).toEqual([2000, 4000, 8000]);
@@ -634,10 +638,10 @@ describe('trigger d\'Atlas: reintents amb espera creixent dins l\'execució (#27
     await run([rawPage(3)], { statuses: [503, 'throw', 503, 503] });
 
     expect(retryLogs()).toEqual([
-      'L\'API està saturada (503). Reintent 1/3 d\'aquesta execució en 2 s.',
-      'No s\'ha pogut connectar amb l\'API: timeout. Reintent 2/3 d\'aquesta execució en 4 s.',
-      'L\'API està saturada (503). Reintent 3/3 d\'aquesta execució en 8 s.',
-      'L\'API està saturada (503). Ingesta cancel·lada: ja s\'han fet els 3 reintents.',
+      'Error de la ingesta [saturacio] {"pagina":1,"estat_http":503}: L\'API està saturada (503). Reintent 1/3 d\'aquesta execució en 2 s.',
+      'Error de la ingesta [connexio] {"pagina":1}: No s\'ha pogut connectar amb l\'API: timeout. Reintent 2/3 d\'aquesta execució en 4 s.',
+      'Error de la ingesta [saturacio] {"pagina":1,"estat_http":503}: L\'API està saturada (503). Reintent 3/3 d\'aquesta execució en 8 s.',
+      'Error de la ingesta [saturacio] {"pagina":1,"estat_http":503}: L\'API està saturada (503). Ingesta cancel·lada: ja s\'han fet els 3 reintents.',
     ]);
   });
 
@@ -668,5 +672,252 @@ describe('trigger d\'Atlas: reintents amb espera creixent dins l\'execució (#27
     } finally {
       globalThis.setTimeout = saved;
     }
+  });
+});
+
+describe('trigger d\'Atlas: registre d\'errors i resum de cada execució (#280)', () => {
+  const rawPage = (n) => Array.from({ length: n }, (_, i) => item(i));
+  const NOW = new Date('2026-12-02T04:00:00Z');
+  let logs;
+  let errors;
+  const summaries = () => logs.mock.calls.map(([line]) => line).filter((line) => line.startsWith('Resum de la ingesta: '))
+    .map((line) => JSON.parse(line.slice('Resum de la ingesta: '.length)));
+  const errorLines = () => errors.mock.calls.map(([line]) => line);
+  const settle = async (promise) => {
+    const outcome = promise.then((result) => ({ result }), (error) => ({ error }));
+    await jest.runAllTimersAsync();
+    return outcome;
+  };
+  const run = (pages, options, args) => {
+    const fake = fakeContext(pages, options);
+    return settle(loadTrigger(fake.context).run(args)).then((outcome) => ({ ...outcome, calls: fake.calls }));
+  };
+  // Context amb una col·lecció d'esdeveniments que falla en escriure.
+  const failingWrites = (error) => {
+    const fake = fakeContext([rawPage(3)]);
+    const { get } = fake.context.services;
+    fake.context.services.get = (name) => {
+      const service = get(name);
+      return service && {
+        db: (d) => {
+          const db = service.db(d);
+          return { collection: (c) => (c === 'esdeveniments' ? { bulkWrite: async () => { throw error; } } : db.collection(c)) };
+        },
+      };
+    };
+    return fake;
+  };
+
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'], now: NOW });
+    logs = jest.spyOn(console, 'log').mockImplementation(() => {});
+    errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it('una execució correcta acaba amb un resum, que també es desa a l\'estat', async () => {
+    const { result, calls } = await run([[item(1), item(2), item(3, { codi: 'amb espai' })]]);
+
+    expect(result).toMatchObject({ status: 'success' });
+    expect(errorLines()).toEqual([]);
+    const [summary] = summaries();
+    expect(summaries()).toHaveLength(1);
+    expect(summary).toEqual({
+      dia: '2026-12-02', intent: 1, forcada: false, resultat: 'success',
+      inici: '2026-12-02T04:00:00.000Z', fi: '2026-12-02T04:00:00.000Z', durada_ms: 0,
+      peticions: 1, reintents: 0, llegits: 3, processats: 2, inserits: 2, actualitzats: 0,
+      descartats: { codi_invalid: 1 }, errors: 0, detall_errors: [],
+    });
+    // A l'estat: l'última execució i l'historial de les 30 últimes.
+    const [write] = calls.stateWrites;
+    expect(write.update.$set).toMatchObject({ status: 'success', ultimaExecucio: { resultat: 'success', processats: 2 } });
+    expect(write.update.$push).toEqual({ historial: { $each: [write.update.$set.ultimaExecucio], $slice: -30 } });
+    expect(JSON.parse(JSON.stringify(write.update.$set.ultimaExecucio))).toEqual(summary);
+  });
+
+  it('cada error de connexió o saturació deixa una línia i el resum els compta', async () => {
+    const { result, calls } = await run([rawPage(3)], { statuses: [503, 'throw', 200] });
+
+    expect(result).toMatchObject({ status: 'success', reintents: 2 });
+    expect(errorLines()).toHaveLength(2);
+    expect(summaries()[0]).toMatchObject({ resultat: 'success', peticions: 3, reintents: 2, errors: 2 });
+    expect(calls.state.ultimaExecucio.detall_errors).toEqual([
+      expect.objectContaining({ tipus: 'saturacio', pagina: 1, estat_http: 503, missatge: 'L\'API està saturada (503)',
+        accio: 'Reintent 1/3 d\'aquesta execució en 2 s.', at: expect.any(Date) }),
+      expect.objectContaining({ tipus: 'connexio', pagina: 1, missatge: 'No s\'ha pogut connectar amb l\'API: timeout' }),
+    ]);
+  });
+
+  it('una ingesta cancel·lada i reprogramada també deixa el resum, amb el proper intent', async () => {
+    const { result, calls } = await run([rawPage(3)], { statuses: [503, 503, 503, 503] });
+
+    expect(result).toMatchObject({ status: 'retry_scheduled' });
+    expect(errorLines()).toHaveLength(4);
+    expect(summaries()[0]).toMatchObject({
+      resultat: 'retry_scheduled', peticions: 4, reintents: 3, errors: 4,
+      proper_intent: '2026-12-02T04:30:00.000Z', motiu: 'L\'API està saturada (503)',
+    });
+    expect(calls.state).toMatchObject({ status: 'retry_scheduled', ultimaExecucio: { resultat: 'retry_scheduled' } });
+  });
+
+  it.each([
+    ['un error de l\'API', { statuses: [500] }, /^Error de la ingesta \[api\] \{"estat_http":500,"pagina":1\}: Error de l'API \(500\).*No es reintenta\.$/],
+  ])('%s deixa una línia, el resum i l\'estat failed', async (_, options, line) => {
+    const { error, calls } = await run([rawPage(3)], options);
+
+    expect(error.message).toMatch(/500/);
+    expect(errorLines()).toEqual([expect.stringMatching(line)]);
+    expect(summaries()[0]).toMatchObject({ resultat: 'failed', errors: 1 });
+    expect(calls.state).toMatchObject({ status: 'failed', ultimaExecucio: { resultat: 'failed', errors: 1 } });
+  });
+
+  it('un JSON trencat deixa una línia de tipus json', async () => {
+    const fake = fakeContext([]);
+    fake.context.http.get = async () => ({ statusCode: 200, headers: {}, body: { text: () => '[{"codi"' } });
+    const { error } = await settle(loadTrigger(fake.context).run());
+
+    expect(error.message).toBe('Error llegint el JSON de l\'API.');
+    expect(errorLines()).toEqual([expect.stringMatching(/^Error de la ingesta \[json\] \{"pagina":1\}: Error llegint el JSON de l'API\. .*No es reintenta\.$/)]);
+    expect(fake.calls.state.ultimaExecucio).toMatchObject({ resultat: 'failed', errors: 1, detall_errors: [{ tipus: 'json' }] });
+  });
+
+  it('un element que no es pot processar deixa una línia amb el seu codi i la ingesta continua', async () => {
+    const { result, calls } = await run([[item(1), null, item(2)]]);
+
+    expect(result).toMatchObject({ status: 'success', esdeveniments_processats: 2 });
+    expect(errorLines()).toEqual([expect.stringMatching(/^Error de la ingesta \[element\] \{"codi":null\}: Element no processable: .*Es descarta\.$/)]);
+    expect(calls.state.ultimaExecucio).toMatchObject({ resultat: 'success', errors: 1, descartats: { error_inesperat: 1 } });
+  });
+
+  it('un error en escriure a la BD deixa una línia amb el lot i l\'estat failed', async () => {
+    const writeError = Object.assign(new Error('E11000 duplicate key'), { writeErrors: [{}, {}] });
+    const fake = failingWrites(writeError);
+    const { error } = await settle(loadTrigger(fake.context).run());
+
+    expect(error).toBe(writeError);
+    expect(errorLines()).toEqual([
+      'Error de la ingesta [escriptura] {"lot":1,"operacions":3,"fallides":2}: E11000 duplicate key. La ingesta s\'atura.',
+    ]);
+    expect(fake.calls.state).toMatchObject({ status: 'failed', ultimaExecucio: { resultat: 'failed', processats: 3, errors: 1 } });
+  });
+
+  it('als logs hi surten tots els errors; al resum desat, els 20 primers i el total', async () => {
+    const { calls } = await run([[item(1), ...Array(25).fill(null)]]);
+
+    expect(errorLines()).toHaveLength(25);
+    expect(calls.state.ultimaExecucio.errors).toBe(25);
+    expect(calls.state.ultimaExecucio.detall_errors).toHaveLength(20);
+  });
+
+  it('un missatge d\'error molt llarg es retalla a 300 caràcters', async () => {
+    const fake = fakeContext([]);
+    fake.context.http.get = async () => ({ statusCode: 404, headers: {}, body: { text: () => 'x'.repeat(5000) } });
+    await settle(loadTrigger(fake.context).run());
+    expect(fake.calls.state.ultimaExecucio.detall_errors[0].missatge).toHaveLength(300);
+  });
+
+  it('un tick que no ha de fer res deixa el resum als logs però no escriu a l\'estat', async () => {
+    const state = { _id: 'daily_agenda_sync', day: '2026-12-02', status: 'success', attempts: 1 };
+    const { result, calls } = await run([rawPage(3)], { state });
+
+    expect(result).toEqual({ status: 'already_done' });
+    expect(summaries()).toEqual([expect.objectContaining({ resultat: 'already_done', intent: null, peticions: 0, errors: 0 })]);
+    expect(calls.stateWrites).toHaveLength(0);
+  });
+
+  it('una execució manual queda marcada com a forçada', async () => {
+    await run([rawPage(3)], {}, { force: true });
+    expect(summaries()[0]).toMatchObject({ forcada: true, resultat: 'success' });
+  });
+
+  it('un error inesperat també queda registrat', async () => {
+    const fake = fakeContext([rawPage(3)]);
+    fake.context.http.get = async () => null; // resposta buida: TypeError dins la sincronització
+    const { error } = await settle(loadTrigger(fake.context).run());
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect(errorLines()).toEqual([expect.stringMatching(/^Error de la ingesta \[inesperat\]: .*La ingesta s'atura\.$/)]);
+    expect(fake.calls.state).toMatchObject({ status: 'failed', ultimaExecucio: { errors: 1 } });
+  });
+
+  it('si no es pot desar l\'estat, ho diu al log i llança l\'error', async () => {
+    const fake = fakeContext([rawPage(3)]);
+    const { get } = fake.context.services;
+    fake.context.services.get = (name) => {
+      const service = get(name);
+      return service && { db: (d) => {
+        const db = service.db(d);
+        return { collection: (c) => (c === 'estatSincronitzacio'
+          ? { findOne: async () => null, updateOne: async () => { throw new Error('connexió amb Atlas perduda'); } }
+          : db.collection(c)) };
+      } };
+    };
+    const { error } = await settle(loadTrigger(fake.context).run());
+
+    expect(error.message).toBe('connexió amb Atlas perduda');
+    expect(errorLines()).toEqual([
+      'Error de la ingesta [estat]: no s\'ha pogut desar l\'estat de l\'execució: connexió amb Atlas perduda',
+    ]);
+    expect(summaries()).toHaveLength(1); // el resum ja s'ha escrit al log abans
+  });
+
+  it('si no es pot llegir l\'estat, ho diu al log, deixa un resum failed i no crida l\'API', async () => {
+    const fake = fakeContext([rawPage(3)]);
+    const { get } = fake.context.services;
+    let writes = 0;
+    fake.context.services.get = (name) => {
+      const service = get(name);
+      return service && { db: (d) => {
+        const db = service.db(d);
+        return { collection: (c) => (c === 'estatSincronitzacio'
+          ? {
+            findOne: async () => { throw new Error('connexió amb Atlas perduda'); },
+            updateOne: async () => { writes += 1; },
+          }
+          : db.collection(c)) };
+      } };
+    };
+    const { error } = await settle(loadTrigger(fake.context).run());
+
+    expect(error.message).toBe('connexió amb Atlas perduda');
+    expect(errorLines()).toEqual([
+      'Error de la ingesta [estat]: no s\'ha pogut llegir l\'estat de la sincronització: connexió amb Atlas perduda. '
+        + 'La ingesta s\'atura sense cridar l\'API.',
+    ]);
+    expect(summaries()).toEqual([expect.objectContaining({
+      dia: '2026-12-02', intent: null, resultat: 'failed', motiu: 'connexió amb Atlas perduda',
+      peticions: 0, reintents: 0, llegits: 0, errors: 1,
+      detall_errors: [expect.objectContaining({ tipus: 'estat', accio: 'La ingesta s\'atura sense cridar l\'API.' })],
+    })]);
+    expect(fake.calls.urls).toEqual([]);
+    expect(writes).toBe(0);
+  });
+
+  it('una execució forçada tampoc continua si no es pot llegir l\'estat', async () => {
+    const fake = fakeContext([rawPage(3)]);
+    const { get } = fake.context.services;
+    fake.context.services.get = (name) => {
+      const service = get(name);
+      return service && { db: (d) => {
+        const db = service.db(d);
+        return { collection: (c) => (c === 'estatSincronitzacio'
+          ? { findOne: async () => { throw new Error('timeout'); } }
+          : db.collection(c)) };
+      } };
+    };
+    const { error } = await settle(loadTrigger(fake.context).run({ force: true }));
+
+    expect(error.message).toBe('timeout');
+    expect(summaries()).toEqual([expect.objectContaining({ forcada: true, resultat: 'failed', peticions: 0 })]);
+    expect(fake.calls.urls).toEqual([]);
+  });
+
+  it('sense el servei de BD, ho diu al log', async () => {
+    const { error } = await settle(loadTrigger({ services: { get: () => null } }).run());
+    expect(error.message).toMatch(/No s'ha trobat el servei de base de dades/);
+    expect(errorLines()).toEqual([expect.stringMatching(/^Error de la ingesta \[configuracio\]: No s'ha trobat/)]);
   });
 });
