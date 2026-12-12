@@ -1,3 +1,4 @@
+import { accountWrite } from '../services/accountWrites.js';
 import { OAuth2Client } from 'google-auth-library';
 import bcrypt from 'bcryptjs';
 import User from '../models/User.js';
@@ -50,7 +51,7 @@ export async function googleLogin(req, res, next) {
     // Un compte bloquejat (#322) tampoc entra amb Google: mateixa resposta que el login amb contrasenya.
     if (user.block) return res.status(403).json({ error: 'El compte està bloquejat', code: 'ACCOUNT_BLOCKED' });
     const session = prepareSession(user._id, config, user.sessionVersion);
-    await Session.create({ userId: user._id, jti: session.jti, expiresAt: session.expiresAt });
+    await accountWrite([user._id], () => Session.create({ userId: user._id, jti: session.jti, expiresAt: session.expiresAt }));
     res.status(created ? 201 : 200).json(sessionResponse(user, session, config));
   } catch (err) {
     next(userConflict(err));

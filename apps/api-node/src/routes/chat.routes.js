@@ -1,3 +1,4 @@
+import { writesAccount } from '../services/accountWrites.js';
 import { Router } from 'express';
 import {
   createChatSession, listChatMessages, listChatSessions, postChatMessage,
@@ -11,7 +12,7 @@ router.use(noStore, requireAuth);
 // l'historial no gasta missatges. Crear converses i enviar missatges tenen comptadors separats (#361).
 router.get('/sessions', listChatSessions);
 router.get('/sessions/:id/messages', listChatMessages);
-router.post('/sessions', chatSessionRateLimiter, createChatSession);
-router.post('/messages', chatRateLimiter, postChatMessage);
+router.post('/sessions', chatSessionRateLimiter, writesAccount(createChatSession));
+router.post('/messages', chatRateLimiter, writesAccount(postChatMessage));
 
 export default router;

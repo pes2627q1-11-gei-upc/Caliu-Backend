@@ -1080,6 +1080,21 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
 
   /users/me:
+    delete:
+      summary: Elimina el compte i les dades associades
+      description: Els missatges propis de sala conserven la posició a l’historial sense text. Els avisos enviats a altres persones es conserven sense emissor.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - { type: object, required: [password], properties: { password: { type: string, format: password } } }
+                - { type: object, required: [idToken], properties: { idToken: { type: string, description: Token de Google emès els últims cinc minuts } } }
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { description: Compte eliminat }
+        '401': { description: Sessió no vàlida }
     get:
       summary: Consulta el perfil propi
       security: [{ bearerAuth: [] }]
