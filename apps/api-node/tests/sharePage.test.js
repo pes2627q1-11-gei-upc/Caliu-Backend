@@ -6,7 +6,8 @@ import app from '../src/app.js';
 import Event from '../src/models/Event.js';
 import ShareLink from '../src/models/ShareLink.js';
 import { textHash } from '../src/domain/eventTranslation.js';
-import { SHARE_PAGE_CSP, escapeHtml, formatEventDate, renderSharePage, safeUrl } from '../src/domain/sharePage.js';
+import { SHARE_PAGE_CSP, escapeHtml, formatEventDate, renderSharePage } from '../src/domain/sharePage.js';
+import { safeUrl } from '../src/domain/shareLink.js';
 
 // #344: GET /s/{code}, pàgina web pública d'un enllaç compartit. Models simulats, cap MongoDB.
 const CODE = 'Ab3_-xYz09';

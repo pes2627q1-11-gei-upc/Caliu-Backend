@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { localParts } from './localTime.js';
+import { safeUrl } from './shareLink.js';
 
 // Pàgina web pública d'un enllaç compartit (#344, HU 238). Lògica pura: dades de la consulta pública (#342) -> HTML.
 // No porta JavaScript ni cap recurs extern tret de les imatges dels esdeveniments, i tot el text s'escapa.
@@ -84,13 +85,6 @@ export const SHARE_PAGE_CSP = [
 
 const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ENTITIES[char]);
-
-// URL normalitzada si és d'un dels protocols admesos; si no (p. ex. `javascript:`), null.
-export function safeUrl(value, protocols = ['https:', 'http:']) {
-  if (typeof value !== 'string' || !URL.canParse(value)) return null;
-  const url = new URL(value);
-  return protocols.includes(url.protocol) ? url.href : null;
-}
 
 // Data en hora de Barcelona. Un dia: «dissabte, 26 de desembre del 2026»; uns quants: primer i últim dia. L'hora
 // d'inici només surt si la font la dona (els actes sense hora es desen a les 00:00, vegeu localTime.js).

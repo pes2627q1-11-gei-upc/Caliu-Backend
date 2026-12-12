@@ -94,6 +94,19 @@ describe('#342 domini de la consulta pública', () => {
     });
     expect(publicShareEvent(DELETED, undefined)).toEqual({ id: DELETED, status: 'missing' });
   });
+
+  it('només retorna URL segures: enllaç oficial http(s) i imatge https', () => {
+    const event = EVENTS[ENDED];
+    const urls = (url, images) => {
+      const { officialUrl, imageUrl } = publicShareEvent(ENDED, { ...event, url, images });
+      return { officialUrl, imageUrl };
+    };
+    expect(urls('http://agenda.example/a b', ['https://img.example/1 a.jpg', 'https://img.example/2.jpg']))
+      .toEqual({ officialUrl: 'http://agenda.example/a%20b', imageUrl: 'https://img.example/1%20a.jpg' });
+    expect(urls('javascript:alert(1)', ['http://img.example/1.jpg'])).toEqual({ officialUrl: undefined, imageUrl: undefined });
+    expect(urls('data:text/html,x', ['javascript:alert(1)'])).toEqual({ officialUrl: undefined, imageUrl: undefined });
+    expect(urls('/relativa', [])).toEqual({ officialUrl: undefined, imageUrl: undefined });
+  });
 });
 
 describe('#342 GET /share-links/{code}', () => {

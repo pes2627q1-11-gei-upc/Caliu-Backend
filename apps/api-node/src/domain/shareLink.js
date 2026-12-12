@@ -61,9 +61,17 @@ export function shareEventStatus(event, now = new Date()) {
   return (event.endDate ?? event.startDate) < now ? 'past' : 'upcoming';
 }
 
+// URL normalitzada si és d'un dels protocols admesos; si no (p. ex. `javascript:`), null.
+export function safeUrl(value, protocols = ['https:', 'http:']) {
+  if (typeof value !== 'string' || !URL.canParse(value)) return null;
+  const url = new URL(value);
+  return protocols.includes(url.protocol) ? url.href : null;
+}
+
 // Esdeveniment tal com surt a la consulta pública (#342): llista explícita de camps, sense dades de contacte
 // (correu, telèfon) ni cap camp intern. Un esdeveniment esborrat només porta l'id i l'estat. El títol, en
-// l'idioma demanat si n'hi ha traducció vigent (vegeu domain/eventTranslation.js).
+// l'idioma demanat si n'hi ha traducció vigent (vegeu domain/eventTranslation.js). Les URL només hi surten si són
+// segures: l'enllaç oficial, http(s), i la imatge, https. Els clients (la pàgina i l'app, #346) les poden obrir tal qual.
 export function publicShareEvent(id, event, { now = new Date(), language = null } = {}) {
   if (!event) return { id, status: 'missing' };
   const { title } = localizeEvent(event, language);
@@ -75,8 +83,10 @@ export function publicShareEvent(id, event, { now = new Date(), language = null 
     municipality: event.municipality ?? '',
   };
   if (event.address) out.address = event.address;
-  if (event.url) out.officialUrl = event.url;
-  if (event.images?.[0]) out.imageUrl = event.images[0];
+  const officialUrl = safeUrl(event.url);
+  if (officialUrl) out.officialUrl = officialUrl;
+  const imageUrl = safeUrl(event.images?.[0], ['https:']);
+  if (imageUrl) out.imageUrl = imageUrl;
   out.status = shareEventStatus(event, now);
   return out;
 }

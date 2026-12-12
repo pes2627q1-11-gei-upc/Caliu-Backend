@@ -2188,7 +2188,8 @@ paths:
         - `status`: `upcoming` si encara no ha acabat; `past` si ja ha acabat (segons la data de fi); `missing` si
           s'ha esborrat (llavors només porta `id` i `status`).
         - `address`, `officialUrl` (enllaç oficial de l'agenda) i `imageUrl` (primera imatge) només hi són si
-          l'esdeveniment en té.
+          l'esdeveniment en té. Les URL ja són segures per obrir-les: `officialUrl` sempre és `http(s)` i `imageUrl`,
+          `https`; si la font en dona una altra (p. ex. `javascript:`), el camp no hi surt.
         - El títol es tradueix amb `lang` o `Accept-Language` si hi ha traducció vigent, com a `GET /events/{id}`.
       parameters:
         - name: code
@@ -2615,8 +2616,8 @@ components:
         endDate: { type: string, format: date-time }
         municipality: { type: string }
         address: { type: string }
-        officialUrl: { type: string }
-        imageUrl: { type: string }
+        officialUrl: { type: string, format: uri, description: Només http o https }
+        imageUrl: { type: string, format: uri, description: Només https }
         status: { type: string, enum: [upcoming, past, missing] }
     EventChat:
       type: object
