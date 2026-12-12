@@ -13,7 +13,11 @@ const MAX_AGE_SECONDS = '600';
 export function parseOrigins(value = '') {
   return String(value)
     .split(',')
-    .map((s) => s.trim().replace(/\/+$/, ''))
+    .map((s) => {
+      let origin = s.trim();
+      while (origin.endsWith('/')) origin = origin.slice(0, -1);
+      return origin;
+    })
     .filter(Boolean);
 }
 
@@ -24,6 +28,7 @@ export function createCors(origins = parseOrigins(process.env.CORS_ORIGINS)) {
     const origin = req.headers.origin;
     if (!origin || !allowed.has(origin)) return next();
 
+    // L'origen només es reflecteix després de validar-lo amb el Set allowed.
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.append('Vary', 'Origin');
 

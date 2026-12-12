@@ -147,7 +147,7 @@ function stripAccents(text) {
 function unescapeHtml(text) {
   return text.replace(/&(#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);/g, (whole, body) => {
     if (body[0] === "#") {
-      const cp = body[1] === "x" || body[1] === "X" ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
+      const cp = body[1] === "x" || body[1] === "X" ? Number.parseInt(body.slice(2), 16) : Number.parseInt(body.slice(1), 10);
       if (!cp || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return "\ufffd";
       return String.fromCodePoint(cp);
     }
@@ -252,7 +252,7 @@ function parseDate(value) {
   const text = String(value).trim();
   if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text) && /\d{2}:\d{2}/.test(text)) {
     const abs = Date.parse(text);
-    return isNaN(abs) ? null : abs;
+    return Number.isNaN(abs) ? null : abs;
   }
   const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?)?$/.exec(text);
   if (!m) return null;
@@ -271,7 +271,7 @@ function hourFromSchedule(text) {
     cleanText(text),
   );
   if (!m) return null;
-  const hour = parseInt(m[1], 10);
+  const hour = Number.parseInt(m[1], 10);
   return hour < 24 ? hour : null;
 }
 
@@ -283,7 +283,7 @@ const PRICE_BEFORE = new RegExp("€\\s*" + AMOUNT);
 
 function parseAmount(text) {
   const thousands = /^\d{1,3}(?:\.\d{3})+(?:,\d+)?$/.test(text);
-  const value = parseFloat((thousands ? text.replace(/\./g, "") : text).replace(",", "."));
+  const value = Number.parseFloat((thousands ? text.replace(/\./g, "") : text).replace(",", "."));
   return Math.round(value * 100) / 100; // cèntims
 }
 
@@ -304,7 +304,7 @@ function parseCoordinate(value) {
   if (value === null || value === undefined) return null;
   const text = String(value).trim().replace(/\s+/g, "");
   if (!/^[+-]?\d+(?:[.,]\d+)?$/.test(text)) return null;
-  return parseFloat(text.replace(",", "."));
+  return Number.parseFloat(text.replace(",", "."));
 }
 
 const COORD_DECIMALS = 1e6; // 6 decimals ≈ 11 cm: la resta és soroll de la font
@@ -628,9 +628,9 @@ function headerValue(headers, name) {
 function parseRetryAfterMs(value, nowMs) {
   if (value === null || value === undefined) return null;
   const text = String(value).trim();
-  if (/^\d+$/.test(text)) return parseInt(text, 10) * 1000;
+  if (/^\d+$/.test(text)) return Number.parseInt(text, 10) * 1000;
   const at = Date.parse(text);
-  return isNaN(at) ? null : Math.max(0, at - nowMs);
+  return Number.isNaN(at) ? null : Math.max(0, at - nowMs);
 }
 
 const isoDay = (date) => date.toISOString().split("T")[0];
@@ -641,7 +641,7 @@ function skipReason(state, now) {
   if (state.status === "success") return { status: "already_done" };
   if (state.status === "retry_scheduled") {
     const nextMs = new Date(state.nextRetryAt).getTime();
-    if (isNaN(nextMs) || now.getTime() >= nextMs - RETRY_TOLERANCE_MS) return null;
+    if (Number.isNaN(nextMs) || now.getTime() >= nextMs - RETRY_TOLERANCE_MS) return null;
     return { status: "waiting", proper_intent: new Date(nextMs).toISOString() };
   }
   return { status: "skipped", motiu: state.status }; // "failed" o "gave_up": es torna a provar demà

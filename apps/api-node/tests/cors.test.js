@@ -23,6 +23,13 @@ describe('parseOrigins', () => {
     expect(parseOrigins(undefined)).toEqual([]);
     expect(parseOrigins('')).toEqual([]);
   });
+
+  it('treu totes les barres finals i descarta els orígens buits', () => {
+    expect(parseOrigins(' /, /// , https://example.cat/path/// , https://example.cat/a/b ,')).toEqual([
+      'https://example.cat/path',
+      'https://example.cat/a/b',
+    ]);
+  });
 });
 
 describe('middleware CORS', () => {

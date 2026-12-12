@@ -18,6 +18,7 @@ import { createCors } from './middlewares/cors.js';
 // Aquí només es configura l'aplicació. NO s'obre cap port (vegeu server.js),
 // així es pot testejar amb supertest.
 const app = express();
+app.disable('x-powered-by');
 const openApiPath = fileURLToPath(new URL('../../../docs/openapi.yaml', import.meta.url));
 
 // CORS abans de tot (inclòs /health): el preflight OPTIONS ha de respondre sense passar per auth.
