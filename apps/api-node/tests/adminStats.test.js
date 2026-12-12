@@ -92,6 +92,23 @@ describe('#334 estat de l\'última sincronització', () => {
     expect(lastSyncView({ status: 3, day: {}, attempts: '2', lastError: ['x'], ultimaExecucio: 'no' }))
       .toEqual({ status: null, at: null, day: null, attempts: null, nextRetryAt: null, error: null, summary: null });
   });
+
+  it('dates invàlides a lastAttemptAt i al resum surten com a null sense trencar la resta', () => {
+    const state = successState();
+    const view = lastSyncView({
+      ...state, lastAttemptAt: new Date('no és una data'), nextRetryAt: 'ahir',
+      ultimaExecucio: { ...state.ultimaExecucio, inici: 'ahir', fi: new Date(Number.NaN) },
+    });
+    expect(view).toMatchObject({ status: 'success', at: null, nextRetryAt: null, attempts: 1 });
+    expect(view.summary).toMatchObject({ start: null, end: null, durationMs: 12500, inserted: 15 });
+  });
+
+  it('accepta les dates desades com a text ISO i descarta les que no són dates', () => {
+    const view = lastSyncView({ status: 'success', lastAttemptAt: '2026-12-09T04:00:00Z', nextRetryAt: true,
+      ultimaExecucio: { inici: { $date: 'x' }, fi: 8.64e15 + 1 } });
+    expect(view).toMatchObject({ at: '2026-12-09T04:00:00.000Z', nextRetryAt: null });
+    expect(view.summary).toMatchObject({ start: null, end: null });
+  });
 });
 
 describe('#334 GET /admin/stats', () => {
@@ -120,6 +137,15 @@ describe('#334 GET /admin/stats', () => {
     const res = await stats();
     expect(res.status).toBe(200);
     expect(res.body.lastSync).toBeNull();
+  });
+
+  it('amb dates invàlides a l\'estat, 200 i els recomptes intactes', async () => {
+    state = { ...successState(), lastAttemptAt: new Date('no és una data'),
+      ultimaExecucio: { ...successState().ultimaExecucio, fi: 'demà' } };
+    const res = await stats();
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ users: { total: 120, admins: 2, blocked: 3 }, events: { catalog: 2400, archived: 800 } });
+    expect(res.body.lastSync).toMatchObject({ status: 'success', at: null, summary: { end: null, inserted: 15 } });
   });
 
   it('si falla una consulta, 500 sense detalls', async () => {
