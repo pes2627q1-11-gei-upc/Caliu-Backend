@@ -5,45 +5,20 @@ import DeviceToken from '../../src/models/DeviceToken.js';
 import User from '../../src/models/User.js';
 import AccioModeracio from '../../src/models/AccioModeracio.js';
 import Warning from '../../src/models/Warning.js';
-import { initializeUserIndexes } from '../../src/config/userIndexes.js';
-import { authRateLimitStore } from '../../src/middlewares/authRateLimit.js';
 import { setUserRole } from '../../src/scripts/setUserRole.js';
 import app from '../../src/app.js';
+import { PASSWORD, auth, register, registerAdmin, useIntegrationDatabase } from './integrationSetup.js';
 
 // Moderació d'usuaris de punta a punta (HU #235): API real + MongoDB real, sense cap model simulat.
 // #322: bloquejar i desbloquejar, amb invalidació de sessions.
 // #324: registre de les accions (també els avisos de la #323) i permisos de tots els endpoints de moderació.
 
-// Opt-in explícit i destí restringit: mai es reutilitza MONGO_URI ni es llegeix .env.
-const uri = process.env.TEST_MONGO_URI;
-if (!uri) throw new Error('Cal TEST_MONGO_URI amb una instància MongoDB efímera de test');
-const destination = new URL(uri);
-if (destination.protocol !== 'mongodb:' || !['localhost', '127.0.0.1'].includes(destination.hostname)
-  || destination.pathname !== '/caliu_moderation_integration_test' || destination.username || destination.password
-  || destination.search) {
-  throw new Error('TEST_MONGO_URI ha d’apuntar a localhost/caliu_moderation_integration_test sense credencials ni opcions');
-}
+useIntegrationDatabase('caliu_moderation_integration_test', {
+  models: [Session, User, DeviceToken, AccioModeracio, Warning],
+});
 
-process.env.TERMS_VERSION = 'test-v1'; // el registre exigeix acceptar els termes vigents (#296)
-const originalSecret = process.env.JWT_SECRET;
-const originalTtl = process.env.JWT_TTL_SECONDS;
-const PASSWORD = 'Contrasenya-test-42';
-const auth = (req, token) => req.auth(token, { type: 'bearer' });
 const login = (email) => request(app).post('/auth/login').send({ email, password: PASSWORD });
 const me = (token) => auth(request(app).get('/users/me'), token);
-
-async function register(name) {
-  const res = await request(app).post('/auth/register')
-    .send({ email: `${name}@example.cat`, username: name, password: PASSWORD, acceptedTermsVersion: 'test-v1' });
-  expect(res.status).toBe(201);
-  return { id: res.body.user.id, email: `${name}@example.cat`, token: res.body.token };
-}
-
-async function registerAdmin(name) {
-  const admin = await register(name);
-  await setUserRole({ email: admin.email, role: 'admin' });
-  return admin;
-}
 
 const block = (admin, id, reason = 'Insults reiterats al xat') => auth(
   request(app).post(`/admin/users/${id}/block`).send({ reason }), admin.token,
@@ -51,32 +26,6 @@ const block = (admin, id, reason = 'Insults reiterats al xat') => auth(
 const unblock = (admin, id, reason = 'Ha demanat disculpes') => auth(
   request(app).post(`/admin/users/${id}/unblock`).send({ reason }), admin.token,
 );
-
-beforeAll(async () => {
-  process.env.JWT_SECRET = 'caliu-integration-test-only-secret-32-bytes';
-  process.env.JWT_TTL_SECONDS = '3600';
-  await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
-  await initializeUserIndexes();
-  await Session.init();
-  await DeviceToken.init();
-  await AccioModeracio.init();
-  await Warning.init();
-}, 15000);
-beforeEach(async () => {
-  authRateLimitStore.resetAll();
-  await Promise.all([
-    Session.deleteMany({}), User.deleteMany({}), DeviceToken.deleteMany({}), AccioModeracio.deleteMany({}),
-    Warning.deleteMany({}),
-  ]);
-});
-afterAll(async () => {
-  if (mongoose.connection.readyState === 1) await mongoose.connection.dropDatabase();
-  await mongoose.disconnect();
-  if (originalSecret === undefined) delete process.env.JWT_SECRET;
-  else process.env.JWT_SECRET = originalSecret;
-  if (originalTtl === undefined) delete process.env.JWT_TTL_SECONDS;
-  else process.env.JWT_TTL_SECONDS = originalTtl;
-});
 
 describe('#322 bloquejar i desbloquejar', () => {
   it('bloquejar tanca totes les sessions i impedeix entrar; desbloquejar ho torna a permetre', async () => {
