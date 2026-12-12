@@ -14,9 +14,9 @@ function day(value) {
 }
 
 // Només els camps públics del calendari; no s'exposen traduccions ni metadades internes.
-function toCalendarItem(doc, language) {
+function toCalendarItem(doc, language, sources) {
   const { _id, title, startDate, endDate, images } = localizeEvent(doc, language);
-  return { _id, title, startDate, endDate, images: images ?? [] };
+  return { _id, title, startDate, endDate, images: images ?? [], sources };
 }
 
 // Dies [from, to) en hora de Barcelona, inclou actes iniciats abans del primer dia.
@@ -26,11 +26,20 @@ export async function calendar(req, res, next) {
     const from = day(req.query.from);
     const to = day(req.query.to);
     if (to <= from) throw invalid('to ha de ser posterior a from');
-    const ids = await Interaction.distinct('eventId', { userId: req.user._id, type: { $in: ['favorite', 'going'] } });
+    const interactions = await Interaction.find({ userId: req.user._id, type: { $in: ['favorite', 'going'] } })
+      .select('eventId type').lean();
+    const sourcesByEvent = new Map();
+    for (const { eventId, type } of interactions) {
+      const id = String(eventId);
+      if (!sourcesByEvent.has(id)) sourcesByEvent.set(id, new Set());
+      sourcesByEvent.get(id).add(type);
+    }
+    const ids = [...sourcesByEvent.keys()];
     const items = await Event.find({ _id: { $in: ids }, startDate: { $lt: to },
       $expr: { $gte: [{ $ifNull: ['$endDate', '$startDate'] }, from] },
     }).select('title startDate endDate images translations sourceLanguage sourceHash').sort({ startDate: 1, _id: 1 }).lean();
-    res.json({ items: items.map((doc) => toCalendarItem(doc, language)) });
+    res.json({ items: items.map((doc) => toCalendarItem(doc, language,
+      ['favorite', 'going'].filter((type) => sourcesByEvent.get(String(doc._id)).has(type)))) });
   } catch (err) {
     next(err);
   }

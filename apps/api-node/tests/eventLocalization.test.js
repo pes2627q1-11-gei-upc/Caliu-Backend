@@ -118,6 +118,7 @@ describe.each([
     jest.spyOn(Interaction, 'find').mockImplementation(() => ({
       sort: () => ({ populate: () => lean(Promise.resolve([{ eventId: DOC, notificacionsActives: true }])) }),
       populate: () => lean(Promise.resolve([])),
+      select: () => lean(Promise.resolve([{ eventId: ID, type: 'favorite' }])),
     }));
     find.mockImplementation(() => {
       const chain = {
