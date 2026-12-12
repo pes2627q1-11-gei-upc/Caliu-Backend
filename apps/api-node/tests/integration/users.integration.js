@@ -420,12 +420,46 @@ it('separa la previsió del check-in i inclou els actes que se solapen amb el me
   expect(response.status).toBe(200);
   const items = response.body.items;
   expect(items.map(x => x.title)).toEqual(['Mostra', 'Sense imatge']);
+  expect(items.map(x => x.sources)).toEqual([['going'], ['favorite']]);
   expect(items[1].images).toEqual([]);
   expect(items[0].images).toEqual(['https://example.test/mostra.jpg']);
   await auth(request(app).delete(going), token);
   expect((await calendar()).body.items.map(x => x.title)).toEqual(['Sense imatge']);
   await Interaction.deleteOne({ userId: user.id, eventId: withoutImage._id, type: 'favorite' });
   expect((await calendar()).body.items).toEqual([]);
+});
+
+it('el calendari conserva les fonts de cada usuari, el filtre de dates i l’ordre per data i id', async () => {
+  const { token, user } = (await register('fonts@example.cat')).body;
+  const otherUserId = new mongoose.Types.ObjectId();
+  const events = await Event.create([
+    { code: 'CAL-FAVORITE', title: 'Preferit', startDate: '2099-12-04T10:00:00Z' },
+    { code: 'CAL-GOING', title: 'Hi aniré', startDate: '2099-12-04T10:00:00Z' },
+    { code: 'CAL-BOTH', title: 'Tots dos', startDate: '2099-11-29T10:00:00Z', endDate: '2099-11-30T23:00:00Z' },
+    { code: 'CAL-BEFORE', title: 'Abans', startDate: '2099-11-29T10:00:00Z', endDate: '2099-11-30T22:59:59Z' },
+    { code: 'CAL-AFTER', title: 'Després', startDate: '2099-12-31T23:00:00Z' },
+    { code: 'CAL-ATTENDED', title: 'Assistit', startDate: '2099-12-06T10:00:00Z' },
+    { code: 'CAL-OTHER', title: 'Aliè', startDate: '2099-12-07T10:00:00Z' },
+  ]);
+  const [favorite, going, both, before, after, attended, other] = events;
+  await Interaction.create([
+    { userId: user.id, eventId: going._id, type: 'going' },
+    { userId: user.id, eventId: both._id, type: 'going' },
+    { userId: user.id, eventId: both._id, type: 'favorite' },
+    { userId: user.id, eventId: favorite._id, type: 'favorite' },
+    { userId: user.id, eventId: before._id, type: 'favorite' },
+    { userId: user.id, eventId: after._id, type: 'going' },
+    { userId: user.id, eventId: attended._id, type: 'attended' },
+    { userId: otherUserId, eventId: favorite._id, type: 'going' },
+    { userId: otherUserId, eventId: other._id, type: 'favorite' },
+  ]);
+  const path = '/users/me/calendar?from=2099-12-01&to=2100-01-01';
+  await request(app).get(path).expect(401);
+  const { body } = await auth(request(app).get(path), token).expect(200);
+  const tied = [favorite, going].sort((a, b) => String(a._id).localeCompare(String(b._id)));
+  expect(body.items.map(item => item._id)).toEqual([both, ...tied].map(event => String(event._id)));
+  const sources = Object.fromEntries(body.items.map(item => [item.title, item.sources]));
+  expect(sources).toEqual({ Preferit: ['favorite'], 'Hi aniré': ['going'], 'Tots dos': ['favorite', 'going'] });
 });
 
 it('un check-in verificat compta només una vegada i activa el llindar per etiqueta', async () => {

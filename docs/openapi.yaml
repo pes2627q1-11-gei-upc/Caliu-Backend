@@ -406,6 +406,15 @@ paths:
                           type: array
                           description: Mateixes imatges públiques que a la fitxa; buit si no n'hi ha.
                           items: { type: string, format: uri }
+                        sources:
+                          type: array
+                          description: Interaccions de l'usuari amb l'acte, en ordre favorite, going; inclou totes dues si escau.
+                          minItems: 1
+                          maxItems: 2
+                          uniqueItems: true
+                          items:
+                            type: string
+                            enum: [favorite, going]
         '400':
           description: Rang o idioma invàlid
         '401':
