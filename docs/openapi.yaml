@@ -2214,6 +2214,27 @@ paths:
         '500':
           description: Pàgina que demana tornar-ho a provar més tard
           content: { text/html: { schema: { type: string } } }
+  /admin/stats:
+    get:
+      summary: Resum del panell d'administració
+      description: |
+        Només administradors (#334, HU #237). Nombre d'usuaris (total, administradors i bloquejats), esdeveniments
+        al catàleg (els que mostra GET /events, és a dir, no arxivats) i arxivats, i la data i el resultat de
+        l'última sincronització de l'Agenda Cultural, llegits de `estatSincronitzacio`.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Resum
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminStats' }
+        '401': { description: Sessió no vàlida }
+        '403':
+          description: Cal ser administrador
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Cal ser administrador, code: ADMIN_REQUIRED }
   /admin/users:
     get:
       summary: Llistat i cerca d'usuaris (panell d'administració)
@@ -2410,6 +2431,53 @@ components:
       description: Preferències ca/es/en amb variants regionals i pesos q; sense coincidència es retorna l'original.
       schema: { type: string, example: 'en-GB,es;q=0.8,ca;q=0.5' }
   schemas:
+    AdminStats:
+      type: object
+      description: Resum del panell d'administració (#334).
+      required: [users, events, lastSync, generatedAt]
+      properties:
+        users:
+          type: object
+          required: [total, admins, blocked]
+          properties:
+            total: { type: integer }
+            admins: { type: integer }
+            blocked: { type: integer }
+        events:
+          type: object
+          required: [catalog, archived]
+          properties:
+            catalog: { type: integer, description: Esdeveniments no arxivats (els que mostra l'app) }
+            archived: { type: integer }
+        lastSync:
+          type: object
+          nullable: true
+          description: null si la sincronització no s'ha executat mai
+          properties:
+            status:
+              type: string
+              nullable: true
+              description: "success, retry_scheduled (es tornarà a provar a nextRetryAt), failed o gave_up"
+            at: { type: string, format: date-time, nullable: true, description: Data de l'últim intent }
+            day: { type: string, nullable: true, example: "2026-12-09" }
+            attempts: { type: integer, nullable: true, description: Intents fets aquell dia }
+            nextRetryAt: { type: string, format: date-time, nullable: true }
+            error: { type: string, nullable: true, description: Error de l'últim intent, si n'hi ha hagut }
+            summary:
+              type: object
+              nullable: true
+              description: "Xifres de l'última execució (registre de la ingesta, #280). null si el trigger encara no les desa."
+              properties:
+                start: { type: string, format: date-time, nullable: true }
+                end: { type: string, format: date-time, nullable: true }
+                durationMs: { type: integer, nullable: true }
+                requests: { type: integer, nullable: true }
+                retries: { type: integer, nullable: true }
+                read: { type: integer, nullable: true }
+                inserted: { type: integer, nullable: true }
+                updated: { type: integer, nullable: true }
+                errors: { type: integer, nullable: true }
+        generatedAt: { type: string, format: date-time }
     AdminUser:
       type: object
       description: Un usuari al panell d'administració (#332). Només el veuen administradors.
