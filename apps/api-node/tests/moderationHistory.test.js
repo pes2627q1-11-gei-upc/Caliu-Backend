@@ -82,11 +82,22 @@ describe('#333 filtres de l\'historial', () => {
     ['un adminId objecte', { adminId: { $ne: null } }],
     ['una data sense format ISO', { from: '09/12/2026' }],
     ['una data impossible', { from: '2026-13-45' }],
+    ['un dia que no existeix', { from: '2026-02-30' }],
+    ['un dia que no existeix amb hora i zona', { to: '2026-02-30T10:00:00+01:00' }],
+    ['el 29 de febrer d\'un any no de traspàs', { from: '2026-02-29' }],
+    ['el dia 31 d\'un mes de 30 dies', { to: '2026-04-31T23:00Z' }],
     ['una hora sense zona', { from: '2026-12-09T10:00:00' }],
     ['una data repetida', { from: ['2026-12-01', '2026-12-02'] }],
     ['from posterior a to', { from: '2026-12-10', to: '2026-12-09' }],
   ])('rebutja %s amb 400', (_label, query) => {
     expect(() => parse(query)).toThrow(expect.objectContaining({ status: 400 }));
+  });
+
+  it('accepta el 29 de febrer d\'un any de traspàs i l\'últim dia de cada mes', () => {
+    expect(parse({ from: '2028-02-29', to: '2028-02-29' }).filter).toEqual({
+      at: { $gte: new Date('2028-02-29T00:00:00.000Z'), $lte: new Date('2028-02-29T23:59:59.999Z') },
+    });
+    expect(parse({ from: '2026-04-30T10:00:00+02:00', to: '2026-12-31' }).filter.at.$gte).toEqual(new Date('2026-04-30T08:00:00Z'));
   });
 
   it('a l\'historial d\'un usuari, l\'usuari ve del camí i no s\'accepta userId', () => {
@@ -137,6 +148,7 @@ describe('#333 GET /admin/users/:id/moderation-actions', () => {
     expect((await history('x')).status).toBe(400);
     expect((await history(USER_ID, `?userId=${ADMIN_ID}`)).status).toBe(400);
     expect((await history(USER_ID, '?from=ahir')).status).toBe(400);
+    expect((await history(USER_ID, '?from=2026-02-30')).status).toBe(400);
     expect(AccioModeracio.find).not.toHaveBeenCalled();
   });
 

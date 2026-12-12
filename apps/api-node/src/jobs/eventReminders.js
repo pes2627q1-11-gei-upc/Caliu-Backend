@@ -1,3 +1,4 @@
+import { notificationRecipientFilter } from '../domain/settings.js';
 import Event from '../models/Event.js';
 import EventReminder from '../models/EventReminder.js';
 import Interaction from '../models/Interaction.js';
@@ -14,18 +15,19 @@ export const REMINDER_INTERVAL_MS = 5 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
 const EMPTY = Object.freeze({ events: 0, reserved: 0, delivered: 0, rejected: 0, skipped: 0, errors: 0 });
+const sendReminderPush = (ids, payload) => sendPush('eventReminders', ids, payload);
 const pushConfigured = async () => Boolean(await getFirebaseMessaging());
 
 /**
  * Envia els recordatoris pendents a `now`. Retorna el recompte per al log:
  *   events: esdeveniments que en tocaven; reserved: persones a qui s'ha reservat (i enviat) el recordatori;
- *   delivered / rejected: dispositius que FCM ha acceptat / rebutjat; skipped: persones sense cap dispositiu;
+ *   delivered / rejected: dispositius que FCM ha acceptat / rebutjat; skipped: persones sense cap dispositiu o amb recordatoris desactivats;
  *   errors: persones d'un enviament que ha fallat (p. ex. FCM no disponible).
  * Sense Firebase configurat no fa res i retorna `disabled: true`: si reservés, una instància sense Firebase (p. ex.
  * una còpia local connectada a Atlas) es quedaria recordatoris que el servidor ja no enviaria.
  * `send` i `pushEnabled` són injectables per als tests.
  */
-export async function sendDueReminders(now = new Date(), { send = sendPush, pushEnabled = pushConfigured } = {}) {
+export async function sendDueReminders(now = new Date(), { send = sendReminderPush, pushEnabled = pushConfigured } = {}) {
   if (!await pushEnabled()) return { ...EMPTY, disabled: true };
   // L'hora real pot ser fins a 24 h després de `startDate` (la mitjanit) i el recordatori, fins a 1 h abans.
   const candidates = await Event.find({
@@ -36,7 +38,8 @@ export async function sendDueReminders(now = new Date(), { send = sendPush, push
   if (due.size === 0) return { ...EMPTY };
 
   const going = await Interaction.find({ eventId: { $in: [...due.keys()] }, type: 'going' }).select('userId eventId').lean();
-  const users = await User.find({ _id: { $in: [...new Set(going.map(({ userId }) => String(userId)))] }, 'settings.eventReminders': { $ne: false } })
+  const userIds = [...new Set(going.map(({ userId }) => String(userId)))];
+  const users = await User.find(notificationRecipientFilter('eventReminders', userIds))
     .select('settings.language').lean();
   const languageOf = new Map(users.map((user) => [String(user._id), user.settings?.language ?? 'ca']));
   const pending = going.filter(({ userId }) => languageOf.has(String(userId)));
@@ -61,7 +64,7 @@ export async function sendDueReminders(now = new Date(), { send = sendPush, push
   for (const { event, language, userIds } of groups.values()) {
     try {
       const sent = await send(userIds, { ...reminderMessage(event, language), data: { type: 'event_reminder', eventId: String(event._id) } });
-      if (sent?.skipped) result.skipped += userIds.length; // cap d'aquestes persones té cap dispositiu registrat
+      if (sent?.skipped) result.skipped += userIds.length; // sense dispositiu o amb recordatoris desactivats
       else {
         result.delivered += sent?.sent ?? 0;
         result.rejected += sent?.failed ?? 0;
@@ -80,7 +83,7 @@ export function describeReminders({ events, reserved, delivered, rejected, skipp
   if (!reserved) return null;
   return `Recordatoris «Hi aniré» — persones: ${reserved}, esdeveniments: ${events}, `
     + `dispositius lliurats a FCM: ${delivered}, dispositius rebutjats: ${rejected}, `
-    + `persones sense dispositiu: ${skipped}, persones amb error d'enviament: ${errors}`;
+    + `persones sense dispositiu o amb recordatoris desactivats: ${skipped}, persones amb error d'enviament: ${errors}`;
 }
 
 /**

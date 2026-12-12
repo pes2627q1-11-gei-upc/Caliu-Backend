@@ -459,3 +459,39 @@ it('manté les preferències push independents i restringeix els avisos al desti
   expect((await auth(request(app).put(read), b.token)).status).toBe(204);
   expect((await auth(request(app).get('/users/me/warnings'), b.token)).body.items).toEqual([]);
 });
+
+it('envia el recordatori només als dispositius habilitats i respecta un canvi de preferència', async () => {
+  const { sendDueReminders } = await import('../../src/jobs/eventReminders.js');
+  const { sendPush } = await import('../../src/services/pushNotifications.js');
+  const { default: DeviceToken } = await import('../../src/models/DeviceToken.js');
+  const { default: EventReminder } = await import('../../src/models/EventReminder.js');
+  const active = (await register('actiu@example.cat')).body;
+  const muted = (await register('silenci@example.cat')).body;
+  const now = new Date('2026-12-10T17:15:00Z');
+  const event = await Event.create({ code: 'push-275', title: 'Concert', startDate: new Date('2026-12-10T18:00:00Z') });
+  for (const account of [active, muted]) {
+    const userId = account.user.id;
+    await DeviceToken.create({ userId, token: userId, sessionJti: userId, platform: 'android', lastSeenAt: now });
+    await Interaction.create({ userId, eventId: event._id, type: 'going' });
+  }
+  const messaging = { sendEachForMulticast: jest.fn(async () => ({
+    successCount: 1, failureCount: 0, responses: [{ success: true }],
+  })) };
+  const run = () => sendDueReminders(now, {
+    pushEnabled: async () => true,
+    send: (ids, payload) => sendPush('eventReminders', ids, payload, { messaging }),
+  });
+  const setReminders = (value) => auth(request(app).patch('/users/me/settings'), muted.token)
+    .send({ eventReminders: value }).expect(200);
+
+  await setReminders(false);
+  expect(await run()).toMatchObject({ reserved: 1, delivered: 1 });
+  expect(messaging.sendEachForMulticast).toHaveBeenNthCalledWith(1, expect.objectContaining({ tokens: [active.user.id] }));
+  expect(await EventReminder.exists({ userId: muted.user.id, eventId: event._id })).toBeNull();
+
+  await setReminders(true);
+  expect(await run()).toMatchObject({ reserved: 1, delivered: 1 });
+  expect(messaging.sendEachForMulticast).toHaveBeenNthCalledWith(2, expect.objectContaining({ tokens: [muted.user.id] }));
+  expect(await run()).toMatchObject({ reserved: 0, delivered: 0 });
+  expect(messaging.sendEachForMulticast).toHaveBeenCalledTimes(2);
+});

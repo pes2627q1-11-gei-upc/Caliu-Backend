@@ -1,6 +1,12 @@
 // Resum del panell d'administració (#334, HU #237). Lògica pura, sense base de dades.
 
-const iso = (value) => (value ? new Date(value).toISOString() : null);
+// Data ISO o null. Es valida abans de serialitzar: toISOString() llança amb una data invàlida (un estat antic o
+// escrit a mà), i el resum sencer, recomptes inclosos, acabaria en un 500.
+function iso(value) {
+  if (!(value instanceof Date) && typeof value !== 'string' && typeof value !== 'number') return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
 const count = (value) => (Number.isFinite(value) ? value : null);
 
 // Xifres del resum de l'última execució (#280, `ultimaExecucio`). Només comptadors i temps: el detall dels errors
