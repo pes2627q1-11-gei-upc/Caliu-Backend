@@ -1,4 +1,5 @@
 import { jest } from '@jest/globals';
+import User from '../src/models/User.js';
 import DeviceToken from '../src/models/DeviceToken.js';
 import { generateKeyPairSync } from 'node:crypto';
 import {
@@ -71,6 +72,7 @@ describe('#270 sendPush', () => {
   const tokensOf = (...owners) => devices.filter((d) => owners.includes(d.userId)).map((d) => d.token);
 
   beforeEach(() => {
+    jest.spyOn(User, 'distinct').mockImplementation(async (_field, filter) => filter._id.$in);
     devices = [
       { userId: ALICE, token: 'token-alice-mobil' },
       { userId: ALICE, token: 'token-alice-web' },
@@ -93,7 +95,7 @@ describe('#270 sendPush', () => {
   afterEach(() => jest.restoreAllMocks());
 
   it('envia la notificació a tots els dispositius dels usuaris indicats, amb les dades com a text', async () => {
-    const result = await sendPush([ALICE], { title: 'Recordatori', body: 'Comença d’aquí a 1 h', data: { eventId: 'e1', minutes: 60 } }, { messaging });
+    const result = await sendPush('eventReminders', [ALICE], { title: 'Recordatori', body: 'Comença d’aquí a 1 h', data: { eventId: 'e1', minutes: 60 } }, { messaging });
     expect(result).toEqual({ sent: 2, failed: 0, removed: 0 });
     expect(messaging.sendEachForMulticast).toHaveBeenCalledWith({
       notification: { title: 'Recordatori', body: 'Comença d’aquí a 1 h' },
@@ -104,7 +106,7 @@ describe('#270 sendPush', () => {
 
   it(`envia en lots de com a màxim ${FCM_BATCH_SIZE} tokens`, async () => {
     devices = Array.from({ length: 2 * FCM_BATCH_SIZE + 1 }, (_, i) => ({ userId: ALICE, token: `token-${i}` }));
-    const result = await sendPush([ALICE], { title: 't', body: 'b' }, { messaging });
+    const result = await sendPush('eventReminders', [ALICE], { title: 't', body: 'b' }, { messaging });
     expect(messaging.sendEachForMulticast.mock.calls.map(([call]) => call.tokens.length)).toEqual([FCM_BATCH_SIZE, FCM_BATCH_SIZE, 1]);
     expect(result.sent).toBe(2 * FCM_BATCH_SIZE + 1);
   });
@@ -119,7 +121,7 @@ describe('#270 sendPush', () => {
         { success: true },
       ],
     });
-    const result = await sendPush([ALICE, BOB], { title: 't', body: 'b' }, { messaging });
+    const result = await sendPush('eventReminders', [ALICE, BOB], { title: 't', body: 'b' }, { messaging });
     expect(result).toEqual({ sent: 1, failed: 2, removed: 1 });
     expect(devices.map((d) => d.token)).toEqual(['token-alice-web', 'token-bob']);
   });
@@ -129,12 +131,26 @@ describe('#270 sendPush', () => {
     ['no hi ha cap destinatari', [], undefined],
     ['els destinataris no tenen cap dispositiu', ['64b7f0c2a1b2c3d4e5f60999'], undefined],
   ])('no envia res si %s', async (_name, users, options) => {
-    await expect(sendPush(users, { title: 't', body: 'b' }, options ?? { messaging })).resolves.toEqual({ skipped: true });
+    await expect(sendPush('eventReminders', users, { title: 't', body: 'b' }, options ?? { messaging })).resolves.toEqual({ skipped: true });
+    expect(messaging.sendEachForMulticast).not.toHaveBeenCalled();
+  });
+
+  it.each(['nearbyEvents', 'chatMessages', 'eventReminders'])('comprova %s just abans de seleccionar els tokens', async (category) => {
+    User.distinct.mockResolvedValue([BOB]);
+    await sendPush(category, [ALICE, BOB], { title: 't', body: 'b' }, { messaging });
+    expect(User.distinct).toHaveBeenCalledWith('_id', { _id: { $in: [ALICE, BOB] }, ['settings.' + category]: { $ne: false } });
+    expect(messaging.sendEachForMulticast).toHaveBeenCalledWith(expect.objectContaining({ tokens: tokensOf(BOB) }));
+  });
+
+  it('omet el transport quan tots els destinataris han silenciat la categoria', async () => {
+    User.distinct.mockResolvedValue([]);
+    await expect(sendPush('chatMessages', [ALICE], { title: 't', body: 'b' }, { messaging })).resolves.toEqual({ skipped: true });
+    expect(DeviceToken.find).not.toHaveBeenCalled();
     expect(messaging.sendEachForMulticast).not.toHaveBeenCalled();
   });
 
   it('un error de FCM es propaga a qui envia (la tasca que crida decideix què fer-ne)', async () => {
     messaging.sendEachForMulticast.mockRejectedValueOnce(new Error('FCM no disponible'));
-    await expect(sendPush([BOB], { title: 't', body: 'b' }, { messaging })).rejects.toThrow('FCM no disponible');
+    await expect(sendPush('eventReminders', [BOB], { title: 't', body: 'b' }, { messaging })).rejects.toThrow('FCM no disponible');
   });
 });

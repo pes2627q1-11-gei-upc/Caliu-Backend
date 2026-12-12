@@ -190,7 +190,7 @@ describe('#271 tasca programada sendDueReminders', () => {
     const result = await run(NOW);
     expect(result).toEqual(counts({ events: 1, reserved: 3, delivered: 1, rejected: 2, skipped: 1, errors: 1 }));
     expect(describeReminders(result)).toBe('Recordatoris «Hi aniré» — persones: 3, esdeveniments: 1, '
-      + 'dispositius lliurats a FCM: 1, dispositius rebutjats: 2, persones sense dispositiu: 1, persones amb error d\'enviament: 1');
+      + 'dispositius lliurats a FCM: 1, dispositius rebutjats: 2, persones sense dispositiu o amb recordatoris desactivats: 1, persones amb error d\'enviament: 1');
   });
 
   it('no escriu al log si no s’ha reservat res (p. ex. un acte de dia sencer ja recordat)', () => {

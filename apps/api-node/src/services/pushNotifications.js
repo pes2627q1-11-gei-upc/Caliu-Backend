@@ -1,3 +1,5 @@
+import User from '../models/User.js';
+import { notificationRecipientFilter } from '../domain/settings.js';
 import DeviceToken from '../models/DeviceToken.js';
 import { getFirebaseMessaging } from '../integrations/firebase.js';
 
@@ -16,11 +18,14 @@ const STALE_TOKEN_ERRORS = new Set([
  * Retorna { sent, failed, removed } o { skipped: true } si Firebase no està configurat o no hi ha dispositius.
  * Els tokens que FCM rebutja com a no vàlids s'esborren.
  */
-export async function sendPush(userIds, { title, body, data = {} }, options = {}) {
+export async function sendPush(category, userIds, { title, body, data = {} }, options = {}) {
   if (userIds.length === 0) return { skipped: true };
   const messaging = 'messaging' in options ? options.messaging : await getFirebaseMessaging();
   if (!messaging) return { skipped: true };
-  const devices = await DeviceToken.find({ userId: { $in: userIds } }).select('token').lean();
+  // La preferència pot haver canviat des que el productor ha seleccionat els destinataris.
+  const allowed = await User.distinct('_id', notificationRecipientFilter(category, userIds));
+  if (!allowed.length) return { skipped: true };
+  const devices = await DeviceToken.find({ userId: { $in: allowed } }).select('token').lean();
   if (devices.length === 0) return { skipped: true };
   const tokens = devices.map(({ token }) => token);
   const payload = {
