@@ -11,7 +11,7 @@ const QUERY_SHAPE = new RegExp(`^[\\p{L}\\p{N}_.-]{${MIN_QUERY_LENGTH},${MAX_QUE
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-function parsePositiveInt(value, name) {
+export function parsePositiveInt(value, name) {
   const n = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : NaN;
   if (!Number.isSafeInteger(n) || n < 1) throw invalid(`Paràmetre "${name}" invàlid (enter >= 1)`);
   return n;
