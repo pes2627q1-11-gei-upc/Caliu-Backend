@@ -199,6 +199,13 @@ cd apps/api-node
 TEST_MONGO_URI=mongodb://127.0.0.1:27017/caliu_moderation_integration_test npm run test:moderation:integration
 ```
 
+I el panell d'administració (HU #237): llistat i cerca d'usuaris, historial de moderació, resum i permisos de tots els endpoints que fa servir el panell (#335).
+
+```bash
+cd apps/api-node
+TEST_MONGO_URI=mongodb://127.0.0.1:27017/caliu_admin_integration_test npm run test:admin:integration
+```
+
 ## Com treballem
 
 - Branques `main` / `development` i `feature/<id>-<nom>` → PR (vegeu [CONTRIBUTING.md](CONTRIBUTING.md) i [docs/git-workflow.md](docs/git-workflow.md))

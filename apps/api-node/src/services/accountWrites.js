@@ -3,6 +3,10 @@
 const active = new Map();
 const deleting = new Set();
 
+export function isAccountDeleting(userId) {
+  return deleting.has(String(userId));
+}
+
 export async function accountWrite(ids, operation) {
   const keys = [...new Set(ids.map(String))];
   if (keys.some(key => deleting.has(key))) {

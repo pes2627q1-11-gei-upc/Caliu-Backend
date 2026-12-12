@@ -9,6 +9,7 @@ import MissatgeXatbot from '../models/MissatgeXatbot.js';
 import MissatgeEsdeveniment from '../models/MissatgeEsdeveniment.js';
 import DeviceToken from '../models/DeviceToken.js';
 import EventReminder from '../models/EventReminder.js';
+import ShareLink from '../models/ShareLink.js';
 import Warning from '../models/Warning.js';
 
 // Elimina primer les dades dependents. Si falla un pas, el mateix DELETE pot reprendre la neteja.
@@ -24,6 +25,7 @@ async function removeData(userId) {
   await Follow.deleteMany({ $or: [{ follower: userId }, { followed: userId }] });
   await Warning.deleteMany({ recipient: userId });
   await Warning.updateMany({ sender: userId }, { $unset: { sender: 1 } });
+  await ShareLink.updateMany({ createdBy: userId }, { $unset: { createdBy: 1 } });
   await Session.deleteMany({ userId });
   await User.deleteOne({ _id: userId });
 }

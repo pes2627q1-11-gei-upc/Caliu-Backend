@@ -25,8 +25,7 @@ router.get('/me', getMe);
 router.delete('/me', createAuthLimiter({ limit: 5 }), deleteAccount);
 router.get('/me/warnings', pendingWarnings);
 router.put('/me/warnings/:id/read', readWarning);
-router.post('/:id/warnings', writesAccount(createWarning, true));
-router.post('/:id/warnings', requireAdmin, createWarning); // enviar avisos: només administradors (#321)
+router.post('/:id/warnings', requireAdmin, writesAccount(createWarning, true));
 router.put('/me/avatar', readAvatar, saveAvatar);
 router.patch('/me', updateMe);
 router.route('/me/settings').get(getSettings).patch(patchSettings);

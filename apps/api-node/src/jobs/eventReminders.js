@@ -4,6 +4,7 @@ import EventReminder from '../models/EventReminder.js';
 import Interaction from '../models/Interaction.js';
 import User from '../models/User.js';
 import { REMINDER_LEAD_MINUTES, isReminderDue, reminderMessage } from '../domain/eventReminder.js';
+import { accountWrite, isAccountDeleting } from '../services/accountWrites.js';
 import { sendPush } from '../services/pushNotifications.js';
 import { getFirebaseMessaging } from '../integrations/firebase.js';
 import { runSafely } from './dailySchedule.js';
@@ -42,14 +43,15 @@ export async function sendDueReminders(now = new Date(), { send = sendReminderPu
   const users = await User.find(notificationRecipientFilter('eventReminders', userIds))
     .select('settings.language').lean();
   const languageOf = new Map(users.map((user) => [String(user._id), user.settings?.language ?? 'ca']));
-  const pending = going.filter(({ userId }) => languageOf.has(String(userId)));
+  // Sense cap await entre el filtre i el registre de l’escriptura: l’esborrat veu tota la reserva del lot.
+  const pending = going.filter(({ userId }) => languageOf.has(String(userId)) && !isAccountDeleting(userId));
 
   // Es reserva abans d'enviar: només s'envia a qui encara no l'havia rebut (upsert nou, gràcies a l'índex únic).
   const claimed = [];
   if (pending.length) {
-    const writes = await EventReminder.bulkWrite(pending.map(({ userId, eventId }) => ({
+    const writes = await accountWrite(pending.map(({ userId }) => userId), () => EventReminder.bulkWrite(pending.map(({ userId, eventId }) => ({
       updateOne: { filter: { userId, eventId }, update: { $setOnInsert: { sentAt: now } }, upsert: true },
-    })), { ordered: false });
+    })), { ordered: false }));
     for (const index of Object.keys(writes.upsertedIds ?? {})) claimed.push(pending[Number(index)]);
   }
 
