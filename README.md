@@ -183,7 +183,7 @@ python -m pytest
 
 A cada PR cap a `development` o `main`, la CI executa automàticament `test-node` i `test-python`. Totes dues són obligatòries per fusionar: si un test falla, la PR no es pot fusionar i el canvi no arriba a `main` ni a Render.
 
-`test-node` també executa la ingesta de punta a punta amb MongoDB real (#293): el trigger d'Atlas (`docs/atlas/daily_agenda_sync.js`) descarrega registres reals de l'Agenda Cultural desats a `apps/api-node/tests/fixtures/agenda-cultural.json`, els desa i es comprova que l'API els serveix. Per executar-la en local cal un MongoDB efímer, p. ex. `docker run --rm -p 27017:27017 mongo:7`:
+`test-node` també executa la ingesta de punta a punta amb MongoDB real (#293): el trigger d'Atlas (`docs/atlas/daily_agenda_sync.js`) descarrega registres reals de l'Agenda Cultural desats a `apps/api-node/tests/fixtures/agenda-cultural.json`, els desa i es comprova que l'API els serveix. També prova els reintents i el registre d'errors (#281) contra una API de Dades Obertes simulada per HTTP (`apps/api-node/tests/agendaApiServer.js`), amb errors de xarxa i esperes reals (uns 30 s). Per executar-la en local cal un MongoDB efímer, p. ex. `docker run --rm -p 27017:27017 mongo:7`:
 
 ```bash
 cd apps/api-node
