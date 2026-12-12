@@ -15,8 +15,8 @@ function day(value) {
 
 // Només els camps públics del calendari; no s'exposen traduccions ni metadades internes.
 function toCalendarItem(doc, language) {
-  const { _id, title, startDate, endDate } = localizeEvent(doc, language);
-  return { _id, title, startDate, endDate };
+  const { _id, title, startDate, endDate, images } = localizeEvent(doc, language);
+  return { _id, title, startDate, endDate, images: images ?? [] };
 }
 
 // Dies [from, to) en hora de Barcelona, inclou actes iniciats abans del primer dia.
@@ -29,7 +29,7 @@ export async function calendar(req, res, next) {
     const ids = await Interaction.distinct('eventId', { userId: req.user._id, type: { $in: ['favorite', 'going'] } });
     const items = await Event.find({ _id: { $in: ids }, startDate: { $lt: to },
       $expr: { $gte: [{ $ifNull: ['$endDate', '$startDate'] }, from] },
-    }).select('title startDate endDate translations sourceLanguage sourceHash').sort({ startDate: 1, _id: 1 }).lean();
+    }).select('title startDate endDate images translations sourceLanguage sourceHash').sort({ startDate: 1, _id: 1 }).lean();
     res.json({ items: items.map((doc) => toCalendarItem(doc, language)) });
   } catch (err) {
     next(err);

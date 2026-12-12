@@ -75,7 +75,8 @@ describe('#34 perfil propi', () => {
   it('retorna només camps públics del subject del token', async () => {
     const res = await auth(request(app).get(`/users/me?userId=${OTHER_ID}`));
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ id: ID, email: users[ID].email, username: null, preferences: [] });
+    // El rol intern 'internal' no és admin: surt com a 'user' (#321).
+    expect(res.body).toEqual({ id: ID, email: users[ID].email, username: null, preferences: [], role: 'user' });
     expect(User.findById).toHaveBeenCalledWith(ID);
     expect(res.headers['cache-control']).toBe('no-store');
   });

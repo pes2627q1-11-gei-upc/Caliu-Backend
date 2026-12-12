@@ -1,6 +1,7 @@
-import User from '../models/User.js';
+import User, { isAdmin } from '../models/User.js';
 import Session from '../models/Session.js';
 import { verifyAccessToken } from '../domain/auth.js';
+import { httpError } from '../domain/httpError.js';
 
 export function noStore(_req, res, next) {
   res.set('Cache-Control', 'no-store');
@@ -15,7 +16,8 @@ export async function authenticateAccessToken(token) {
   const userId = String(payload.sub);
   const jti = String(payload.jti);
   const user = await User.findById(userId).lean();
-  if (!user || (user.sessionVersion ?? 0) !== (payload.sessionVersion ?? 0)) return null;
+  // Un compte bloquejat (#322) no té cap sessió vàlida, encara que la neteja de sessions hagués fallat.
+  if (!user || user.block || (user.sessionVersion ?? 0) !== (payload.sessionVersion ?? 0)) return null;
   const session = await Session.exists({
     jti, userId, expiresAt: { $gt: new Date() },
   });
@@ -34,6 +36,12 @@ export async function requireAuth(req, res, next) {
   } catch (err) {
     next(err);
   }
+}
+
+// Va sempre després de requireAuth (#321). El rol es llegeix de l'usuari que requireAuth acaba de carregar de
+// MongoDB, no del token: si es treu el rol a algú, deixa de tenir accés a la petició següent.
+export function requireAdmin(req, _res, next) {
+  next(isAdmin(req.user) ? undefined : httpError(403, 'Cal ser administrador', 'ADMIN_REQUIRED'));
 }
 
 export function authenticateEventReader(req, res, next) {
