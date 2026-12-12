@@ -29,6 +29,8 @@ services:
       TERMS_URL: ${TERMS_URL:-}
       GOOGLE_WEB_CLIENT_ID: ${GOOGLE_WEB_CLIENT_ID:-}
       PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:3000}
+      # Base de les URL dels enllaços compartits (#341); buida = PUBLIC_API_URL.
+      PUBLIC_SHARE_BASE_URL: ${PUBLIC_SHARE_BASE_URL:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       RESET_EMAIL_FROM: ${RESET_EMAIL_FROM:-}
       FIREBASE_SERVICE_ACCOUNT: ${FIREBASE_SERVICE_ACCOUNT:-}

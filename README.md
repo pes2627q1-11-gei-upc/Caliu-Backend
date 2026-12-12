@@ -93,7 +93,12 @@ El repositori és públic: **mai** pugeu `.env`, claus d’Atlas ni API keys.
 
 ## Contracte API
 
-El login compara contrasenyes amb bcrypt (cost 12), també quan el correu no existeix:
+`POST /auth/login` accepta `identifier` (correu o nom d'usuari) i `password`.
+Els noms d'usuari es comparen sense distingir majúscules. Per compatibilitat amb l'APK,
+també s'accepta `email` en lloc d'`identifier`; cal enviar exactament un dels dos camps.
+Els comptes antics sense nom d'usuari poden continuar entrant amb el correu.
+
+El login compara contrasenyes amb bcrypt (cost 12), també quan el compte no existeix:
 el hash de farciment es genera una sola vegada per procés abans d'acceptar peticions,
 amb dades aleatòries. No correspon a cap compte ni requereix configuració o secrets nous.
 Les consultes de preferits, xat i autenticació validen els identificadors abans de MongoDB.
@@ -117,6 +122,23 @@ Endpoints principals:
 | `GET` | `/ext/v1/events` | Agenda per dates i zona per a altres equips (clau `X-API-Key`) |
 
 Coordenades en ordre **GeoJSON** `[lng, lat]`. Errors: `{ "error": "…" }`.
+
+### Administradors
+
+Cada compte té un rol, `user` o `admin` (#321). Els endpoints de moderació (les rutes de `/admin` i l'enviament d'avisos, `POST /users/:id/warnings`) només els poden fer servir els administradors; la resta d'usuaris reben `403` amb `{ "error": "Cal ser administrador", "code": "ADMIN_REQUIRED" }`. El rol es llegeix de MongoDB a cada petició, així que un canvi té efecte de seguida, sense tornar a iniciar sessió.
+
+L'API no permet canviar el rol. Per fer administrador un compte (o tornar-lo a `user`), cal accés a la BD:
+
+```bash
+cd apps/api-node
+MONGO_URI=... npm run users:role -- correu@example.cat admin
+```
+
+Un administrador pot bloquejar i desbloquejar comptes (#322) amb `POST /admin/users/:id/block` i `POST /admin/users/:id/unblock`, sempre amb un motiu (`{ "reason": "…" }`, fins a 500 caràcters). En bloquejar, tots els tokens del compte deixen de valer a l'instant, se n'esborren les sessions i els dispositius de notificacions, i els seus WebSockets es tanquen amb el codi `4005`. Mentre estigui bloquejat, el login respon `403` amb el codi `ACCOUNT_BLOCKED` (només si la contrasenya és correcta), i el login amb Google també. Cap administrador es pot bloquejar, tampoc un mateix.
+
+Cada bloqueig, desbloqueig i avís (#323) queda registrat a la col·lecció `accionsModeracio` (#324): qui l'ha fet, a qui, quan i el motiu (en un avís, el text). Els administradors el poden consultar amb `GET /admin/moderation-actions` (filtres `userId` i `action` — `block`, `unblock` o `warning` —, paginat amb `page` i `limit`).
+
+Per al panell d'administració (HU #237), `GET /admin/users` llista els usuaris amb el seu estat (`active` o `blocked`), amb cerca per nom o correu (`q`) i filtres `status` i `role`, paginat amb `page` i `limit` (#332). L'historial de moderació es pot filtrar també per administrador (`adminId`) i dates (`from`, `to`), i `GET /admin/users/:id/moderation-actions` retorna l'estat actual d'un usuari amb el seu historial (#333). `GET /admin/stats` dona el resum del panell: usuaris (total, administradors i bloquejats), esdeveniments al catàleg i arxivats, i la data i el resultat de l'última sincronització de l'Agenda Cultural (#334).
 
 ## Stack
 
@@ -163,11 +185,25 @@ python -m pytest
 
 A cada PR cap a `development` o `main`, la CI executa automàticament `test-node` i `test-python`. Totes dues són obligatòries per fusionar: si un test falla, la PR no es pot fusionar i el canvi no arriba a `main` ni a Render.
 
-`test-node` també executa la ingesta de punta a punta amb MongoDB real (#293): el trigger d'Atlas (`docs/atlas/daily_agenda_sync.js`) descarrega registres reals de l'Agenda Cultural desats a `apps/api-node/tests/fixtures/agenda-cultural.json`, els desa i es comprova que l'API els serveix. Per executar-la en local cal un MongoDB efímer, p. ex. `docker run --rm -p 27017:27017 mongo:7`:
+`test-node` també executa la ingesta de punta a punta amb MongoDB real (#293): el trigger d'Atlas (`docs/atlas/daily_agenda_sync.js`) descarrega registres reals de l'Agenda Cultural desats a `apps/api-node/tests/fixtures/agenda-cultural.json`, els desa i es comprova que l'API els serveix. També prova els reintents i el registre d'errors (#281) contra una API de Dades Obertes simulada per HTTP (`apps/api-node/tests/agendaApiServer.js`), amb errors de xarxa i esperes reals (uns 30 s). Per executar-la en local cal un MongoDB efímer, p. ex. `docker run --rm -p 27017:27017 mongo:7`:
 
 ```bash
 cd apps/api-node
 TEST_MONGO_URI=mongodb://127.0.0.1:27017/caliu_events_integration_test npm run test:ingestion:integration
+```
+
+`test-node` també prova la moderació d'usuaris amb MongoDB real (HU #235): rols, bloqueig, invalidació de sessions, registre de les accions i permisos de tots els endpoints de `/admin` (sense sessió 401, usuari normal 403, administrador permès).
+
+```bash
+cd apps/api-node
+TEST_MONGO_URI=mongodb://127.0.0.1:27017/caliu_moderation_integration_test npm run test:moderation:integration
+```
+
+I el panell d'administració (HU #237): llistat i cerca d'usuaris, historial de moderació, resum i permisos de tots els endpoints que fa servir el panell (#335).
+
+```bash
+cd apps/api-node
+TEST_MONGO_URI=mongodb://127.0.0.1:27017/caliu_admin_integration_test npm run test:admin:integration
 ```
 
 ## Com treballem

@@ -37,5 +37,22 @@ it.each([
   const filter = find.mock.calls[0][0];
   expect(filter.startDate.$lt.toISOString()).toBe(toUtc);
   expect(filter.$expr.$gte[1].toISOString()).toBe(fromUtc);
-  expect(select).toHaveBeenCalledWith('title startDate endDate translations sourceLanguage sourceHash');
+  expect(select).toHaveBeenCalledWith('title startDate endDate images translations sourceLanguage sourceHash');
+});
+
+it.each([[['https://example.test/imatge.jpg']], [[]], [undefined], [null]])('conserva les imatges sense exposar metadades internes (%j)', async (images) => {
+  jest.spyOn(Interaction, 'distinct').mockResolvedValue(['event-1']);
+  const doc = { _id: 'event-1', title: 'Concert', startDate: new Date('2026-12-09'), images,
+    translationJob: { leaseToken: 'internal-test-data' }, sourceHash: 'hash-intern' };
+  const withoutImage = { _id: 'event-2', title: 'Mostra', startDate: doc.startDate };
+  const select = jest.fn(() => ({ sort: () => ({ lean: () => [doc, withoutImage] }) }));
+  jest.spyOn(Event, 'find').mockReturnValue({ select });
+  const res = resStub();
+  await calendar({ query: { from: '2026-12-01', to: '2027-01-01' }, user: { _id: 'usuari' }, get: () => undefined }, res,
+    (e) => { throw e; });
+  expect(res.json).toHaveBeenCalledWith({ items: [{ _id: doc._id, title: doc.title, startDate: doc.startDate,
+    endDate: undefined, images: images ?? [] }, { ...withoutImage, endDate: undefined, images: [] }] });
+  expect(Interaction.distinct).toHaveBeenCalledTimes(1);
+  expect(Event.find).toHaveBeenCalledTimes(1);
+  expect(select).toHaveBeenCalledWith('title startDate endDate images translations sourceLanguage sourceHash');
 });

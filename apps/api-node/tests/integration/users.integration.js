@@ -64,7 +64,11 @@ it('desa només el hash amb salt i normalitza el correu a MongoDB', async () => 
   expect((await auth(request(app).get('/users/me'), res.body.token)).status).toBe(200);
   expect((await User.findById(stored._id).lean()).passwordHash).toBeUndefined();
   expect((await User.findById(stored._id).lean()).tokenVersion).toBeUndefined();
-  expect(res.body.user).toEqual({ id: String(stored._id), email: stored.email, username: 'PERSONA', preferences: [] });
+  // Un compte nou és 'user' (#321), també desat a MongoDB.
+  expect(stored.role).toBe('user');
+  expect(res.body.user).toEqual({
+    id: String(stored._id), email: stored.email, username: 'PERSONA', preferences: [], role: 'user',
+  });
 });
 
 it('l’índex únic rebutja correus equivalents en registres concurrents amb 409', async () => {
@@ -136,6 +140,16 @@ it('els comptes antics amb username nul es conserven i poden regularitzar-se amb
   const session = await login('legacy1@example.cat');
   expect(session.status).toBe(200);
   expect(session.body.user.username).toBeNull();
+  for (const email of ['legacy1@example.cat', 'legacy2@example.cat']) {
+    for (const field of ['email', 'identifier']) {
+      const res = await request(app).post('/auth/login').send({ [field]: email, password: PASSWORD });
+      expect(res.status).toBe(200);
+      expect(res.body.user).toMatchObject({ email, username: null });
+    }
+  }
+  const missingUsername = await request(app).post('/auth/login').send({ identifier: 'legacy2', password: PASSWORD });
+  expect(missingUsername.status).toBe(401);
+  expect(missingUsername.body).toEqual({ error: 'Credencials incorrectes' });
   const updated = await auth(request(app).patch('/users/me').send({ username: 'Regularitzat' }), session.body.token);
   expect(updated.status).toBe(200);
   expect(updated.body.user).toBeUndefined();
@@ -183,6 +197,50 @@ it('login comprova la contrasenya desada i no revela si el compte existeix', asy
   expect(wrong.status).toBe(401);
   expect(missing.status).toBe(401);
   expect(wrong.body).toEqual(missing.body);
+});
+
+it('login accepta email antic, identifier amb correu i username amb la col·lació real', async () => {
+  const registered = await register('persona@example.cat', 'Núria_42');
+  expect(registered.status).toBe(201);
+  const identities = [
+    { email: '  PERSONA@EXAMPLE.CAT  ' },
+    { identifier: '  PERSONA@EXAMPLE.CAT  ' },
+    { identifier: 'NÚRIA_42' },
+    { identifier: 'núria_42' },
+    { identifier: '  NU\u0301RIA_42  ' },
+  ];
+  for (const identity of identities) {
+    const res = await request(app).post('/auth/login').send({ ...identity, password: PASSWORD });
+    expect(res.status).toBe(200);
+    expect(res.body.user).toEqual(registered.body.user);
+    expect((await auth(request(app).get('/users/me'), res.body.token)).status).toBe(200);
+  }
+  expect(await Session.countDocuments({ userId: registered.body.user.id })).toBe(1 + identities.length);
+});
+
+it('login amb username retorna el mateix 401 per nom inexistent, accent diferent o password erroni', async () => {
+  const registered = await register('persona@example.cat', 'Núria_42');
+  expect(registered.status).toBe(201);
+  for (const credentials of [
+    { identifier: 'inexistent', password: PASSWORD },
+    { identifier: 'Nuria_42', password: PASSWORD },
+    { identifier: 'núria_42', password: 'password-equivocat' },
+  ]) {
+    const res = await request(app).post('/auth/login').send(credentials);
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual({ error: 'Credencials incorrectes' });
+  }
+  expect(await Session.countDocuments({ userId: registered.body.user.id })).toBe(1);
+});
+
+it('login rebutja tots dos camps o cap camp sense crear sessions a MongoDB', async () => {
+  const registered = await register('persona@example.cat');
+  expect(registered.status).toBe(201);
+  for (const identity of [{ email: 'persona@example.cat', identifier: 'persona' }, {}]) {
+    const res = await request(app).post('/auth/login').send({ ...identity, password: PASSWORD });
+    expect(res.status).toBe(400);
+  }
+  expect(await Session.countDocuments({ userId: registered.body.user.id })).toBe(1);
 });
 
 it('persisteix el perfil propi, rebutja mass assignment i conserva l’altre usuari', async () => {
@@ -349,14 +407,24 @@ describe('#287 arxivament d’esdeveniments', () => {
 
 it('separa la previsió del check-in i inclou els actes que se solapen amb el mes', async () => {
   const { token, user } = (await register('agenda@example.cat')).body;
-  const event = await Event.create({ code: 'CAL', title: 'Mostra', startDate: '2099-11-29', endDate: '2099-12-03' });
+  const event = await Event.create({ code: 'CAL', title: 'Mostra', startDate: '2099-11-29', endDate: '2099-12-03',
+    images: ['https://example.test/mostra.jpg'] });
   const going = '/events/' + event._id + '/going';
   for (let i = 0; i < 2; i++) expect((await auth(request(app).put(going), token)).status).toBe(204);
   expect((await auth(request(app).get(going), token)).body.going).toBe(true);
   expect(await Interaction.countDocuments({ userId: user.id, type: 'attended' })).toBe(0);
+  const withoutImage = await Event.create({ code: 'CAL-NO-IMAGE', title: 'Sense imatge', startDate: '2099-12-04' });
+  await Interaction.create({ userId: user.id, eventId: withoutImage._id, type: 'favorite' });
   const calendar = () => auth(request(app).get('/users/me/calendar?from=2099-12-01&to=2100-01-01'), token);
-  expect((await calendar()).body.items.map(x => x.title)).toEqual(['Mostra']);
+  const response = await calendar();
+  expect(response.status).toBe(200);
+  const items = response.body.items;
+  expect(items.map(x => x.title)).toEqual(['Mostra', 'Sense imatge']);
+  expect(items[1].images).toEqual([]);
+  expect(items[0].images).toEqual(['https://example.test/mostra.jpg']);
   await auth(request(app).delete(going), token);
+  expect((await calendar()).body.items.map(x => x.title)).toEqual(['Sense imatge']);
+  await Interaction.deleteOne({ userId: user.id, eventId: withoutImage._id, type: 'favorite' });
   expect((await calendar()).body.items).toEqual([]);
 });
 
@@ -392,6 +460,42 @@ it('manté les preferències push independents i restringeix els avisos al desti
   expect((await auth(request(app).get('/users/me/warnings'), b.token)).body.items).toEqual([]);
 });
 
+it('envia el recordatori només als dispositius habilitats i respecta un canvi de preferència', async () => {
+  const { sendDueReminders } = await import('../../src/jobs/eventReminders.js');
+  const { sendPush } = await import('../../src/services/pushNotifications.js');
+  const { default: DeviceToken } = await import('../../src/models/DeviceToken.js');
+  const { default: EventReminder } = await import('../../src/models/EventReminder.js');
+  const active = (await register('actiu@example.cat')).body;
+  const muted = (await register('silenci@example.cat')).body;
+  const now = new Date('2026-12-10T17:15:00Z');
+  const event = await Event.create({ code: 'push-275', title: 'Concert', startDate: new Date('2026-12-10T18:00:00Z') });
+  for (const account of [active, muted]) {
+    const userId = account.user.id;
+    await DeviceToken.create({ userId, token: userId, sessionJti: userId, platform: 'android', lastSeenAt: now });
+    await Interaction.create({ userId, eventId: event._id, type: 'going' });
+  }
+  const messaging = { sendEachForMulticast: jest.fn(async () => ({
+    successCount: 1, failureCount: 0, responses: [{ success: true }],
+  })) };
+  const run = () => sendDueReminders(now, {
+    pushEnabled: async () => true,
+    send: (ids, payload) => sendPush('eventReminders', ids, payload, { messaging }),
+  });
+  const setReminders = (value) => auth(request(app).patch('/users/me/settings'), muted.token)
+    .send({ eventReminders: value }).expect(200);
+
+  await setReminders(false);
+  expect(await run()).toMatchObject({ reserved: 1, delivered: 1 });
+  expect(messaging.sendEachForMulticast).toHaveBeenNthCalledWith(1, expect.objectContaining({ tokens: [active.user.id] }));
+  expect(await EventReminder.exists({ userId: muted.user.id, eventId: event._id })).toBeNull();
+
+  await setReminders(true);
+  expect(await run()).toMatchObject({ reserved: 1, delivered: 1 });
+  expect(messaging.sendEachForMulticast).toHaveBeenNthCalledWith(2, expect.objectContaining({ tokens: [muted.user.id] }));
+  expect(await run()).toMatchObject({ reserved: 0, delivered: 0 });
+  expect(messaging.sendEachForMulticast).toHaveBeenCalledTimes(2);
+});
+
 it('esborra les dades dependents i conserva les d’un altre compte', async () => {
   const { default: Follow } = await import('../../src/models/Follow.js');
   const { default: Warning } = await import('../../src/models/Warning.js');
@@ -401,12 +505,15 @@ it('esborra les dades dependents i conserva les d’un altre compte', async () =
   const { default: RoomMessage } = await import('../../src/models/MissatgeEsdeveniment.js');
   const { default: DeviceToken } = await import('../../src/models/DeviceToken.js');
   const { default: EventReminder } = await import('../../src/models/EventReminder.js');
+  const { default: ShareLink } = await import('../../src/models/ShareLink.js');
   const { listEventMessages } = await import('../../src/services/eventMessages.js');
   const a = (await register('personaA@example.cat')).body;
   const b = (await register('personaB@example.cat')).body;
   const userId = a.user.id;
   const other = b.user.id;
   const eventId = new mongoose.Types.ObjectId();
+  const link = await ShareLink.create({ code: 'AbCdEf1234', eventIds: [eventId], createdBy: userId });
+  const otherLink = await ShareLink.create({ code: 'ZyXwVu6543', eventIds: [eventId], createdBy: other });
   const room = await Room.create({ eventId });
   const neighbor = await RoomMessage.create({ xatId: room._id, senderId: other, text: 'Es conserva' });
   const own = await RoomMessage.create({ xatId: room._id, senderId: userId, text: 'Soc aquí' });
@@ -433,6 +540,9 @@ it('esborra les dades dependents i conserva les d’un altre compte', async () =
     expect(await model.countDocuments({ userId })).toBe(0);
     expect(await model.countDocuments({ userId: other })).toBe(1);
   }
+  expect(await ShareLink.findById(link._id).lean()).toMatchObject({ eventIds: [eventId] });
+  expect((await ShareLink.findById(link._id).lean()).createdBy).toBeUndefined();
+  expect(String((await ShareLink.findById(otherLink._id).lean()).createdBy)).toBe(other);
   const retained = await Warning.findById(sent._id).lean();
   expect(String(retained.recipient)).toBe(other);
   expect(retained.sender).toBeUndefined();

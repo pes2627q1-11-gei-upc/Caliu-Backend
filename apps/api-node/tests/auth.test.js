@@ -2,7 +2,7 @@ import { jest } from '@jest/globals';
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import User from '../src/models/User.js';
+import User, { USERNAME_COLLATION } from '../src/models/User.js';
 import Session from '../src/models/Session.js';
 import DeviceToken from '../src/models/DeviceToken.js';
 import { authRateLimitStore } from '../src/middlewares/authRateLimit.js';
@@ -28,7 +28,9 @@ beforeEach(() => {
     tokenVersion: 0, passwordHash: storedHash };
   jest.spyOn(User, 'create').mockImplementation(async (data) => { user = { ...user, ...data }; return user; });
   jest.spyOn(User, 'exists').mockReturnValue({ collation: jest.fn().mockResolvedValue(null) });
-  jest.spyOn(User, 'findOne').mockReturnValue({ select: jest.fn().mockResolvedValue(user) });
+  jest.spyOn(User, 'findOne').mockReturnValue({
+    select: jest.fn().mockResolvedValue(user), collation: jest.fn().mockReturnThis(),
+  });
   jest.spyOn(User, 'findById').mockImplementation(() => ({ lean: async () => user }));
   jest.spyOn(Session, 'create').mockImplementation(async (data) => data);
   jest.spyOn(Session, 'exists').mockResolvedValue({ _id: 'session' });
@@ -180,6 +182,36 @@ describe('#39 registre', () => {
 });
 
 describe('#40 login', () => {
+  it.each(['email', 'identifier'])('accepta el correu al camp %s i el normalitza', async (field) => {
+    const res = await request(app).post('/auth/login').send({ [field]: '  PROVA@EXAMPLE.CAT  ', password: PASSWORD });
+    expect(res.status).toBe(200);
+    expect(res.body.user).toMatchObject({ id: ID, email: credentials.email });
+    expect(User.findOne).toHaveBeenCalledWith({ email: credentials.email });
+    const query = User.findOne.mock.results[0].value;
+    expect(query.collation).not.toHaveBeenCalled();
+    expect(query.select).toHaveBeenCalledWith('+passwordHash');
+  });
+
+  it.each(['PROVA_42', 'prova_42', '  Prova_42  ', 'NU\u0301RIA_42'])('accepta el username %p amb normalització i col·lació', async (identifier) => {
+    const res = await request(app).post('/auth/login').send({ identifier, password: PASSWORD });
+    expect(res.status).toBe(200);
+    expect(res.body.token).toEqual(expect.any(String));
+    expect(User.findOne).toHaveBeenCalledWith({ username: identifier.trim().normalize('NFC') });
+    const query = User.findOne.mock.results[0].value;
+    expect(query.collation).toHaveBeenCalledWith(USERNAME_COLLATION);
+    expect(query.select).toHaveBeenCalledWith('+passwordHash');
+  });
+
+  it.each([undefined, null])('un compte antic amb username %p entra amb qualsevol camp de correu', async (username) => {
+    if (username === undefined) delete user.username;
+    else user.username = username;
+    for (const field of ['email', 'identifier']) {
+      const res = await request(app).post('/auth/login').send({ [field]: credentials.email, password: PASSWORD });
+      expect(res.status).toBe(200);
+      expect(res.body.user).toMatchObject({ id: ID, username: null });
+    }
+  });
+
   it('crea dues sessions diferents dins del mateix segon, amb el mateix esquema que registre', async () => {
     const registered = await request(app).post('/auth/register').send(registration);
     jest.spyOn(Date, 'now').mockReturnValue(1793020000000);
@@ -203,7 +235,7 @@ describe('#40 login', () => {
     expect(res.status).toBe(200);
     expect(User.findOne).toHaveBeenCalledWith({ email: credentials.email });
     expect(res.body).toMatchObject({ user: { id: ID, email: credentials.email }, tokenType: 'Bearer', expiresIn: 3600 });
-    expect(Object.keys(res.body.user).sort()).toEqual(['email', 'id', 'preferences', 'username']);
+    expect(Object.keys(res.body.user).sort()).toEqual(['email', 'id', 'preferences', 'role', 'username']);
     const payload = jwt.verify(res.body.token, SECRET, { algorithms: ['HS256'], issuer: 'caliu-api', audience: 'caliu-android' });
     expect(payload).toMatchObject({ sub: ID, jti: expect.stringMatching(/^[a-f0-9]{64}$/) });
     expect(Session.create).toHaveBeenCalledWith({ userId: ID, jti: payload.jti, expiresAt: new Date(payload.exp * 1000) });
@@ -218,6 +250,42 @@ describe('#40 login', () => {
     assertError(wrong, 401);
     assertError(missing, 401);
     expect(wrong.body).toEqual(missing.body);
+  });
+
+  it('dona el mateix 401 per username inexistent i password erroni, comparant sempre amb bcrypt', async () => {
+    const compare = jest.spyOn(bcrypt, 'compare');
+    const wrong = await request(app).post('/auth/login').send({ identifier: 'prova_42', password: 'Una-altra-contrasenya' });
+    User.findOne.mockReturnValue({ select: async () => null, collation: jest.fn().mockReturnThis() });
+    const missing = await request(app).post('/auth/login').send({ identifier: 'inexistent', password: PASSWORD });
+    expect(wrong.status).toBe(401);
+    expect(missing.status).toBe(401);
+    expect(wrong.body).toEqual({ error: 'Credencials incorrectes' });
+    expect(missing.body).toEqual(wrong.body);
+    expect(compare).toHaveBeenCalledTimes(2);
+    expect(compare.mock.calls[0]).toEqual(['Una-altra-contrasenya', storedHash]);
+    expect(compare.mock.calls[1][0]).toBe(PASSWORD);
+    expect(bcrypt.getRounds(compare.mock.calls[1][1])).toBe(12);
+    expect(compare.mock.calls[1][1]).not.toBe(storedHash);
+    expect(Session.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { email: credentials.email, identifier: 'prova_42', password: PASSWORD },
+    { email: credentials.email, identifier: credentials.email, password: PASSWORD },
+    { email: null, identifier: 'prova_42', password: PASSWORD },
+    { email: credentials.email, identifier: null, password: PASSWORD },
+    { password: PASSWORD },
+    ...[{ $ne: null }, ['prova_42'], null, 42, '', 'ab', 'a'.repeat(31), 'nom amb espais', 'a@localhost']
+      .map(identifier => ({ identifier, password: PASSWORD })),
+    { identifier: 'prova_42', password: PASSWORD, role: 'admin' },
+    { identifier: 'prova_42', password: 'curta' },
+    { identifier: 'prova_42' },
+  ])('rebutja credencials noves invàlides %# abans de Mongo i bcrypt', async (body) => {
+    const compare = jest.spyOn(bcrypt, 'compare');
+    assertError(await request(app).post('/auth/login').send(body), 400);
+    expect(User.findOne).not.toHaveBeenCalled();
+    expect(compare).not.toHaveBeenCalled();
+    expect(Session.create).not.toHaveBeenCalled();
   });
 
   it('valida la petició abans de consultar Mongo', async () => {
@@ -235,12 +303,12 @@ describe('#40 login', () => {
   });
 
   it('reutilitza el hash de farciment de cost 12 i no autentica un usuari inexistent', async () => {
-    User.findOne.mockReturnValue({ select: async () => null });
+    User.findOne.mockReturnValue({ select: async () => null, collation: jest.fn().mockReturnThis() });
     // Fins i tot una comparació positiva no pot crear una sessió sense usuari.
     const compare = jest.spyOn(bcrypt, 'compare').mockResolvedValue(true);
     const hash = jest.spyOn(bcrypt, 'hashSync');
-    for (let i = 0; i < 2; i += 1) {
-      assertError(await request(app).post('/auth/login').send(credentials), 401);
+    for (const identity of [{ email: credentials.email }, { identifier: 'inexistent' }]) {
+      assertError(await request(app).post('/auth/login').send({ ...identity, password: PASSWORD }), 401);
     }
     expect(compare).toHaveBeenCalledTimes(2);
     const dummyHash = compare.mock.calls[0][1];

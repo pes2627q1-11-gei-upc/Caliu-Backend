@@ -12,7 +12,7 @@ import { prepareSession, sessionResponse } from '../domain/session.js';
 import { userConflict, usernameConflict } from '../domain/userConflict.js';
 
 // Un cop per procés, abans d'acceptar peticions. Mateix cost que els comptes reals;
-// un email inexistent també executa bcrypt.compare sense cap credencial fixa al codi.
+// un correu o username inexistent també executa bcrypt.compare sense cap credencial fixa al codi.
 const DUMMY_HASH = bcrypt.hashSync(randomBytes(32).toString('hex'), 12);
 
 export async function register(req, res, next) {
@@ -45,12 +45,19 @@ export async function register(req, res, next) {
 
 export async function login(req, res, next) {
   try {
-    const { email, password } = validateCredentials(req.body);
+    const { email, username, password } = validateCredentials(req.body);
     const config = getAuthConfig();
-    const user = await User.findOne({ email: String(email) }).select('+passwordHash');
+    const query = email !== undefined
+      ? User.findOne({ email: String(email) })
+      : User.findOne({ username: String(username) }).collation(USERNAME_COLLATION);
+    const user = await query.select('+passwordHash');
     const matches = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
     if (!user?.passwordHash || !matches) {
       return res.status(401).json({ error: 'Credencials incorrectes' });
+    }
+    // Només després de comprovar la contrasenya: sense credencials no se sap si un compte està bloquejat (#322).
+    if (user.block) {
+      return res.status(403).json({ error: 'El compte està bloquejat', code: 'ACCOUNT_BLOCKED' });
     }
     const session = prepareSession(user._id, config, user.sessionVersion);
     await accountWrite([user._id], () => Session.create({ userId: user._id, jti: session.jti, expiresAt: session.expiresAt }));

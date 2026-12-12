@@ -16,7 +16,7 @@ import { getMe, updateMe, getPreferences, replacePreferences } from '../controll
 import {
   listGoing, addFavorite, listActivity, listAttended, listFavorites, listUserFavorites, removeFavorite, updateFavoriteAlerts,
 } from '../controllers/favorites.controller.js';
-import { noStore, requireAuth } from '../middlewares/auth.js';
+import { noStore, requireAdmin, requireAuth } from '../middlewares/auth.js';
 
 const router = Router();
 router.get('/:id/avatar/:version', noStore, getAvatar);
@@ -25,7 +25,7 @@ router.get('/me', getMe);
 router.delete('/me', createAuthLimiter({ limit: 5 }), deleteAccount);
 router.get('/me/warnings', pendingWarnings);
 router.put('/me/warnings/:id/read', readWarning);
-router.post('/:id/warnings', writesAccount(createWarning, true));
+router.post('/:id/warnings', requireAdmin, writesAccount(createWarning, true));
 router.put('/me/avatar', readAvatar, saveAvatar);
 router.patch('/me', updateMe);
 router.route('/me/settings').get(getSettings).patch(patchSettings);

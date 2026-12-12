@@ -10,3 +10,8 @@ export function settingsOf(user) {
     eventReminders: user.settings?.eventReminders ?? true,
   };
 }
+
+export function notificationRecipientFilter(category, userIds) {
+  if (!notificationCategories.includes(category)) throw new TypeError('Categoria desconeguda');
+  return { _id: { $in: userIds }, ['settings.' + category]: { $ne: false } };
+}

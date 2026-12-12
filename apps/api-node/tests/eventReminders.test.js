@@ -1,3 +1,4 @@
+import { exclusiveDeletion } from '../src/services/accountWrites.js';
 import { jest } from '@jest/globals';
 import Event from '../src/models/Event.js';
 import EventReminder from '../src/models/EventReminder.js';
@@ -169,6 +170,46 @@ describe('#271 tasca programada sendDueReminders', () => {
     expect(send.mock.calls.flatMap(([ids]) => ids)).not.toContain(CARME);
   });
 
+  it('espera una reserva en curs abans de netejar els recordatoris del compte', async () => {
+    const departing = '64b7f0c2a1b2c3d4e5f60a05';
+    users[departing] = { _id: departing };
+    interactions.push({ userId: departing, eventId: CONCERT, type: 'going' });
+    const reserve = EventReminder.bulkWrite.getMockImplementation();
+    let started;
+    let resume;
+    const writing = new Promise((resolve) => { started = resolve; });
+    const paused = new Promise((resolve) => { resume = resolve; });
+    EventReminder.bulkWrite.mockImplementationOnce(async (operations) => {
+      started();
+      await paused;
+      return reserve(operations);
+    });
+
+    const job = run(NOW);
+    await writing;
+    const clean = jest.fn(() => reminders.delete(`${departing}:${CONCERT}`));
+    const deletion = exclusiveDeletion(departing, clean);
+    expect(clean).not.toHaveBeenCalled();
+    resume();
+    await Promise.all([job, deletion]);
+
+    expect(clean).toHaveBeenCalledTimes(1);
+    expect(reminders.has(`${departing}:${CONCERT}`)).toBe(false);
+    expect(reminders.has(`${ANNA}:${CONCERT}`)).toBe(true);
+  });
+
+  it('omet un compte eliminat després de seleccionar-lo i reserva els altres', async () => {
+    const departing = '64b7f0c2a1b2c3d4e5f60a06';
+    interactions.push({ userId: departing, eventId: CONCERT, type: 'going' });
+    User.find.mockReturnValueOnce({ select: () => ({ lean: async () => {
+      await exclusiveDeletion(departing, () => {});
+      return [users[ANNA], { _id: departing }];
+    } }) });
+
+    await expect(run(NOW)).resolves.toMatchObject({ reserved: 1 });
+    expect([...reminders]).toEqual([`${ANNA}:${CONCERT}`]);
+  });
+
   it('busca només actes no arxivats a prop d’ara i amb «Hi aniré», amb l’horari per saber-ne l’hora', async () => {
     await run(NOW);
     const [filter] = Event.find.mock.calls[0];
@@ -190,7 +231,7 @@ describe('#271 tasca programada sendDueReminders', () => {
     const result = await run(NOW);
     expect(result).toEqual(counts({ events: 1, reserved: 3, delivered: 1, rejected: 2, skipped: 1, errors: 1 }));
     expect(describeReminders(result)).toBe('Recordatoris «Hi aniré» — persones: 3, esdeveniments: 1, '
-      + 'dispositius lliurats a FCM: 1, dispositius rebutjats: 2, persones sense dispositiu: 1, persones amb error d\'enviament: 1');
+      + 'dispositius lliurats a FCM: 1, dispositius rebutjats: 2, persones sense dispositiu o amb recordatoris desactivats: 1, persones amb error d\'enviament: 1');
   });
 
   it('no escriu al log si no s’ha reservat res (p. ex. un acte de dia sencer ja recordat)', () => {
