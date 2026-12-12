@@ -2320,7 +2320,10 @@ paths:
       security: [{ bearerAuth: [] }]
       parameters:
         - { in: query, name: userId, schema: { type: string }, description: Només les accions sobre aquest usuari }
+        - { in: query, name: adminId, schema: { type: string }, description: "Només les accions d'aquest administrador (#333)" }
         - { in: query, name: action, schema: { type: string, enum: [block, unblock, warning] } }
+        - { in: query, name: from, schema: { type: string }, description: "Des d'aquesta data (#333). ISO 8601: 2026-12-01 o 2026-12-01T10:00:00Z" }
+        - { in: query, name: to, schema: { type: string }, description: "Fins a aquesta data (#333), inclosa. Amb només la data, inclou tot el dia (UTC)" }
         - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
         - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 50, default: 20 }, description: Els valors més grans de 50 es limiten a 50 }
       responses:
@@ -2336,7 +2339,47 @@ paths:
                   page: { type: integer }
                   limit: { type: integer }
                   total: { type: integer }
-        '400': { description: Paràmetres desconeguts o invàlids }
+        '400': { description: "Paràmetres desconeguts o invàlids, o from posterior a to" }
+        '401': { description: Sessió no vàlida }
+        '403':
+          description: Cal ser administrador
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Cal ser administrador, code: ADMIN_REQUIRED }
+  /admin/users/{id}/moderation-actions:
+    get:
+      summary: Historial de moderació d'un usuari
+      description: |
+        Només administradors (#333, HU #237). Estat actual de l'usuari i el seu historial de moderació (bloquejos,
+        desbloquejos i avisos), del més recent al més antic, per a la fitxa de l'usuari al panell. Si el compte ja
+        no existeix, `user` és null però l'historial es conserva.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string }, example: "6710f1c2a1b2c3d4e5f60718" }
+        - { in: query, name: adminId, schema: { type: string }, description: "Només les accions d'aquest administrador (#333)" }
+        - { in: query, name: action, schema: { type: string, enum: [block, unblock, warning] } }
+        - { in: query, name: from, schema: { type: string }, description: "Des d'aquesta data (#333). ISO 8601: 2026-12-01 o 2026-12-01T10:00:00Z" }
+        - { in: query, name: to, schema: { type: string }, description: "Fins a aquesta data (#333), inclosa. Amb només la data, inclou tot el dia (UTC)" }
+        - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        '200':
+          description: Estat i pàgina de l'historial
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user, items, page, limit, total]
+                properties:
+                  user:
+                    allOf: [{ $ref: '#/components/schemas/AdminUser' }]
+                    nullable: true
+                  items: { type: array, items: { $ref: '#/components/schemas/ModerationAction' } }
+                  page: { type: integer }
+                  limit: { type: integer }
+                  total: { type: integer }
+        '400': { description: "Id invàlid, paràmetres desconeguts (també userId) o invàlids, o from posterior a to" }
         '401': { description: Sessió no vàlida }
         '403':
           description: Cal ser administrador

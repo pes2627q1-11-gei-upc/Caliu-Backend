@@ -138,7 +138,7 @@ Un administrador pot bloquejar i desbloquejar comptes (#322) amb `POST /admin/us
 
 Cada bloqueig, desbloqueig i avís (#323) queda registrat a la col·lecció `accionsModeracio` (#324): qui l'ha fet, a qui, quan i el motiu (en un avís, el text). Els administradors el poden consultar amb `GET /admin/moderation-actions` (filtres `userId` i `action` — `block`, `unblock` o `warning` —, paginat amb `page` i `limit`).
 
-Per al panell d'administració (HU #237), `GET /admin/users` llista els usuaris amb el seu estat (`active` o `blocked`), amb cerca per nom o correu (`q`) i filtres `status` i `role`, paginat amb `page` i `limit` (#332).
+Per al panell d'administració (HU #237), `GET /admin/users` llista els usuaris amb el seu estat (`active` o `blocked`), amb cerca per nom o correu (`q`) i filtres `status` i `role`, paginat amb `page` i `limit` (#332). L'historial de moderació es pot filtrar també per administrador (`adminId`) i dates (`from`, `to`), i `GET /admin/users/:id/moderation-actions` retorna l'estat actual d'un usuari amb el seu historial (#333).
 
 ## Stack
 

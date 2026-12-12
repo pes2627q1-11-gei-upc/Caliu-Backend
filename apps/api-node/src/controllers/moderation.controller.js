@@ -8,6 +8,7 @@ import { httpError } from '../domain/httpError.js';
 import {
   moderatedUser, moderationEntry, parseModerationLogQuery, validateReason,
 } from '../domain/moderation.js';
+import { adminUserView } from '../domain/adminUsers.js';
 import { CLOSE } from '../sockets/realtime.js';
 
 // Bloquejar i desbloquejar usuaris (#322) i consulta del registre de moderació (#324), HU #235.
@@ -76,19 +77,38 @@ export async function unblockUser(req, res, next) {
   }
 }
 
-// GET /admin/moderation-actions (#324): registre de moderació, del més recent al més antic, filtrable per usuari
-// afectat i per tipus d'acció.
+// Una pàgina del registre, del més recent al més antic, amb els usernames de qui l'ha fet i a qui.
+async function moderationLogPage({ filter, page, limit, skip }) {
+  const [entries, total] = await Promise.all([
+    AccioModeracio.find(filter).sort({ at: -1, _id: -1 }).skip(skip).limit(limit).lean(),
+    AccioModeracio.countDocuments(filter),
+  ]);
+  const ids = [...new Set(entries.flatMap((entry) => [String(entry.admin), String(entry.user)]))];
+  const people = ids.length ? await User.find({ _id: { $in: ids } }).select('username').lean() : [];
+  const usernames = new Map(people.map((person) => [String(person._id), person.username ?? null]));
+  return { items: entries.map((entry) => moderationEntry(entry, usernames)), page, limit, total };
+}
+
+// GET /admin/moderation-actions (#324): registre de moderació, filtrable per usuari afectat, administrador, tipus
+// d'acció i dates (#333).
 export async function listModerationActions(req, res, next) {
   try {
-    const { filter, page, limit, skip } = parseModerationLogQuery(req.query, MODERATION_ACTIONS);
-    const [entries, total] = await Promise.all([
-      AccioModeracio.find(filter).sort({ at: -1, _id: -1 }).skip(skip).limit(limit).lean(),
-      AccioModeracio.countDocuments(filter),
+    res.json(await moderationLogPage(parseModerationLogQuery(req.query, MODERATION_ACTIONS)));
+  } catch (err) {
+    next(err);
+  }
+}
+
+// GET /admin/users/:id/moderation-actions (#333, HU #237): historial d'un usuari per a la seva fitxa al panell,
+// amb el seu estat actual. Si el compte ja no existeix, `user` és null però l'historial es conserva.
+export async function listUserModerationActions(req, res, next) {
+  try {
+    const parsed = parseModerationLogQuery(req.query, MODERATION_ACTIONS, { user: req.params.id });
+    const [user, log] = await Promise.all([
+      User.findById(parsed.filter.user).select('username email role block createdAt').lean(),
+      moderationLogPage(parsed),
     ]);
-    const ids = [...new Set(entries.flatMap((entry) => [String(entry.admin), String(entry.user)]))];
-    const people = ids.length ? await User.find({ _id: { $in: ids } }).select('username').lean() : [];
-    const usernames = new Map(people.map((person) => [String(person._id), person.username ?? null]));
-    res.json({ items: entries.map((entry) => moderationEntry(entry, usernames)), page, limit, total });
+    res.json({ user: user ? adminUserView(user) : null, ...log });
   } catch (err) {
     next(err);
   }
