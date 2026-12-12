@@ -43,10 +43,19 @@ function objectIdParam(value, name) {
   return new mongoose.Types.ObjectId(String(value));
 }
 
+// El dia ha d'existir al calendari: Date.parse normalitza un dia inexistent (2026-02-30 seria el 2 de març) i
+// desplaçaria el filtre. setUTCFullYear, i no Date.UTC, perquè els anys 0-99 no es converteixin en 1900-1999.
+function isCalendarDate(value) {
+  const [year, month, day] = value.slice(0, 10).split('-').map(Number);
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
 // `to` amb només la data inclou tot aquell dia (UTC).
 function dateParam(value, name, endOfDay) {
   const dateOnly = typeof value === 'string' && DATE_ONLY.test(value);
-  if (!dateOnly && !(typeof value === 'string' && DATE_TIME.test(value))) {
+  if ((!dateOnly && !(typeof value === 'string' && DATE_TIME.test(value))) || !isCalendarDate(value)) {
     throw invalid(`Paràmetre "${name}" invàlid (data ISO 8601, p. ex. 2026-12-09 o 2026-12-09T10:00:00Z)`);
   }
   const ms = Date.parse(dateOnly ? `${value}T00:00:00Z` : value);
