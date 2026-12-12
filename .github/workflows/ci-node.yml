@@ -29,7 +29,14 @@ jobs:
       - run: npm run test:translations:integration
         env:
           TEST_MONGO_URI: mongodb://127.0.0.1:27017/caliu_event_translations_test
+      # Moderació d'usuaris (HU #235): rols, bloqueig i sessions amb MongoDB real.
+      - run: npm run test:moderation:integration
+        env:
+          TEST_MONGO_URI: mongodb://127.0.0.1:27017/caliu_moderation_integration_test
       # Ingesta de punta a punta (#293): trigger d'Atlas + MongoDB real + API, amb dades simulades de l'agenda.
       - run: npm run test:ingestion:integration
         env:
           TEST_MONGO_URI: mongodb://127.0.0.1:27017/caliu_events_integration_test
+      - run: npm run test:share-links:integration
+        env:
+          TEST_MONGO_URI: mongodb://127.0.0.1:27017/caliu_share_links_integration_test

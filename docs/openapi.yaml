@@ -16,6 +16,91 @@ servers:
     description: API de Caliu a Render
 
 paths:
+  /auth/login:
+    post:
+      summary: Obre una sessió amb correu o nom d'usuari i contrasenya
+      description: |
+        Envia exactament un dels camps `identifier` o `email`, a més de `password`.
+        Si `identifier` conté `@`, es normalitza com a correu (espais externs i majúscules);
+        altrament, es normalitza com a username (espais externs i Unicode NFC) i es compara
+        amb USERNAME_COLLATION (locale ca, strength 2, normalization true): sense distingir
+        majúscules, però distingint accents. `email` es conserva per compatibilitat amb l'APK
+        i només accepta correus. Els comptes antics sense username només poden entrar amb el correu.
+        Un compte inexistent i una contrasenya incorrecta retornen el mateix 401;
+        també es compara amb bcrypt quan no existeix el compte. Comparteix authLimiter amb el registre.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [password]
+              oneOf:
+                - required: [identifier]
+                - required: [email]
+              properties:
+                identifier:
+                  type: string
+                  description: Correu vàlid o username de 3 a 30 lletres, números, punts, guions o guions baixos.
+                email:
+                  type: string
+                  format: email
+                  description: Camp antic, alternatiu a identifier.
+                password:
+                  type: string
+                  format: password
+                  minLength: 8
+                  description: Com a màxim 72 bytes UTF-8, sense caràcters de control.
+            examples:
+              username:
+                value: { identifier: 'Núria_42', password: 'Contrasenya-de-prova-42' }
+              correu:
+                value: { identifier: 'persona@example.cat', password: 'Contrasenya-de-prova-42' }
+              apk:
+                value: { email: 'persona@example.cat', password: 'Contrasenya-de-prova-42' }
+      responses:
+        '200':
+          description: Sessió oberta. Resposta amb Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user, token, tokenType, expiresIn]
+                properties:
+                  user: { $ref: '#/components/schemas/User' }
+                  token: { type: string }
+                  tokenType: { type: string, enum: [Bearer] }
+                  expiresIn: { type: integer, description: Durada del token en segons }
+        '400':
+          description: Dades no vàlides, camps desconeguts, tots dos camps d'identitat o cap.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Credencials incorrectes, tant si el compte no existeix com si la contrasenya no coincideix.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: 'Credencials incorrectes' }
+        '403':
+          description: |
+            El compte està bloquejat (#322). Només es diu si la contrasenya és correcta i no es crea cap sessió.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: El compte està bloquejat, code: ACCOUNT_BLOCKED }
+        '429':
+          description: Massa intents; torna-ho a provar més tard.
+          headers:
+            Retry-After:
+              schema: { type: integer }
+              description: Segons abans de tornar-ho a provar.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500':
+          description: Error intern del servidor.
   /auth/terms:
     get:
       summary: Consulta la versió vigent i el document de termes
@@ -79,6 +164,7 @@ paths:
         type: string
     post:
       summary: Envia un avís com a administrador
+      description: L'avís queda al registre de moderació (#324) amb el text com a motiu.
       responses:
         '201':
           description: Operació completada
@@ -91,7 +177,11 @@ paths:
                   id:
                     type: string
         '403':
-          description: Cal ser administrador
+          description: Cal ser administrador (requireAdmin, #321)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Cal ser administrador, code: ADMIN_REQUIRED }
         '401':
           description: Sessió no vàlida
       security:
@@ -121,7 +211,7 @@ paths:
         '401':
           description: Token no vàlid
         '403':
-          description: Cal confirmar la contrasenya per vincular el compte
+          description: Cal confirmar la contrasenya per vincular el compte, o el compte està bloquejat (codi ACCOUNT_BLOCKED, #322)
         '409':
           description: GOOGLE_REGISTRATION_REQUIRED si cal triar username i acceptar els termes, o conflicte de vinculació
         '503':
@@ -312,6 +402,10 @@ paths:
                           type: string
                         endDate:
                           type: string
+                        images:
+                          type: array
+                          description: Mateixes imatges públiques que a la fitxa; buit si no n'hi ha.
+                          items: { type: string, format: uri }
         '400':
           description: Rang o idioma invàlid
         '401':
@@ -2013,6 +2107,322 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /share-links:
+    post:
+      summary: Crea un enllaç compartit amb una llista d'esdeveniments
+      description: |
+        Exportar esdeveniments en un enllaç compartible (#341, HU 238). L'app envia els esdeveniments triats i rep
+        un únic enllaç públic per compartir-los.
+        - `eventIds`: d'1 a 50 identificadors d'esdeveniment, sense repetir (sense distingir majúscules).
+        - Els esdeveniments que no existeixen es descarten; `eventIds` de la resposta són els desats, en l'ordre
+          demanat. Si no n'existeix cap, 404.
+        - `code` és aleatori (10 caràcters `A-Z a-z 0-9 - _`) i `url` és `<PUBLIC_SHARE_BASE_URL>/s/<code>` (si
+          no està definida, la URL pública de l'API).
+        - Es desa qui l'ha creat només per control d'abusos: no es retorna mai ni surt a la consulta pública (RNF-12).
+        - Màxim 10 enllaços per minut i usuari (`RATE_LIMITED`).
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [eventIds]
+              properties:
+                eventIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  uniqueItems: true
+                  items: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
+            example: { eventIds: ["6710f1c2a1b2c3d4e5f60718", "6710f1c2a1b2c3d4e5f60740"] }
+      responses:
+        '201':
+          description: Enllaç creat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShareLink' }
+        '400':
+          description: Cos no vàlid. Amb `code` `INVALID_EVENT_IDS`, la llista és buida, té més de 50 elements, repetits o identificadors no vàlids.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Cal una sessió vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Cap dels esdeveniments existeix (`code` `EVENTS_NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Massa enllaços en poc temps (`code` `RATE_LIMITED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: No s'ha trobat cap codi lliure; es pot tornar a provar (`code` `SHARE_CODE_UNAVAILABLE`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /share-links/{code}:
+    get:
+      summary: Consulta pública d'un enllaç compartit
+      description: |
+        Consulta pública d'un enllaç compartit (#342, HU 238), sense sessió. La fan servir la pàgina pública
+        `/s/{code}` (#344) i l'app en obrir l'enllaç (#346).
+        - Els esdeveniments van en l'ordre de l'enllaç, amb dades públiques: no surt qui ha creat l'enllaç ni cap
+          dada de contacte de l'esdeveniment (RNF-12).
+        - `status`: `upcoming` si encara no ha acabat; `past` si ja ha acabat (segons la data de fi); `missing` si
+          s'ha esborrat (llavors només porta `id` i `status`).
+        - `address`, `officialUrl` (enllaç oficial de l'agenda) i `imageUrl` (primera imatge) només hi són si
+          l'esdeveniment en té.
+        - El títol es tradueix amb `lang` o `Accept-Language` si hi ha traducció vigent, com a `GET /events/{id}`.
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]{10}$' }
+        - $ref: '#/components/parameters/EventLanguage'
+        - $ref: '#/components/parameters/EventAcceptLanguage'
+      responses:
+        '200':
+          description: Enllaç amb els seus esdeveniments
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicShareLink' }
+        '400':
+          description: Paràmetre `lang` no vàlid
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: L'enllaç no existeix (`code` `SHARE_LINK_NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /s/{code}:
+    get:
+      summary: Pàgina web pública d'un enllaç compartit
+      description: |
+        Pàgina HTML que s'obre amb l'enllaç compartit (#344, HU 238), sense sessió i sense JavaScript. Mostra el títol,
+        la data, la ubicació i l'enllaç oficial de cada esdeveniment, i indica els que ja han passat o ja no existeixen.
+        No surt cap dada de qui l'ha compartit (RNF-12). L'idioma és el de `lang` o `Accept-Language` (`ca`, `es` o
+        `en`); si no n'hi ha cap d'admès, català. Les mateixes dades en JSON: `GET /share-links/{code}`.
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]{10}$' }
+        - $ref: '#/components/parameters/EventLanguage'
+        - $ref: '#/components/parameters/EventAcceptLanguage'
+      responses:
+        '200':
+          description: Pàgina amb els esdeveniments
+          content: { text/html: { schema: { type: string } } }
+        '404':
+          description: Pàgina que explica que l'enllaç no existeix
+          content: { text/html: { schema: { type: string } } }
+        '500':
+          description: Pàgina que demana tornar-ho a provar més tard
+          content: { text/html: { schema: { type: string } } }
+  /admin/stats:
+    get:
+      summary: Resum del panell d'administració
+      description: |
+        Només administradors (#334, HU #237). Nombre d'usuaris (total, administradors i bloquejats), esdeveniments
+        al catàleg (els que mostra GET /events, és a dir, no arxivats) i arxivats, i la data i el resultat de
+        l'última sincronització de l'Agenda Cultural, llegits de `estatSincronitzacio`.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Resum
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminStats' }
+        '401': { description: Sessió no vàlida }
+        '403':
+          description: Cal ser administrador
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Cal ser administrador, code: ADMIN_REQUIRED }
+  /admin/users:
+    get:
+      summary: Llistat i cerca d'usuaris (panell d'administració)
+      description: |
+        Només administradors (#332, HU #237). Usuaris dels més nous als més antics, amb l'estat de cadascun
+        (actiu o bloquejat). Inclou el correu perquè el panell el pugui cercar i mostrar; mai cap credencial.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: q, schema: { type: string, minLength: 1, maxLength: 254 }, description: "Coincidència parcial al username o al correu, sense distingir majúscules" }
+        - { in: query, name: status, schema: { type: string, enum: [active, blocked] } }
+        - { in: query, name: role, schema: { type: string, enum: [user, admin] } }
+        - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 50, default: 20 }, description: Els valors més grans de 50 es limiten a 50 }
+      responses:
+        '200':
+          description: Pàgina del llistat
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, limit, total]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/AdminUser' } }
+                  page: { type: integer }
+                  limit: { type: integer }
+                  total: { type: integer }
+        '400': { description: Paràmetres desconeguts o invàlids }
+        '401': { description: Sessió no vàlida }
+        '403':
+          description: Cal ser administrador
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Cal ser administrador, code: ADMIN_REQUIRED }
+  /admin/users/{id}/block:
+    post:
+      summary: Bloqueja un usuari
+      description: |
+        Només administradors (#322). Bloqueja el compte amb el motiu indicat i tanca totes les seves sessions:
+        els tokens emesos deixen de ser vàlids a l'instant, s'esborren els dispositius de notificacions push i es
+        tanquen els seus WebSockets amb el codi 4005. Mentre estigui bloquejat, el login respon 403 amb el codi
+        ACCOUNT_BLOCKED. L'acció queda al registre de moderació (#324).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string }, example: "6710f1c2a1b2c3d4e5f60718" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ModerationReason' }
+      responses:
+        '200':
+          description: Estat de l'usuari després de l'acció
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ModeratedUser' }
+        '400': { description: Id invàlid, camps desconeguts o motiu buit o massa llarg }
+        '401': { description: Sessió no vàlida }
+        '403':
+          description: Cal ser administrador
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Cal ser administrador, code: ADMIN_REQUIRED }
+        '404': { description: Usuari no trobat (codi USER_NOT_FOUND) }
+        '409': { description: "Ja estava bloquejat (USER_ALREADY_BLOCKED) o és un administrador, també un mateix (CANNOT_BLOCK_ADMIN)" }
+  /admin/users/{id}/unblock:
+    post:
+      summary: Desbloqueja un usuari
+      description: |
+        Només administradors (#322). Treu el bloqueig: l'usuari pot tornar a iniciar sessió. Les sessions
+        tancades en bloquejar-lo no es recuperen. L'acció i el motiu queden al registre de moderació (#324).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string }, example: "6710f1c2a1b2c3d4e5f60718" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ModerationReason' }
+      responses:
+        '200':
+          description: Estat de l'usuari després de l'acció
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ModeratedUser' }
+        '400': { description: Id invàlid, camps desconeguts o motiu buit o massa llarg }
+        '401': { description: Sessió no vàlida }
+        '403':
+          description: Cal ser administrador
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Cal ser administrador, code: ADMIN_REQUIRED }
+        '404': { description: Usuari no trobat (codi USER_NOT_FOUND) }
+        '409': { description: "No estava bloquejat (USER_NOT_BLOCKED)" }
+  /admin/moderation-actions:
+    get:
+      summary: Registre d'accions de moderació
+      description: |
+        Només administradors (#324). Cada bloqueig, desbloqueig i avís (#323) queda registrat amb qui l'ha fet
+        (admin), a qui (user), quan (at) i el motiu (en un avís, el text). Només hi consten les accions que s'han
+        aplicat (un 404 o un 409 no hi deixa res). Del més recent al més antic. El registre es conserva encara que el compte s'esborri (username null).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: userId, schema: { type: string }, description: Només les accions sobre aquest usuari }
+        - { in: query, name: adminId, schema: { type: string }, description: "Només les accions d'aquest administrador (#333)" }
+        - { in: query, name: action, schema: { type: string, enum: [block, unblock, warning] } }
+        - { in: query, name: from, schema: { type: string }, description: "Des d'aquesta data (#333). ISO 8601: 2026-12-01 o 2026-12-01T10:00:00Z" }
+        - { in: query, name: to, schema: { type: string }, description: "Fins a aquesta data (#333), inclosa. Amb només la data, inclou tot el dia (UTC)" }
+        - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 50, default: 20 }, description: Els valors més grans de 50 es limiten a 50 }
+      responses:
+        '200':
+          description: Pàgina del registre
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, limit, total]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ModerationAction' } }
+                  page: { type: integer }
+                  limit: { type: integer }
+                  total: { type: integer }
+        '400': { description: "Paràmetres desconeguts o invàlids, o from posterior a to" }
+        '401': { description: Sessió no vàlida }
+        '403':
+          description: Cal ser administrador
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Cal ser administrador, code: ADMIN_REQUIRED }
+  /admin/users/{id}/moderation-actions:
+    get:
+      summary: Historial de moderació d'un usuari
+      description: |
+        Només administradors (#333, HU #237). Estat actual de l'usuari i el seu historial de moderació (bloquejos,
+        desbloquejos i avisos), del més recent al més antic, per a la fitxa de l'usuari al panell. Si el compte ja
+        no existeix, `user` és null però l'historial es conserva.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string }, example: "6710f1c2a1b2c3d4e5f60718" }
+        - { in: query, name: adminId, schema: { type: string }, description: "Només les accions d'aquest administrador (#333)" }
+        - { in: query, name: action, schema: { type: string, enum: [block, unblock, warning] } }
+        - { in: query, name: from, schema: { type: string }, description: "Des d'aquesta data (#333). ISO 8601: 2026-12-01 o 2026-12-01T10:00:00Z" }
+        - { in: query, name: to, schema: { type: string }, description: "Fins a aquesta data (#333), inclosa. Amb només la data, inclou tot el dia (UTC)" }
+        - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        '200':
+          description: Estat i pàgina de l'historial
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user, items, page, limit, total]
+                properties:
+                  user:
+                    allOf: [{ $ref: '#/components/schemas/AdminUser' }]
+                    nullable: true
+                  items: { type: array, items: { $ref: '#/components/schemas/ModerationAction' } }
+                  page: { type: integer }
+                  limit: { type: integer }
+                  total: { type: integer }
+        '400': { description: "Id invàlid, paràmetres desconeguts (també userId) o invàlids, o from posterior a to" }
+        '401': { description: Sessió no vàlida }
+        '403':
+          description: Cal ser administrador
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Cal ser administrador, code: ADMIN_REQUIRED }
 components:
   securitySchemes:
     bearerAuth:
@@ -2036,10 +2446,169 @@ components:
       description: Preferències ca/es/en amb variants regionals i pesos q; sense coincidència es retorna l'original.
       schema: { type: string, example: 'en-GB,es;q=0.8,ca;q=0.5' }
   schemas:
+    AdminStats:
+      type: object
+      description: Resum del panell d'administració (#334).
+      required: [users, events, lastSync, generatedAt]
+      properties:
+        users:
+          type: object
+          required: [total, admins, blocked]
+          properties:
+            total: { type: integer }
+            admins: { type: integer }
+            blocked: { type: integer }
+        events:
+          type: object
+          required: [catalog, archived]
+          properties:
+            catalog: { type: integer, description: Esdeveniments no arxivats (els que mostra l'app) }
+            archived: { type: integer }
+        lastSync:
+          type: object
+          nullable: true
+          description: null si la sincronització no s'ha executat mai
+          properties:
+            status:
+              type: string
+              nullable: true
+              description: "success, retry_scheduled (es tornarà a provar a nextRetryAt), failed o gave_up"
+            at: { type: string, format: date-time, nullable: true, description: Data de l'últim intent }
+            day: { type: string, nullable: true, example: "2026-12-09" }
+            attempts: { type: integer, nullable: true, description: Intents fets aquell dia }
+            nextRetryAt: { type: string, format: date-time, nullable: true }
+            error: { type: string, nullable: true, description: Error de l'últim intent, si n'hi ha hagut }
+            summary:
+              type: object
+              nullable: true
+              description: "Xifres de l'última execució (registre de la ingesta, #280). null si el trigger encara no les desa."
+              properties:
+                start: { type: string, format: date-time, nullable: true }
+                end: { type: string, format: date-time, nullable: true }
+                durationMs: { type: integer, nullable: true }
+                requests: { type: integer, nullable: true }
+                retries: { type: integer, nullable: true }
+                read: { type: integer, nullable: true }
+                inserted: { type: integer, nullable: true }
+                updated: { type: integer, nullable: true }
+                errors: { type: integer, nullable: true }
+        generatedAt: { type: string, format: date-time }
+    AdminUser:
+      type: object
+      description: Un usuari al panell d'administració (#332). Només el veuen administradors.
+      required: [id, username, email, role, status, block, createdAt]
+      properties:
+        id: { type: string }
+        username: { type: string, nullable: true }
+        email: { type: string }
+        role: { type: string, enum: [user, admin] }
+        status: { type: string, enum: [active, blocked] }
+        block:
+          type: object
+          nullable: true
+          description: null si està actiu
+          properties:
+            reason: { type: string }
+            at: { type: string, format: date-time }
+            by: { type: string, description: Id de l'administrador que l'ha bloquejat }
+        createdAt: { type: string, format: date-time, nullable: true, description: null en comptes molt antics }
+    ModerationReason:
+      type: object
+      required: [reason]
+      additionalProperties: false
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500, description: Motiu (sense espais als extrems), example: Insults reiterats al xat }
+    ModerationAction:
+      type: object
+      description: Una entrada del registre de moderació (#324). Mai inclou el correu. En un avís (warning), reason és el text de l'avís.
+      required: [id, action, reason, at, admin, user]
+      properties:
+        id: { type: string }
+        action: { type: string, enum: [block, unblock, warning] }
+        reason: { type: string }
+        at: { type: string, format: date-time }
+        admin: { $ref: '#/components/schemas/ModerationPerson' }
+        user: { $ref: '#/components/schemas/ModerationPerson' }
+    ModerationPerson:
+      type: object
+      required: [id, username]
+      properties:
+        id: { type: string }
+        username: { type: string, nullable: true, description: null si el compte ja no existeix }
+    ModeratedUser:
+      type: object
+      description: Vista d'un usuari per als administradors (#322), sense el correu.
+      required: [id, username, role, blocked, block]
+      properties:
+        id: { type: string }
+        username: { type: string, nullable: true }
+        role: { type: string, enum: [user, admin] }
+        blocked: { type: boolean }
+        block:
+          type: object
+          nullable: true
+          description: null si no està bloquejat
+          properties:
+            reason: { type: string }
+            at: { type: string, format: date-time }
+            by: { type: string, description: Id de l'administrador que l'ha bloquejat }
     Error:
       type: object
       properties:
         error: { type: string }
+        code: { type: string, description: "Codi estable per a l'app, quan l'error en té (p. ex. ADMIN_REQUIRED, ACCOUNT_BLOCKED)" }
+    ShareLink:
+      type: object
+      description: Enllaç compartit acabat de crear (#341).
+      required: [code, url, eventIds, createdAt]
+      properties:
+        code: { type: string, pattern: '^[A-Za-z0-9_-]{10}$' }
+        url: { type: string, format: uri, description: "URL per compartir: <PUBLIC_SHARE_BASE_URL>/s/<code>" }
+        eventIds: { type: array, items: { type: string }, description: Esdeveniments desats, en l'ordre demanat }
+        createdAt: { type: string, format: date-time }
+      example:
+        code: "k3Z9_qWm-A"
+        url: "https://caliu-api.onrender.com/s/k3Z9_qWm-A"
+        eventIds: ["6710f1c2a1b2c3d4e5f60718", "6710f1c2a1b2c3d4e5f60740"]
+        createdAt: "2026-12-07T10:00:00.000Z"
+    PublicShareLink:
+      type: object
+      description: Enllaç compartit tal com es veu públicament (#342). Sense dades personals.
+      required: [code, createdAt, events]
+      properties:
+        code: { type: string }
+        createdAt: { type: string, format: date-time }
+        events:
+          type: array
+          items: { $ref: '#/components/schemas/PublicShareEvent' }
+      example:
+        code: "k3Z9_qWm-A"
+        createdAt: "2026-12-07T10:00:00.000Z"
+        events:
+          - id: "6710f1c2a1b2c3d4e5f60718"
+            title: "Concert de Sant Esteve"
+            startDate: "2026-12-26T18:00:00.000Z"
+            endDate: "2026-12-26T20:00:00.000Z"
+            municipality: "Girona"
+            address: "Plaça del Vi, 1"
+            officialUrl: "https://agenda.cultura.gencat.cat/..."
+            imageUrl: "https://agenda.cultura.gencat.cat/.../imatge.jpg"
+            status: upcoming
+          - { id: "6710f1c2a1b2c3d4e5f60740", status: missing }
+    PublicShareEvent:
+      type: object
+      description: Esdeveniment d'un enllaç compartit. Si `status` és `missing`, només porta `id` i `status`.
+      required: [id, status]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        startDate: { type: string, format: date-time }
+        endDate: { type: string, format: date-time }
+        municipality: { type: string }
+        address: { type: string }
+        officialUrl: { type: string }
+        imageUrl: { type: string }
+        status: { type: string, enum: [upcoming, past, missing] }
     EventChat:
       type: object
       description: Sala de xat d'un esdeveniment (#253).
@@ -2168,12 +2737,16 @@ components:
     User:
       type: object
       description: Usuari autenticat retornat per GET /users/me i al camp user del registre i del login.
-      required: [id, email, username, preferences]
+      required: [id, email, username, preferences, role]
       properties:
         id: { type: string }
         email: { type: string }
         username: { type: string, nullable: true }
         preferences: { type: array, items: { type: string } }
+        role:
+          type: string
+          enum: [user, admin]
+          description: "Rol del compte (#321). Només els admin poden fer servir els endpoints de moderació (/admin i POST /users/{id}/warnings); la resta reben 403 amb el codi ADMIN_REQUIRED. No es pot canviar per l'API: s'assigna amb npm run users:role."
         avatarUrl: { type: string, format: uri, description: Present quan té foto }
     Preferences:
       type: object

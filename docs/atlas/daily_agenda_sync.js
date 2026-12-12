@@ -7,6 +7,8 @@
 // Dins de cada execució, una petició que falla per saturació o connexió es torna a provar al moment amb una
 // espera creixent (2, 4 i 8 s), amb un màxim de 3 reintents per execució; si no n'hi ha prou, la ingesta es
 // cancel·la sense escriure res i es reprograma (vegeu "reintents dins l'execució").
+// REGISTRE: cada error deixa una línia d'error als logs i cada execució acaba amb un resum, que també es desa a
+// `estatSincronitzacio` (`ultimaExecucio` i `historial`). Vegeu "registre de la ingesta".
 //
 // ÚNICA COL·LECCIÓ: aquest trigger escriu directament a `Caliu.esdeveniments` amb el MATEIX
 // esquema que llegeix api-node (apps/api-node/src/models/Event.js): code, title, startDate,
@@ -670,47 +672,116 @@ function wait(ms) {
   return typeof setTimeout === "function" ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
 }
 
-// GET amb reintents. `retries` és el comptador compartit de l'execució ({ used }).
+// ---------------------------------------------------------------- registre de la ingesta (#280)
+// Cada error deixa una línia d'error als logs d'Atlas (console.error) amb el tipus, on ha passat i què es fa
+// després. Cada execució acaba amb una línia "Resum de la ingesta: {...}". Si l'execució ha arribat a cridar l'API,
+// el resum també es desa a `estatSincronitzacio`: `ultimaExecucio` i `historial` (les HISTORY_SIZE últimes), perquè
+// quedi constància encara que els logs d'Atlas ja s'hagin esborrat.
+// Tipus d'error: connexio, saturacio, api (resposta no temporal), json, element, escriptura, estat.
+const MAX_LOGGED_ERRORS = 20; // al resum desat; als logs hi surten tots
+const HISTORY_SIZE = 30;
+const MAX_MESSAGE_LENGTH = 300;
+
+function createRunLog(now, forced) {
+  return {
+    inici: now, forcada: forced, peticions: 0, reintents: 0,
+    llegits: 0, processats: 0, inserits: 0, actualitzats: 0, descartats: {}, errors: [], totalErrors: 0,
+  };
+}
+
+// Una línia per error. `on` diu on ha passat (pàgina, element, lot...) i `accio`, què es fa a continuació.
+function logError(runLog, tipus, message, on, accio) {
+  const missatge = String(message).slice(0, MAX_MESSAGE_LENGTH);
+  runLog.totalErrors += 1;
+  if (runLog.errors.length < MAX_LOGGED_ERRORS) {
+    runLog.errors.push(Object.assign({ tipus, missatge, accio: accio || null, at: new Date() }, on || {}));
+  }
+  const where = on ? ` ${JSON.stringify(on)}` : "";
+  console.error(`Error de la ingesta [${tipus}]${where}: ${missatge}.${accio ? ` ${accio}` : ""}`);
+}
+
+// Resum d'una execució: què s'ha fet, quant ha trigat i quins errors hi ha hagut.
+function buildSummary(runLog, day, attempts, outcome) {
+  const fi = new Date();
+  const summary = {
+    dia: day,
+    intent: attempts,
+    forcada: runLog.forcada,
+    resultat: outcome.status,
+    inici: runLog.inici,
+    fi,
+    durada_ms: fi.getTime() - runLog.inici.getTime(),
+    peticions: runLog.peticions,
+    reintents: runLog.reintents,
+    llegits: runLog.llegits,
+    processats: runLog.processats,
+    inserits: runLog.inserits,
+    actualitzats: runLog.actualitzats,
+    descartats: runLog.descartats,
+    errors: runLog.totalErrors,
+    detall_errors: runLog.errors,
+  };
+  if (outcome.nextRetryAt) summary.proper_intent = outcome.nextRetryAt;
+  if (outcome.motiu) summary.motiu = outcome.motiu;
+  return summary;
+}
+
+function logSummary(summary) {
+  console.log(`Resum de la ingesta: ${JSON.stringify(summary)}`);
+}
+
+// GET amb reintents. Els reintents es compten a `runLog.reintents`, compartit per tota l'execució.
 // Retorna la resposta 200 o llança: error temporal esgotat -> `saturated`; qualsevol altre, tal qual.
-async function fetchWithRetries(url, retries) {
+async function fetchWithRetries(url, runLog, page) {
+  const on = { pagina: page };
   for (;;) {
     let response = null;
     let failure;
+    let tipus;
+    runLog.peticions += 1;
     try {
       response = await context.http.get({ url });
     } catch (err) { // temps esgotat o connexió tallada: el servidor no dona l'abast
+      tipus = "connexio";
       failure = saturatedError(`No s'ha pogut connectar amb l'API: ${(err && err.message) || err}`, null);
     }
     if (response) {
       if (SATURATED_STATUSES.indexOf(response.statusCode) === -1) {
         if (response.statusCode !== 200) { // error no temporal (400, 404, 500...): no es reintenta
-          throw new Error(`Error de l'API (${response.statusCode}): ${response.body.text()}`);
+          const err = new Error(`Error de l'API (${response.statusCode}): ${response.body.text()}`);
+          logError(runLog, "api", err.message, Object.assign({ estat_http: response.statusCode }, on), "No es reintenta.");
+          err.logged = true;
+          throw err;
         }
         return response;
       }
       const retryAfter = parseRetryAfterMs(headerValue(response.headers, "Retry-After"), Date.now());
+      tipus = "saturacio";
       failure = saturatedError(`L'API està saturada (${response.statusCode})`, retryAfter);
+      on.estat_http = response.statusCode;
     }
+    failure.logged = true;
 
-    if (retries.used >= MAX_REQUEST_RETRIES) {
-      console.log(`${failure.message}. Ingesta cancel·lada: ja s'han fet els ${MAX_REQUEST_RETRIES} reintents.`);
+    if (runLog.reintents >= MAX_REQUEST_RETRIES) {
+      logError(runLog, tipus, failure.message, on, `Ingesta cancel·lada: ja s'han fet els ${MAX_REQUEST_RETRIES} reintents.`);
       throw failure;
     }
     if (failure.retryAfterMs !== null && failure.retryAfterMs > MAX_INLINE_RETRY_AFTER_MS) {
-      console.log(`${failure.message}. Retry-After de ${Math.round(failure.retryAfterMs / 1000)} s: no s'espera ara.`);
+      logError(runLog, tipus, failure.message, on, `Retry-After de ${Math.round(failure.retryAfterMs / 1000)} s: no s'espera ara.`);
       throw failure;
     }
-    const delay = Math.max(REQUEST_RETRY_DELAYS_MS[retries.used], failure.retryAfterMs || 0);
-    retries.used += 1;
-    console.log(`${failure.message}. Reintent ${retries.used}/${MAX_REQUEST_RETRIES} d'aquesta execució en ${delay / 1000} s.`);
+    const delay = Math.max(REQUEST_RETRY_DELAYS_MS[runLog.reintents], failure.retryAfterMs || 0);
+    runLog.reintents += 1;
+    logError(runLog, tipus, failure.message, on, `Reintent ${runLog.reintents}/${MAX_REQUEST_RETRIES} d'aquesta execució en ${delay / 1000} s.`);
+    delete on.estat_http;
     await wait(delay);
   }
 }
 
 // ---------------------------------------------------------------- sincronització
 // Descarrega i desa els esdeveniments. Llança un error amb `saturated` si la font continua saturada
-// després dels reintents.
-async function syncAgenda(eventsCol, now) {
+// després dels reintents. Els comptadors i els errors queden a `runLog`.
+async function syncAgenda(eventsCol, now, runLog) {
   const today = isoDay(now);
   // Fins al final del dia límit (sense l'hora, els esdeveniments d'aquell dia quedaven fora)
   const windowEnd = isoDay(new Date(now.getTime() + WINDOW_DAYS * 86400000)) + "T23:59:59";
@@ -725,23 +796,26 @@ async function syncAgenda(eventsCol, now) {
 
   // Totes les pàgines es descarreguen abans d'escriure: si una falla, no es desa res (ni parcialment).
   const rawItems = [];
-  const retries = { used: 0 };
   for (let page = 0; page < MAX_PAGES; page++) {
     const url = `${SOURCE_URL}?$limit=${PAGE_SIZE}&$offset=${page * PAGE_SIZE}&$order=${order}&$where=${encodeURIComponent(whereFilter)}`;
     console.log(`Descarregant esdeveniments (pàgina ${page + 1}): ${url}`);
 
-    const response = await fetchWithRetries(url, retries);
+    const response = await fetchWithRetries(url, runLog, page + 1);
     let batch;
     try {
       batch = JSON.parse(response.body.text());
     } catch (err) {
-      throw new Error("Error llegint el JSON de l'API.");
+      const error = new Error("Error llegint el JSON de l'API.");
+      logError(runLog, "json", `${error.message} ${(err && err.message) || err}`, { pagina: page + 1 }, "No es reintenta.");
+      error.logged = true;
+      throw error;
     }
     for (const item of batch) rawItems.push(item);
+    runLog.llegits = rawItems.length;
     if (batch.length < PAGE_SIZE) break;
   }
 
-  const skipped = {};
+  const skipped = runLog.descartats;
   const bump = (reason) => { skipped[reason] = (skipped[reason] || 0) + 1; };
   const byCode = new Map();
   for (const item of rawItems) {
@@ -749,7 +823,7 @@ async function syncAgenda(eventsCol, now) {
     try {
       result = normalizeItem(item);
     } catch (err) { // un element estrany no ha de tombar tota la sincronització
-      console.log(`Element ${item && item.codi} no processable: ${err}`);
+      logError(runLog, "element", `Element no processable: ${err}`, { codi: (item && item.codi) || null }, "Es descarta.");
       bump("error_inesperat");
       continue;
     }
@@ -759,29 +833,35 @@ async function syncAgenda(eventsCol, now) {
   }
 
   // Només si n'hi ha hagut: es veu al resultat de l'execució als logs d'Atlas.
-  const retried = retries.used > 0 ? { reintents: retries.used } : {};
+  const retried = runLog.reintents > 0 ? { reintents: runLog.reintents } : {};
   const docs = Array.from(byCode.values());
+  runLog.processats = docs.length;
   if (docs.length === 0) {
-    console.log(`No hi ha esdeveniments nous per afegir. Descartats: ${JSON.stringify(skipped)}`);
     return Object.assign({ status: "no_data", llegits: rawItems.length, saltats: skipped }, retried);
   }
 
-  let inserted = 0;
-  let modified = 0;
   for (let i = 0; i < docs.length; i += BATCH_SIZE) {
     const operations = docs.slice(i, i + BATCH_SIZE).map((doc) => buildOperation(doc, now));
-    const result = await eventsCol.bulkWrite(operations, { ordered: false });
-    inserted += (result && result.upsertedCount) || 0;
-    modified += (result && result.modifiedCount) || 0;
+    let result;
+    try {
+      result = await eventsCol.bulkWrite(operations, { ordered: false });
+    } catch (err) {
+      const failed = err && err.writeErrors ? err.writeErrors.length : null;
+      logError(runLog, "escriptura", (err && err.message) || err,
+        { lot: i / BATCH_SIZE + 1, operacions: operations.length, fallides: failed }, "La ingesta s'atura.");
+      err.logged = true;
+      throw err;
+    }
+    runLog.inserits += (result && result.upsertedCount) || 0;
+    runLog.actualitzats += (result && result.modifiedCount) || 0;
   }
 
-  console.log(`Guardat a la DB amb èxit! Llegits: ${rawItems.length}, vàlids: ${docs.length}, descartats: ${JSON.stringify(skipped)}`);
   return Object.assign({
     status: "success",
     llegits: rawItems.length,
     esdeveniments_processats: docs.length,
-    nous_inserits: inserted,
-    actualitzats: modified,
+    nous_inserits: runLog.inserits,
+    actualitzats: runLog.actualitzats,
     saltats: skipped,
   }, retried);
 }
@@ -789,12 +869,15 @@ async function syncAgenda(eventsCol, now) {
 // ---------------------------------------------------------------- trigger
 // `{ force: true }` (execució manual des d'Atlas) sincronitza encara que avui ja s'hagi fet o s'hagi desistit.
 exports = async function (options) {
+  const forced = Boolean(options && options.force);
   let mongodb = context.services.get("Caliu");
   if (!mongodb) {
     mongodb = context.services.get("mongodb-atlas");
   }
   if (!mongodb) {
-    throw new Error("No s'ha trobat el servei de base de dades. Revisa Linked Data Sources.");
+    const message = "No s'ha trobat el servei de base de dades. Revisa Linked Data Sources.";
+    console.error(`Error de la ingesta [configuracio]: ${message}`);
+    throw new Error(message);
   }
 
   const db = mongodb.db("Caliu");
@@ -803,41 +886,69 @@ exports = async function (options) {
 
   const now = new Date();
   const day = isoDay(now);
-  const state = await stateCol.findOne({ _id: STATE_ID });
-  if (!(options && options.force)) {
+  const runLog = createRunLog(now, forced);
+  let state;
+  try {
+    state = await stateCol.findOne({ _id: STATE_ID });
+  } catch (err) {
+    // Sense l'estat no se sap si avui ja s'ha fet: no es crida l'API ni es desa res (la BD no respon), però
+    // queda la línia d'error i un resum `failed` als logs, amb zero peticions.
+    const lastError = String((err && err.message) || err).slice(0, 500);
+    logError(runLog, "estat", `no s'ha pogut llegir l'estat de la sincronització: ${lastError}`, null,
+      "La ingesta s'atura sense cridar l'API.");
+    logSummary(buildSummary(runLog, day, null, { status: "failed", motiu: lastError }));
+    throw err;
+  }
+  if (!forced) {
     const skip = skipReason(state, now);
     if (skip) {
-      console.log(`Sincronització no executada: ${JSON.stringify(skip)}`);
+      // Cap crida a l'API: només es deixa el resum als logs (no es desa, perquè no hi ha res a depurar).
+      logSummary(buildSummary(runLog, day, null, { status: skip.status, motiu: skip.motiu || null }));
       return skip;
     }
   }
 
   const attempts = (state && state.day === day ? state.attempts || 0 : 0) + 1;
-  const saveState = (fields) => stateCol.updateOne(
-    { _id: STATE_ID },
-    { $set: Object.assign({ day, attempts, lastAttemptAt: now, nextRetryAt: null, lastError: null }, fields) },
-    { upsert: true },
-  );
+  // Desa l'estat del dia i el resum de l'execució; si no es pot desar, queda als logs i es llança.
+  const finish = async (fields, outcome) => {
+    const summary = buildSummary(runLog, day, attempts, outcome);
+    logSummary(summary);
+    try {
+      await stateCol.updateOne(
+        { _id: STATE_ID },
+        {
+          $set: Object.assign({ day, attempts, lastAttemptAt: now, nextRetryAt: null, lastError: null }, fields, {
+            ultimaExecucio: summary,
+          }),
+          $push: { historial: { $each: [summary], $slice: -HISTORY_SIZE } },
+        },
+        { upsert: true },
+      );
+    } catch (err) {
+      console.error(`Error de la ingesta [estat]: no s'ha pogut desar l'estat de l'execució: ${(err && err.message) || err}`);
+      throw err;
+    }
+  };
 
   let result;
   try {
-    result = await syncAgenda(eventsCol, now);
+    result = await syncAgenda(eventsCol, now, runLog);
   } catch (err) {
     const lastError = String((err && err.message) || err).slice(0, 500);
+    if (!err || !err.logged) logError(runLog, "inesperat", lastError, null, "La ingesta s'atura.");
     if (!err || !err.saturated) {
-      await saveState({ status: "failed", lastError }); // error no temporal: es torna a provar demà
+      await finish({ status: "failed", lastError }, { status: "failed", motiu: lastError }); // error no temporal: es torna a provar demà
       throw err;
     }
     const nextRetryAt = planRetry(attempts, now, err.retryAfterMs);
     if (!nextRetryAt) {
-      await saveState({ status: "gave_up", lastError });
+      await finish({ status: "gave_up", lastError }, { status: "gave_up", motiu: lastError });
       throw new Error(`L'API continua saturada després de ${attempts} intents; es tornarà a provar demà. ${lastError}`);
     }
-    await saveState({ status: "retry_scheduled", lastError, nextRetryAt });
-    console.log(`${lastError}. Intent ${attempts}: es reprograma per a les ${nextRetryAt.toISOString()}.`);
+    await finish({ status: "retry_scheduled", lastError, nextRetryAt }, { status: "retry_scheduled", motiu: lastError, nextRetryAt });
     return { status: "retry_scheduled", intents: attempts, proper_intent: nextRetryAt.toISOString(), motiu: lastError };
   }
 
-  await saveState({ status: "success" });
+  await finish({ status: "success" }, { status: result.status });
   return Object.assign({ intents: attempts }, result);
 };

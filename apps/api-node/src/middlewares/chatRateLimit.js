@@ -32,3 +32,8 @@ export async function consumeEventMessageQuota(userId) {
   const { totalHits } = await eventMessageStore.increment(String(userId));
   return totalHits <= EVENT_MESSAGE_LIMIT;
 }
+
+// Enllaços compartits (#341): crear-ne un és barat, però cada un ocupa un document per sempre.
+export const SHARE_LINK_LIMIT = 10;
+export const SHARE_LINK_RATE_LIMITED_MESSAGE = 'Has creat massa enllaços en poc temps; torna-ho a provar més tard';
+export const shareLinkRateLimiter = messageRateLimiter(SHARE_LINK_LIMIT, undefined, SHARE_LINK_RATE_LIMITED_MESSAGE);
