@@ -550,6 +550,8 @@ it('esborra les dades dependents i conserva les d’un altre compte', async () =
   const otherLink = await ShareLink.create({ code: 'ZyXwVu6543', eventIds: [eventId], createdBy: other });
   const room = await Room.create({ eventId });
   const neighbor = await RoomMessage.create({ xatId: room._id, senderId: other, text: 'Es conserva' });
+  const removedAt = new Date('2026-10-01T10:00:00Z');
+  const removed = await RoomMessage.create({ xatId: room._id, senderId: userId, deletedAt: removedAt });
   const own = await RoomMessage.create({ xatId: room._id, senderId: userId, text: 'Soc aquí' });
   for (const id of [userId, other]) {
     await DeviceToken.create({ userId: id, token: id, platform: 'android', sessionJti: id, lastSeenAt: new Date() });
@@ -568,7 +570,16 @@ it('esborra les dades dependents i conserva les d’un altre compte', async () =
   const deleted = await RoomMessage.findById(own._id).lean();
   expect(deleted.deletedAt).toBeInstanceOf(Date);
   expect(deleted.text).toBeUndefined();
-  const page = await listEventMessages(eventId, { limit: 5, before: own._id });
+  expect(await RoomMessage.countDocuments({ senderId: userId })).toBe(0);
+  expect((await RoomMessage.findById(removed._id)).deletedAt).toEqual(removedAt);
+  await (await RoomMessage.findById(own._id)).validate();
+  const history = await listEventMessages(eventId, { limit: 5 });
+  expect(history.items).toHaveLength(3);
+  for (const item of history.items.slice(1)) {
+    expect(item.sender).toEqual({ id: '000000000000000000000000', username: null, avatarUrl: null });
+    expect(item.text).toBeNull();
+  }
+  const page = await listEventMessages(eventId, { limit: 5, before: removed._id });
   expect(page.items).toEqual([expect.objectContaining({ id: String(neighbor._id), text: 'Es conserva', deletedAt: null })]);
   for (const model of [DeviceToken, EventReminder]) {
     expect(await model.countDocuments({ userId })).toBe(0);
@@ -589,4 +600,35 @@ it('esborra les dades dependents i conserva les d’un altre compte', async () =
   expect(await Interaction.countDocuments({ userId: other })).toBe(1);
   expect((await auth(request(app).get('/users/me'), a.token)).status).toBe(401);
   expect((await auth(request(app).get('/users/me'), b.token)).status).toBe(200);
+});
+
+it('redacts both moderation roles on deletion without unblocking users or touching unrelated history', async () => {
+  const { default: Log } = await import('../../src/models/AccioModeracio.js');
+  const a = (await register('former@example.cat')).body;
+  const b = (await register('remaining@example.cat')).body;
+  const id = a.user.id;
+  const other = b.user.id;
+  const third = new mongoose.Types.ObjectId();
+  const at = new Date('2026-11-02T10:00:00Z');
+  const details = { at, reason: 'private text' };
+  const [sent, received, unrelated] = await Log.create([
+    { ...details, action: 'block', admin: id, user: other },
+    { ...details, action: 'warning', admin: other, user: id },
+    { ...details, action: 'unblock', admin: other, user: third },
+  ]);
+  await User.updateOne({ _id: other }, { $set: { block: { ...details, by: id } } });
+  const remove = (password) => auth(request(app).delete('/users/me'), a.token).send({ password });
+  expect((await remove('incorrecta')).status).toBe(403);
+  expect((await Log.findById(sent._id)).reason).toBe(details.reason);
+  expect((await remove(PASSWORD)).status).toBe(204);
+  const marker = new mongoose.Types.ObjectId('000000000000000000000000');
+  expect(await Log.countDocuments({ $or: [{ admin: id }, { user: id }] })).toBe(0);
+  expect(await Log.findById(sent._id).lean()).toMatchObject({
+    action: 'block', at, admin: marker, user: sent.user, reason: 'Motiu retirat',
+  });
+  expect(await Log.findById(received._id).lean()).toMatchObject({
+    action: 'warning', at, admin: received.admin, user: marker, reason: 'Motiu retirat',
+  });
+  expect(await Log.findById(unrelated._id).lean()).toMatchObject(unrelated.toObject());
+  expect((await User.findById(other).lean()).block).toMatchObject({ at, by: marker, reason: 'Motiu retirat' });
 });

@@ -10,7 +10,19 @@ import MissatgeEsdeveniment from '../models/MissatgeEsdeveniment.js';
 import DeviceToken from '../models/DeviceToken.js';
 import EventReminder from '../models/EventReminder.js';
 import ShareLink from '../models/ShareLink.js';
+import AccioModeracio from '../models/AccioModeracio.js';
 import Warning from '../models/Warning.js';
+
+// The admin client requires string IDs and a reason. Keep the action, date
+// and other participant, without retaining a per-account pseudonym.
+async function detachModeration(userId) {
+  const deleted = '000000000000000000000000';
+  const reason = 'Motiu retirat';
+  await AccioModeracio.updateMany({ admin: userId }, { $set: { admin: deleted, reason } });
+  await AccioModeracio.updateMany({ user: userId }, { $set: { user: deleted, reason } });
+  // Removing the administrator must not unblock another account.
+  await User.updateMany({ 'block.by': userId }, { $set: { 'block.by': deleted, 'block.reason': reason } });
+}
 
 // Elimina primer les dades dependents. Si falla un pas, el mateix DELETE pot reprendre la neteja.
 async function removeData(userId) {
@@ -18,7 +30,9 @@ async function removeData(userId) {
   await MissatgeXatbot.deleteMany({ sessionId: { $in: conversations } });
   await SessioXatbot.deleteMany({ userId });
   await MissatgeEsdeveniment.updateMany({ senderId: userId, deletedAt: null },
-    { $set: { deletedAt: new Date() }, $unset: { text: 1 } });
+    { $set: { deletedAt: new Date() }, $unset: { text: 1, senderId: 1 } });
+  // Keep the original deletion time of messages removed before account closure.
+  await MissatgeEsdeveniment.updateMany({ senderId: userId }, { $unset: { senderId: 1, text: 1 } });
   await DeviceToken.deleteMany({ userId });
   await EventReminder.deleteMany({ userId });
   await Interaction.deleteMany({ userId });
@@ -26,6 +40,7 @@ async function removeData(userId) {
   await Warning.deleteMany({ recipient: userId });
   await Warning.updateMany({ sender: userId }, { $unset: { sender: 1 } });
   await ShareLink.updateMany({ createdBy: userId }, { $unset: { createdBy: 1 } });
+  await detachModeration(userId);
   await Session.deleteMany({ userId });
   await User.deleteOne({ _id: userId });
 }
