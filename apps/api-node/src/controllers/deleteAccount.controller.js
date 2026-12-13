@@ -18,7 +18,9 @@ async function removeData(userId) {
   await MissatgeXatbot.deleteMany({ sessionId: { $in: conversations } });
   await SessioXatbot.deleteMany({ userId });
   await MissatgeEsdeveniment.updateMany({ senderId: userId, deletedAt: null },
-    { $set: { deletedAt: new Date() }, $unset: { text: 1 } });
+    { $set: { deletedAt: new Date() }, $unset: { text: 1, senderId: 1 } });
+  // Keep the original deletion time of messages removed before account closure.
+  await MissatgeEsdeveniment.updateMany({ senderId: userId }, { $unset: { senderId: 1, text: 1 } });
   await DeviceToken.deleteMany({ userId });
   await EventReminder.deleteMany({ userId });
   await Interaction.deleteMany({ userId });

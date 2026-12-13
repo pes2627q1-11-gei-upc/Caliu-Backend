@@ -1096,7 +1096,7 @@ paths:
         '409': { description: Nom d’usuari ocupat }
     delete:
       summary: Elimina el compte i les dades associades
-      description: Els missatges propis de sala conserven la posició a l’historial sense text. Els avisos enviats a altres persones es conserven sense emissor.
+      description: Els missatges propis de sala conserven la posició a l’historial sense text ni referència al compte. Els avisos enviats a altres persones es conserven sense emissor.
       requestBody:
         required: true
         content:
@@ -1653,7 +1653,7 @@ paths:
         - Cada pàgina va en ordre cronològic (del més antic al més nou), a punt per mostrar.
         - Per carregar-ne més d'anteriors (en pujar al xat), es torna a demanar amb `before=<nextCursor>`.
           `nextCursor` és null quan ja no n'hi ha més. Els missatges nous no desplacen les pàgines anteriors.
-        - L'emissor porta el perfil públic actual; si ha esborrat el compte, `username` i `avatarUrl` són null.
+        - L'emissor porta el perfil públic actual; si ha esborrat el compte, `sender.id` és el marcador comú `000000000000000000000000` i `username` i `avatarUrl` són null.
         - Els missatges nous arriben pel WebSocket (`/ws`), no cal tornar a consultar aquest endpoint.
       security: [{ bearerAuth: [] }]
       parameters:

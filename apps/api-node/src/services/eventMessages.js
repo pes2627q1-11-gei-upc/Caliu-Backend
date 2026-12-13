@@ -68,12 +68,12 @@ export async function listEventMessages(eventId, { limit, before }) {
     .sort({ createdAt: -1, _id: -1 }).limit(limit + 1).select('senderId text createdAt deletedAt').lean();
   const hasMore = page.length > limit;
   const messages = page.slice(0, limit).reverse();
-  // Perfil actual de cada emissor (pot haver canviat el nom o l'avatar). D'un compte esborrat, només l'id.
-  const senderIds = [...new Set(messages.map(({ senderId }) => String(senderId)))];
+  // Detached messages share a placeholder sender in the API, never a profile lookup.
+  const senderIds = [...new Set(messages.filter((doc) => doc.senderId).map(({ senderId }) => String(senderId)))];
   const users = await User.find({ _id: { $in: senderIds } }).select('username avatarUrl').lean();
   const profiles = new Map(users.map((user) => [String(user._id), senderProfile(user)]));
   const items = messages.map((doc) => toApiMessage(doc, eventId,
-    profiles.get(String(doc.senderId)) ?? senderProfile({ _id: doc.senderId })));
+    profiles.get(String(doc.senderId)) ?? senderProfile({ _id: doc.senderId ?? '000000000000000000000000' })));
   return { items, nextCursor: hasMore ? items[0].id : null };
 }
 

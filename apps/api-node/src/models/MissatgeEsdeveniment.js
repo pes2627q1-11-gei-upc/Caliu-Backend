@@ -9,7 +9,7 @@ const { Schema } = mongoose;
 const missatgeEsdevenimentSchema = new Schema(
   {
     xatId: { type: Schema.Types.ObjectId, ref: 'XatEsdeveniment', required: true },
-    senderId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    senderId: { type: Schema.Types.ObjectId, ref: 'User', required() { return !this.deletedAt; } },
     text: {
       type: String,
       required() { return !this.deletedAt; },

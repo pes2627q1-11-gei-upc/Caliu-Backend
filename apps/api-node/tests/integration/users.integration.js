@@ -550,6 +550,8 @@ it('esborra les dades dependents i conserva les d’un altre compte', async () =
   const otherLink = await ShareLink.create({ code: 'ZyXwVu6543', eventIds: [eventId], createdBy: other });
   const room = await Room.create({ eventId });
   const neighbor = await RoomMessage.create({ xatId: room._id, senderId: other, text: 'Es conserva' });
+  const removedAt = new Date('2026-10-01T10:00:00Z');
+  const removed = await RoomMessage.create({ xatId: room._id, senderId: userId, deletedAt: removedAt });
   const own = await RoomMessage.create({ xatId: room._id, senderId: userId, text: 'Soc aquí' });
   for (const id of [userId, other]) {
     await DeviceToken.create({ userId: id, token: id, platform: 'android', sessionJti: id, lastSeenAt: new Date() });
@@ -568,7 +570,16 @@ it('esborra les dades dependents i conserva les d’un altre compte', async () =
   const deleted = await RoomMessage.findById(own._id).lean();
   expect(deleted.deletedAt).toBeInstanceOf(Date);
   expect(deleted.text).toBeUndefined();
-  const page = await listEventMessages(eventId, { limit: 5, before: own._id });
+  expect(await RoomMessage.countDocuments({ senderId: userId })).toBe(0);
+  expect((await RoomMessage.findById(removed._id)).deletedAt).toEqual(removedAt);
+  await (await RoomMessage.findById(own._id)).validate();
+  const history = await listEventMessages(eventId, { limit: 5 });
+  expect(history.items).toHaveLength(3);
+  for (const item of history.items.slice(1)) {
+    expect(item.sender).toEqual({ id: '000000000000000000000000', username: null, avatarUrl: null });
+    expect(item.text).toBeNull();
+  }
+  const page = await listEventMessages(eventId, { limit: 5, before: removed._id });
   expect(page.items).toEqual([expect.objectContaining({ id: String(neighbor._id), text: 'Es conserva', deletedAt: null })]);
   for (const model of [DeviceToken, EventReminder]) {
     expect(await model.countDocuments({ userId })).toBe(0);
