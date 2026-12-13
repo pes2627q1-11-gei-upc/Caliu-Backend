@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import Session from '../models/Session.js';
 import User from '../models/User.js';
 import { normalizeEmail, validateFields, validatePassword } from '../domain/userValidation.js';
-import { sendResetCode } from '../services/resetEmail.js';
+import { resetEmailConfigured, sendResetCode } from '../services/resetEmail.js';
 
 const digest = (token) => createHash('sha256').update(token).digest('hex');
 
@@ -11,7 +11,7 @@ export async function forgotPassword(req, res, next) {
   try {
     validateFields(req.body, ['email']);
     const email = normalizeEmail(req.body.email);
-    if (!process.env.RESEND_API_KEY || !process.env.RESET_EMAIL_FROM) {
+    if (!resetEmailConfigured()) {
       return res.status(503).json({ error: 'Servei de recuperació no disponible' });
     }
     const token = randomBytes(24).toString('hex');

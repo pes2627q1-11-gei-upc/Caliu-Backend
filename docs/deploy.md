@@ -30,6 +30,36 @@ URL actual: **https://caliu-api.onrender.com**
 
 Quan es publiqui Swagger UI, actualitzeu aquests tres camps alhora a **Settings → Build & Deploy**. El context a l’arrel permet incloure `docs/openapi.yaml` a la imatge. Seleccioneu Render a `/api-docs/` i executeu `GET /health` per comprovar el desplegament.
 
+### Recuperació de contrasenya amb Gmail API (HU #57)
+
+El backend envia els codis des d’una única bústia autoritzada. El projecte de correu és `caliu-email-service`. El client de [login amb Google](google-login.md) és independent i utilitza `GOOGLE_WEB_CLIENT_ID`.
+
+#### Autoritzar la bústia
+
+1. A [Google Cloud](https://console.cloud.google.com/apis/library/gmail.googleapis.com?project=caliu-email-service), habiliteu Gmail API. A Google Auth Platform, manteniu el públic **Intern** de la UPC. La bústia que autoritza l’enviament ha de pertànyer a l’organització.
+2. A **Accés a les dades**, seleccioneu i deseu només `https://www.googleapis.com/auth/gmail.send`. A **Clients**, utilitzeu el client web del backend o creeu-ne un si encara no existeix. Afegiu `https://developers.google.com/oauthplayground` com a URI de redirecció autoritzat.
+3. A [OAuth Playground](https://developers.google.com/oauthplayground/), obriu l’engranatge. Seleccioneu **Server-side**, **Offline** i **Consent**. Marqueu **Use your own OAuth credentials** i introduïu l’ID i el secret del client de correu.
+4. Al pas 1, introduïu el permís complet de l’apartat 2 i premeu **Authorize APIs** amb la bústia emissora. Al pas 2, premeu **Exchange authorization code for tokens** i conserveu el **Refresh token**. El backend renova l’access token automàticament.
+
+#### Configurar Render
+
+Al servei de l’API Node, deseu aquestes variables a **Environment** i redesplegueu la versió que inclou la PR #165.
+
+| Variable | Valor |
+|---|---|
+| `GMAIL_CLIENT_ID` | ID del client OAuth web de correu |
+| `GMAIL_CLIENT_SECRET` | Secret del mateix client |
+| `GMAIL_REFRESH_TOKEN` | Refresh token de la bústia emissora |
+| `RESET_EMAIL_FROM` | Adreça de la bústia autoritzada |
+
+Manteniu el secret i els tokens fora de Git, Flutter, captures i registres. Amb les tres variables de Gmail i el remitent configurats, Gmail té prioritat. Si l’enviament falla, el backend no reenvia el codi per Resend.
+
+#### Validar i renovar
+
+- Amb un compte de prova de Caliu amb contrasenya i una altra bústia, demaneu un codi a `POST /auth/forgot-password` amb `email`. El `202` confirma la recepció de la petició. Comproveu que arriba el correu. Un `503` indica que falta configuració.
+- Abans de 30 minuts, envieu `token` i `password` a `POST /auth/reset-password`. Espereu `204`, verifiqueu que només funciona la contrasenya nova i que reutilitzar el codi retorna `400`. Després activeu `PASSWORD_RESET=true` i recompileu el frontend.
+- Si Render registra «Error enviant el correu de recuperació», reviseu les credencials i l’autorització de la bústia. Si el token s’ha revocat, repetiu els passos 3 i 4, actualitzeu Render i torneu a provar l’enviament. La [regla dels set dies](https://developers.google.com/identity/protocols/oauth2#expiration) per a `gmail.send` s’aplica a públic extern en mode de proves. El projecte intern de la UPC queda fora d’aquesta regla.
+
 ### Restricció de la clau de Google Maps
 
 La clau de Maps no es configura ni s'utilitza en aquest backend: la web Flutter
