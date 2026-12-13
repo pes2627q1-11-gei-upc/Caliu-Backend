@@ -23,6 +23,21 @@ const openApiPath = fileURLToPath(new URL('../../../docs/openapi.yaml', import.m
 
 // CORS abans de tot (inclòs /health): el preflight OPTIONS ha de respondre sense passar per auth.
 app.use(createCors());
+
+app.get('/.well-known/assetlinks.json', (_req, res) => {
+  const sha256 = process.env.ANDROID_CERT_SHA256?.trim().toUpperCase();
+  if (!sha256 || !/^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/.test(sha256)) {
+    return res.status(404).json([]);
+  }
+  return res.json([{
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: {
+      namespace: 'android_app',
+      package_name: 'com.example.caliu',
+      sha256_cert_fingerprints: [sha256],
+    },
+  }]);
+});
 app.use(express.json());
 
 app.get('/health', (_req, res) => {
