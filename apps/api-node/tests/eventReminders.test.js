@@ -141,8 +141,9 @@ describe('#271 tasca programada sendDueReminders', () => {
     };
     reminders = new Set();
     jest.spyOn(Event, 'find').mockImplementation(() => chain(events));
-    jest.spyOn(Interaction, 'find').mockImplementation(({ eventId: { $in: ids }, type }) =>
-      chain(interactions.filter((row) => row.type === type && ids.includes(String(row.eventId)))));
+    jest.spyOn(Interaction, 'find').mockImplementation(({ eventId: { $in: ids }, type, notificacionsActives }) =>
+      chain(interactions.filter((row) => row.type === type && ids.includes(String(row.eventId))
+        && (notificacionsActives === undefined || row.notificacionsActives === notificacionsActives))));
     // Com MongoDB: només exclou qui ha desactivat el recordatori si la consulta ho demana.
     jest.spyOn(User, 'find').mockImplementation(({ _id: { $in: ids }, ...filter }) => chain(ids.map((id) => users[id])
       .filter((user) => user && (filter['settings.eventReminders']?.$ne !== false || user.settings?.eventReminders !== false))));
@@ -159,6 +160,21 @@ describe('#271 tasca programada sendDueReminders', () => {
     jest.spyOn(console, 'log').mockImplementation(() => {});
   });
   afterEach(() => jest.restoreAllMocks());
+
+  it('skips only the muted pair and allows reactivation before the deadline', async () => {
+    const favorite = { userId: ANNA, eventId: CONCERT, type: 'favorite', notificacionsActives: false };
+    interactions.push(favorite,
+      { userId: BEN, eventId: NIGHT, type: 'favorite', notificacionsActives: false },
+      { userId: BEN, eventId: CONCERT, type: 'favorite', notificacionsActives: true },
+    );
+    await run(NOW);
+    expect([...reminders]).toEqual([`${BEN}:${CONCERT}`]);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith([BEN], expect.anything());
+    favorite.notificacionsActives = true;
+    await run(NOW);
+    expect(send).toHaveBeenLastCalledWith([ANNA], expect.anything());
+  });
 
   it('envia el recordatori a qui hi va, en el seu idioma, i no a qui l’ha desactivat', async () => {
     await expect(run(NOW)).resolves.toEqual(counts({ events: 1, reserved: 2, delivered: 2 }));
