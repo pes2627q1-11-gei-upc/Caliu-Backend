@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import Session from '../src/models/Session.js';
 import SessioXatbot from '../src/models/SessioXatbot.js';
 import MissatgeXatbot from '../src/models/MissatgeXatbot.js';
+import Event from '../src/models/Event.js';
 import User from '../src/models/User.js';
 import { chatRateLimiter, chatSessionRateLimiter } from '../src/middlewares/chatRateLimit.js';
 import { httpError } from '../src/domain/httpError.js';
@@ -17,6 +18,9 @@ const SECRET = 'caliu-test-only-secret-with-at-least-32-bytes';
 const USER_ID = '64b7f0c2a1b2c3d4e5f60718';
 const OTHER_USER_ID = '64b7f0c2a1b2c3d4e5f60719';
 const CHAT_SESSION_ID = '64b7f0c2a1b2c3d4e5f60720';
+const EVENT_A = '6710f1c2a1b2c3d4e5f6a001';
+const EVENT_B = '6710f1c2a1b2c3d4e5f6a002';
+const EVENT_GONE = '6710f1c2a1b2c3d4e5f6a003';
 const originalSecret = process.env.JWT_SECRET;
 const originalTtl = process.env.JWT_TTL_SECONDS;
 let token;
@@ -105,10 +109,12 @@ describe('POST /chat/messages', () => {
       token: token,
       body: { message: 'plans per avui?', history: [] },
     });
+    // 'event-1' no és un id d'esdeveniment vàlid: no es desa (#390).
     expect(MissatgeXatbot.create).toHaveBeenNthCalledWith(2, {
       sessionId: CHAT_SESSION_ID,
       role: 'assistant',
       content: 'Et recomano un concert.',
+      type: 'text',
     });
   });
 
@@ -129,6 +135,8 @@ describe('POST /chat/messages', () => {
       sessionId: CHAT_SESSION_ID,
       role: 'assistant',
       content: 'Aquí tens un itinerari…',
+      type: 'plan',
+      plan,
     });
   });
 
@@ -142,6 +150,62 @@ describe('POST /chat/messages', () => {
     const res = await auth(request(app).post('/chat/messages').send({ message: 'itinerari' }));
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ sessionId: CHAT_SESSION_ID, type: 'text', reply: 'Text', events: [], filters: null });
+    expect(MissatgeXatbot.create).toHaveBeenNthCalledWith(2, {
+      sessionId: CHAT_SESSION_ID, role: 'assistant', content: 'Text', type: 'text',
+    });
+  });
+
+  it('#390 desa amb la resposta els ids dels esdeveniments, en ordre, i els filtres', async () => {
+    const filters = { municipality: 'Girona', categories: ['musica'] };
+    proxyToPython.mockResolvedValueOnce({
+      type: 'text',
+      reply: 'Et recomano dos concerts.',
+      events: [
+        { id: EVENT_B, title: 'Concert B' },
+        { id: 'no-es-un-id', title: 'Sense id vàlid' },
+        { title: 'Sense id' },
+        { id: EVENT_A.toUpperCase(), title: 'Concert A' },
+        { id: EVENT_B, title: 'Concert B repetit' },
+      ],
+      filters,
+    });
+
+    const res = await auth(request(app).post('/chat/messages').send({ message: 'concerts a Girona' }));
+
+    expect(res.status).toBe(200);
+    expect(MissatgeXatbot.create).toHaveBeenNthCalledWith(2, {
+      sessionId: CHAT_SESSION_ID,
+      role: 'assistant',
+      content: 'Et recomano dos concerts.',
+      type: 'text',
+      eventIds: [EVENT_B, EVENT_A],
+      filters,
+    });
+  });
+
+  it('#390 no desa més de 10 esdeveniments encara que Python en retorni més', async () => {
+    const ids = Array.from({ length: 12 }, (_, index) => `6710f1c2a1b2c3d4e5f6b${String(index).padStart(3, '0')}`);
+    proxyToPython.mockResolvedValueOnce({ reply: 'Molts plans.', events: ids.map((id) => ({ id })) });
+
+    await auth(request(app).post('/chat/messages').send({ message: 'plans' }));
+
+    expect(MissatgeXatbot.create.mock.calls[1][0].eventIds).toEqual(ids.slice(0, 10));
+  });
+
+  it('#390 l\'historial que s\'envia a Python continua sent només role i content', async () => {
+    jest.spyOn(MissatgeXatbot, 'find').mockReturnValue({
+      sort: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockResolvedValue([{
+        role: 'assistant', content: 'Et recomano un concert.', type: 'plan', eventIds: [EVENT_A], filters: {}, plan: {},
+      }]),
+    });
+
+    await auth(request(app).post('/chat/messages').send({ message: 'i demà?', sessionId: CHAT_SESSION_ID }));
+
+    expect(proxyToPython.mock.calls[0][0].body.history).toEqual([
+      { role: 'assistant', content: 'Et recomano un concert.' },
+    ]);
   });
 
   it('returns the fallback answer without storing it, so the message can be sent again (#142)', async () => {
@@ -533,18 +597,184 @@ describe('historial del xat (#163)', () => {
         { _id: 'm2', role: 'assistant', content: 'Et recomano un concert.', createdAt: new Date('2026-11-23T10:00:01.000Z') },
       ]);
       const find = jest.spyOn(MissatgeXatbot, 'find').mockReturnValue(messages);
+      const findEvents = jest.spyOn(Event, 'find');
 
       const res = await auth(request(app).get(path));
 
       expect(res.status).toBe(200);
+      // Cap missatge té esdeveniments: no cal llegir-ne cap.
+      expect(findEvents).not.toHaveBeenCalled();
       expect(exists).toHaveBeenCalledWith({ _id: CHAT_SESSION_ID, userId: USER_ID });
       expect(find).toHaveBeenCalledWith({ sessionId: CHAT_SESSION_ID });
       expect(messages.sort).toHaveBeenCalledWith({ createdAt: 1, _id: 1 });
       expect(res.body).toEqual({
         items: [
           { id: 'm1', role: 'user', content: 'plans per avui?', createdAt: '2026-11-23T10:00:00.000Z' },
-          { id: 'm2', role: 'assistant', content: 'Et recomano un concert.', createdAt: '2026-11-23T10:00:01.000Z' },
+          // Missatge anterior al #390: text, sense esdeveniments ni filtres.
+          {
+            id: 'm2',
+            role: 'assistant',
+            content: 'Et recomano un concert.',
+            createdAt: '2026-11-23T10:00:01.000Z',
+            type: 'text',
+            events: [],
+            filters: null,
+          },
         ],
+      });
+    });
+
+    describe('#390 respostes amb esdeveniments, filtres i itinerari', () => {
+      const eventDoc = (id, title, extra = {}) => ({
+        _id: id,
+        title,
+        startDate: new Date('2026-11-23T18:00:00.000Z'),
+        endDate: new Date('2026-11-23T20:00:00.000Z'),
+        municipality: 'Girona',
+        categories: ['musica'],
+        images: [],
+        ...extra,
+      });
+
+      it('recupera amb el GET els mateixos esdeveniments (ids i ordre), filtres i pla que el POST', async () => {
+        const filters = { municipality: 'Girona', categories: ['musica'] };
+        const plan = { date: '2026-11-24', steps: [{ order: 1, id: EVENT_A, title: 'Concert A' }] };
+        const stored = [];
+        jest.spyOn(MissatgeXatbot, 'create').mockImplementation(async (values) => {
+          stored.push({ _id: `m${stored.length + 1}`, createdAt: new Date('2026-11-23T10:00:00.000Z'), ...values });
+          return values;
+        });
+        proxyToPython
+          .mockResolvedValueOnce({
+            type: 'text',
+            reply: 'Et recomano Concert B i Concert A.',
+            events: [{ id: EVENT_B, title: 'Concert B' }, { id: EVENT_A, title: 'Concert A' }],
+            filters,
+          })
+          .mockResolvedValueOnce({ type: 'plan', reply: 'Aquí tens un itinerari…', events: [], plan, filters: null });
+
+        const text = await auth(request(app).post('/chat/messages').send({ message: 'concerts a Girona' }));
+        const itinerary = await auth(request(app).post('/chat/messages')
+          .send({ message: 'fes-me un itinerari per demà', sessionId: CHAT_SESSION_ID }));
+        expect(text.status).toBe(200);
+        expect(itinerary.status).toBe(200);
+
+        jest.spyOn(SessioXatbot, 'exists').mockResolvedValue({ _id: CHAT_SESSION_ID });
+        const messages = query(stored);
+        jest.spyOn(MissatgeXatbot, 'find').mockReturnValue(messages);
+        // MongoDB no garanteix l'ordre de $in: l'ordre ha de sortir dels ids desats.
+        const events = query([eventDoc(EVENT_A, 'Concert A', { price: 0 }), eventDoc(EVENT_B, 'Concert B')]);
+        const findEvents = jest.spyOn(Event, 'find').mockReturnValue(events);
+
+        const res = await auth(request(app).get(path));
+
+        expect(res.status).toBe(200);
+        expect(messages.select).toHaveBeenCalledWith('role content createdAt type eventIds filters plan');
+        expect(findEvents).toHaveBeenCalledWith({ _id: { $in: [EVENT_B, EVENT_A] } });
+        expect(events.select).toHaveBeenCalledWith(
+          'title description startDate endDate schedule venue address municipality comarca categories tags price url code location images',
+        );
+        const [, textAnswer, , planAnswer] = res.body.items;
+        expect(textAnswer).toEqual({
+          id: 'm2',
+          role: 'assistant',
+          content: 'Et recomano Concert B i Concert A.',
+          createdAt: '2026-11-23T10:00:00.000Z',
+          type: 'text',
+          events: [
+            {
+              id: EVENT_B,
+              title: 'Concert B',
+              startDate: '2026-11-23T18:00:00.000Z',
+              endDate: '2026-11-23T20:00:00.000Z',
+              municipality: 'Girona',
+              categories: ['musica'],
+              images: [],
+            },
+            {
+              id: EVENT_A,
+              title: 'Concert A',
+              startDate: '2026-11-23T18:00:00.000Z',
+              endDate: '2026-11-23T20:00:00.000Z',
+              municipality: 'Girona',
+              categories: ['musica'],
+              images: [],
+              price: 0,
+            },
+          ],
+          filters,
+        });
+        expect(textAnswer.events.map(({ id }) => id)).toEqual(text.body.events.map(({ id }) => id));
+        expect(planAnswer).toMatchObject({ role: 'assistant', type: 'plan', events: [], filters: null, plan });
+        expect(planAnswer.plan).toEqual(itinerary.body.plan);
+        // Els missatges de l'usuari no canvien.
+        expect(res.body.items[0]).toEqual({
+          id: 'm1', role: 'user', content: 'concerts a Girona', createdAt: '2026-11-23T10:00:00.000Z',
+        });
+      });
+
+      it('omet els esdeveniments que ja no existeixen sense trencar la resposta', async () => {
+        jest.spyOn(SessioXatbot, 'exists').mockResolvedValue({ _id: CHAT_SESSION_ID });
+        jest.spyOn(MissatgeXatbot, 'find').mockReturnValue(query([
+          {
+            _id: 'm1',
+            role: 'assistant',
+            content: 'Et recomano dos concerts.',
+            createdAt: new Date('2026-11-23T10:00:00.000Z'),
+            type: 'text',
+            eventIds: [EVENT_GONE, EVENT_A],
+          },
+          {
+            _id: 'm2',
+            role: 'assistant',
+            content: 'Només en quedava un.',
+            createdAt: new Date('2026-11-23T10:01:00.000Z'),
+            type: 'text',
+            eventIds: [EVENT_GONE],
+          },
+        ]));
+        const findEvents = jest.spyOn(Event, 'find').mockReturnValue(query([eventDoc(EVENT_A, 'Concert A')]));
+
+        const res = await auth(request(app).get(path));
+
+        expect(res.status).toBe(200);
+        // Una sola consulta i cap id repetit, encara que surti a diversos missatges.
+        expect(findEvents).toHaveBeenCalledTimes(1);
+        expect(findEvents).toHaveBeenCalledWith({ _id: { $in: [EVENT_GONE, EVENT_A] } });
+        expect(res.body.items.map(({ events }) => events.map(({ id }) => id))).toEqual([[EVENT_A], []]);
+        expect(res.body.items[1]).toMatchObject({ type: 'text', filters: null });
+      });
+
+      it('retorna com a text un pla desat sense dades', async () => {
+        jest.spyOn(SessioXatbot, 'exists').mockResolvedValue({ _id: CHAT_SESSION_ID });
+        jest.spyOn(MissatgeXatbot, 'find').mockReturnValue(query([
+          { _id: 'm1', role: 'assistant', content: 'Itinerari', createdAt: new Date('2026-11-23T10:00:00.000Z'), type: 'plan' },
+        ]));
+
+        const res = await auth(request(app).get(path));
+
+        expect(res.status).toBe(200);
+        expect(res.body.items[0]).toEqual({
+          id: 'm1', role: 'assistant', content: 'Itinerari', createdAt: '2026-11-23T10:00:00.000Z',
+          type: 'text', events: [], filters: null,
+        });
+      });
+
+      it('respon 500 sense detalls interns si no es poden llegir els esdeveniments', async () => {
+        jest.spyOn(SessioXatbot, 'exists').mockResolvedValue({ _id: CHAT_SESSION_ID });
+        jest.spyOn(MissatgeXatbot, 'find').mockReturnValue(query([
+          { _id: 'm1', role: 'assistant', content: 'Concert', createdAt: new Date(), type: 'text', eventIds: [EVENT_A] },
+        ]));
+        jest.spyOn(Event, 'find').mockReturnValue({
+          select: jest.fn().mockReturnThis(),
+          lean: jest.fn().mockRejectedValue(new Error('mongodb://user:secret@host')),
+        });
+        jest.spyOn(console, 'error').mockImplementation(() => {});
+
+        const res = await auth(request(app).get(path));
+
+        expect(res.status).toBe(500);
+        expect(res.body).toEqual({ error: 'Error intern del servidor' });
       });
     });
 

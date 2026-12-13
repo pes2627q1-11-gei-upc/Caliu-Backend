@@ -842,6 +842,13 @@ paths:
         Missatges d'una sessió de l'usuari autenticat (#163, HU #48), en ordre cronològic. Només hi ha els
         missatges desats: les respostes `fallback` no es desen. Una sessió d'una altra persona respon igual que
         una d'inexistent (404). No compta per al límit de peticions del xat.
+
+        Les respostes de l'assistent (#390) porten també `type`, `events`, `filters` i, si és un itinerari,
+        `plan`, en el mateix format que `POST /chat/messages`, perquè l'app les mostri igual en reobrir la
+        conversa. Les targetes es tornen a llegir dels esdeveniments actuals, en l'ordre de la resposta: si un
+        esdeveniment ja no existeix, no hi surt. Les respostes desades abans del #390 es retornen com a `text`,
+        amb `events` buit i `filters` null. Els missatges de l'usuari només porten `id`, `role`, `content` i
+        `createdAt`.
       security:
         - bearerAuth: []
       parameters:
@@ -865,10 +872,24 @@ paths:
                         role: { type: string, enum: [user, assistant] }
                         content: { type: string }
                         createdAt: { type: string, format: date-time }
+                        type: { type: string, enum: [text, plan], description: "Només als missatges `assistant`" }
+                        events:
+                          type: array
+                          description: Només als missatges `assistant`. Targetes de la resposta, com a `POST /chat/messages`.
+                          items: { $ref: '#/components/schemas/Event' }
+                        filters: { $ref: '#/components/schemas/ChatFilters' }
+                        plan: { $ref: '#/components/schemas/ChatPlan' }
               example:
                 items:
                   - { id: "6710f1c2a1b2c3d4e5f60720", role: user, content: "plans per avui a Girona?", createdAt: "2026-11-23T09:05:10.000Z" }
-                  - { id: "6710f1c2a1b2c3d4e5f60721", role: assistant, content: "Et recomano el concert vermut de les 12:30.", createdAt: "2026-11-23T09:05:12.000Z" }
+                  - id: "6710f1c2a1b2c3d4e5f60721"
+                    role: assistant
+                    content: "Et recomano el Concert vermut de les 12:30."
+                    createdAt: "2026-11-23T09:05:12.000Z"
+                    type: text
+                    events:
+                      - { id: "6710f1c2a1b2c3d4e5f60719", title: "Concert vermut", startDate: "2026-11-23T11:30:00.000Z", endDate: "2026-11-23T12:30:00.000Z", municipality: "Girona", categories: [musica], price: 0 }
+                    filters: { from: "2026-11-23T00:00:00+01:00", to: "2026-11-23T23:59:59+01:00", timeOfDay: null, categories: [], audience: null, maxPrice: null, municipality: Girona }
         '400':
           description: L'identificador no és un ObjectId vàlid (`INVALID_SESSION_ID`).
           content:
@@ -943,56 +964,8 @@ paths:
                     type: array
                     description: Targetes clicables dels esdeveniments que esmenta la resposta (màxim 3). Buida a les respostes `plan`, perquè els passos ja porten les dades.
                     items: { $ref: '#/components/schemas/Event' }
-                  filters:
-                    type: object
-                    nullable: true
-                    description: |
-                      Filtres que el xatbot ha interpretat del missatge, perquè l'app els mostri.
-                      null si no n'ha interpretat cap o si l'extracció ha fallat. Demanar un itinerari
-                      no compta com a filtre: "fes-me un itinerari" sense data, lloc ni cap altre criteri
-                      dona null. Si hi ha altres filtres, `itinerary` és true quan s'ha demanat un itinerari.
-                    properties:
-                      from: { type: string, format: date-time, nullable: true }
-                      to: { type: string, format: date-time, nullable: true }
-                      timeOfDay: { type: string, nullable: true, example: tarda }
-                      categories: { type: array, items: { type: string } }
-                      audience: { type: string, nullable: true, example: infantil }
-                      maxPrice: { type: number, nullable: true, description: "0 = només gratuïts" }
-                      municipality: { type: string }
-                      comarca: { type: string }
-                      datePassed: { type: boolean }
-                      itinerary: { type: boolean, description: "L'usuari ha demanat un itinerari" }
-                  plan:
-                    type: object
-                    description: Només quan `type` és `plan`. Itinerari d'un sol dia.
-                    required: [date, steps]
-                    properties:
-                      date: { type: string, format: date, example: "2026-11-21" }
-                      steps:
-                        type: array
-                        minItems: 1
-                        items:
-                          type: object
-                          required: [order, id, title, start, end, venue, address, municipality, coordinates, distanceKm, travelMinutes, url]
-                          properties:
-                            order: { type: integer, minimum: 1 }
-                            id: { type: string, nullable: true, description: "Identificador de l'esdeveniment (GET /events/{id})" }
-                            title: { type: string }
-                            start: { type: string, format: date-time, description: "Inici del pas (hora local)" }
-                            end: { type: string, format: date-time, description: "Final del pas. En exposicions i fires, una visita d'1,5 h." }
-                            venue: { type: string }
-                            address: { type: string }
-                            municipality: { type: string }
-                            coordinates:
-                              type: array
-                              nullable: true
-                              items: { type: number }
-                              minItems: 2
-                              maxItems: 2
-                              description: "[longitud, latitud]; null si l'esdeveniment no en té"
-                            distanceKm: { type: number, nullable: true, description: "Distància des del pas anterior; null al primer pas o sense coordenades" }
-                            travelMinutes: { type: integer, nullable: true, description: "Desplaçament estimat des del pas anterior" }
-                            url: { type: string }
+                  filters: { $ref: '#/components/schemas/ChatFilters' }
+                  plan: { $ref: '#/components/schemas/ChatPlan' }
               example:
                 sessionId: "6710f1c2a1b2c3d4e5f60718"
                 type: plan
@@ -2715,6 +2688,56 @@ components:
         page: { type: integer, minimum: 1 }
         limit: { type: integer, minimum: 1, maximum: 50 }
         total: { type: integer, minimum: 0, description: "Total d'usuaris que coincideixen amb la cerca" }
+    ChatFilters:
+      type: object
+      nullable: true
+      description: |
+        Filtres que el xatbot ha interpretat del missatge, perquè l'app els mostri.
+        null si no n'ha interpretat cap o si l'extracció ha fallat. Demanar un itinerari
+        no compta com a filtre: "fes-me un itinerari" sense data, lloc ni cap altre criteri
+        dona null. Si hi ha altres filtres, `itinerary` és true quan s'ha demanat un itinerari.
+      properties:
+        from: { type: string, format: date-time, nullable: true }
+        to: { type: string, format: date-time, nullable: true }
+        timeOfDay: { type: string, nullable: true, example: tarda }
+        categories: { type: array, items: { type: string } }
+        audience: { type: string, nullable: true, example: infantil }
+        maxPrice: { type: number, nullable: true, description: "0 = només gratuïts" }
+        municipality: { type: string }
+        comarca: { type: string }
+        datePassed: { type: boolean }
+        itinerary: { type: boolean, description: "L'usuari ha demanat un itinerari" }
+    ChatPlan:
+      type: object
+      description: Només quan `type` és `plan`. Itinerari d'un sol dia.
+      required: [date, steps]
+      properties:
+        date: { type: string, format: date, example: "2026-11-21" }
+        steps:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [order, id, title, start, end, venue, address, municipality, coordinates, distanceKm, travelMinutes, url]
+            properties:
+              order: { type: integer, minimum: 1 }
+              id: { type: string, nullable: true, description: "Identificador de l'esdeveniment (GET /events/{id})" }
+              title: { type: string }
+              start: { type: string, format: date-time, description: "Inici del pas (hora local)" }
+              end: { type: string, format: date-time, description: "Final del pas. En exposicions i fires, una visita d'1,5 h." }
+              venue: { type: string }
+              address: { type: string }
+              municipality: { type: string }
+              coordinates:
+                type: array
+                nullable: true
+                items: { type: number }
+                minItems: 2
+                maxItems: 2
+                description: "[longitud, latitud]; null si l'esdeveniment no en té"
+              distanceKm: { type: number, nullable: true, description: "Distància des del pas anterior; null al primer pas o sense coordenades" }
+              travelMinutes: { type: integer, nullable: true, description: "Desplaçament estimat des del pas anterior" }
+              url: { type: string }
     ChatError:
       type: object
       description: |

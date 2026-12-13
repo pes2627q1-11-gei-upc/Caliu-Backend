@@ -1,8 +1,10 @@
 import mongoose from 'mongoose';
+import Event from '../models/Event.js';
 import MissatgeXatbot from '../models/MissatgeXatbot.js';
 import SessioXatbot, { SESSION_TITLE_LENGTH } from '../models/SessioXatbot.js';
 import { proxyToPython } from '../integrations/pythonService.js';
 import { httpError } from '../domain/httpError.js';
+import { CHAT_EVENT_FIELDS, historyEventIds, storedAnswer, toChatMessage } from '../domain/chatHistory.js';
 
 const MAX_MESSAGE_LENGTH = 500;
 const MAX_HISTORY_MESSAGES = 10;
@@ -83,7 +85,9 @@ export async function listChatSessions(req, res, next) {
 }
 
 // GET /chat/sessions/:id/messages (#163): missatges en ordre cronològic. Una sessió d'una altra persona
-// respon igual que una inexistent (404), sense revelar que existeix.
+// respon igual que una inexistent (404), sense revelar que existeix. Les respostes de l'assistent porten
+// les targetes, els filtres i l'itinerari com a POST /chat/messages (#390), llegint els esdeveniments
+// de tota la sessió amb una sola consulta.
 export async function listChatMessages(req, res, next) {
   const { id } = req.params;
   if (typeof id !== 'string' || !mongoose.isObjectIdOrHexString(id)) {
@@ -95,11 +99,14 @@ export async function listChatMessages(req, res, next) {
     if (!chatSession) return res.status(404).json({ error: 'Sessió de xat no trobada', code: 'SESSION_NOT_FOUND' });
     const messages = await MissatgeXatbot.find({ sessionId })
       .sort({ createdAt: 1, _id: 1 })
-      .select('role content createdAt')
+      .select('role content createdAt type eventIds filters plan')
       .lean();
-    return res.json({
-      items: messages.map(({ _id, role, content, createdAt }) => ({ id: String(_id), role, content, createdAt })),
-    });
+    const eventIds = historyEventIds(messages);
+    const events = eventIds.length
+      ? await Event.find({ _id: { $in: eventIds } }).select(CHAT_EVENT_FIELDS.join(' ')).lean()
+      : [];
+    const eventsById = new Map(events.map((event) => [String(event._id), event]));
+    return res.json({ items: messages.map((message) => toChatMessage(message, eventsById)) });
   } catch (err) {
     return next(err);
   }
@@ -147,6 +154,8 @@ export async function postChatMessage(req, res, next) {
     const filters = result.filters && typeof result.filters === 'object' && !Array.isArray(result.filters)
       ? result.filters
       : null;
+    // "plan" (#140): itinerari de passos per al widget de l'app. Si no és vàlid, es respon com a text.
+    const isPlan = result.type === 'plan' && Array.isArray(result.plan?.steps) && result.plan.steps.length > 0;
 
     // "fallback" (#142): Gemini no ha respost i Python dona una resposta alternativa. No es desa a
     // l'historial: si l'usuari torna a enviar el missatge, no queda duplicat. Si era una conversa nova,
@@ -165,12 +174,12 @@ export async function postChatMessage(req, res, next) {
         sessionId: chatSession._id,
         role: 'assistant',
         content: result.reply,
+        // #390: l'historial retorna la resposta amb les mateixes targetes, filtres i itinerari.
+        ...storedAnswer({ events, filters, plan: isPlan ? result.plan : null }),
       });
       await touchSession(chatSession._id, validated.message);
     }
 
-    // "plan" (#140): itinerari de passos per al widget de l'app. Si no és vàlid, es respon com a text.
-    const isPlan = result.type === 'plan' && Array.isArray(result.plan?.steps) && result.plan.steps.length > 0;
     let type = 'text';
     if (isPlan) type = 'plan';
     else if (isFallback) type = 'fallback';
