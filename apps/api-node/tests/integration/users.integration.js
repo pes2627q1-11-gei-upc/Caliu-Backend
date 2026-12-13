@@ -601,3 +601,34 @@ it('esborra les dades dependents i conserva les d’un altre compte', async () =
   expect((await auth(request(app).get('/users/me'), a.token)).status).toBe(401);
   expect((await auth(request(app).get('/users/me'), b.token)).status).toBe(200);
 });
+
+it('redacts both moderation roles on deletion without unblocking users or touching unrelated history', async () => {
+  const { default: Log } = await import('../../src/models/AccioModeracio.js');
+  const a = (await register('former@example.cat')).body;
+  const b = (await register('remaining@example.cat')).body;
+  const id = a.user.id;
+  const other = b.user.id;
+  const third = new mongoose.Types.ObjectId();
+  const at = new Date('2026-11-02T10:00:00Z');
+  const details = { at, reason: 'private text' };
+  const [sent, received, unrelated] = await Log.create([
+    { ...details, action: 'block', admin: id, user: other },
+    { ...details, action: 'warning', admin: other, user: id },
+    { ...details, action: 'unblock', admin: other, user: third },
+  ]);
+  await User.updateOne({ _id: other }, { $set: { block: { ...details, by: id } } });
+  const remove = (password) => auth(request(app).delete('/users/me'), a.token).send({ password });
+  expect((await remove('incorrecta')).status).toBe(403);
+  expect((await Log.findById(sent._id)).reason).toBe(details.reason);
+  expect((await remove(PASSWORD)).status).toBe(204);
+  const marker = new mongoose.Types.ObjectId('000000000000000000000000');
+  expect(await Log.countDocuments({ $or: [{ admin: id }, { user: id }] })).toBe(0);
+  expect(await Log.findById(sent._id).lean()).toMatchObject({
+    action: 'block', at, admin: marker, user: sent.user, reason: 'Motiu retirat',
+  });
+  expect(await Log.findById(received._id).lean()).toMatchObject({
+    action: 'warning', at, admin: received.admin, user: marker, reason: 'Motiu retirat',
+  });
+  expect(await Log.findById(unrelated._id).lean()).toMatchObject(unrelated.toObject());
+  expect((await User.findById(other).lean()).block).toMatchObject({ at, by: marker, reason: 'Motiu retirat' });
+});
