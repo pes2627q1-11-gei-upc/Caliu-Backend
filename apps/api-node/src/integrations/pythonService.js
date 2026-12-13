@@ -2,6 +2,8 @@ import { verifyAccessToken } from '../domain/auth.js';
 import { httpError } from '../domain/httpError.js';
 
 const DEFAULT_PYTHON_TIMEOUT_MS = 60_000;
+// Més curt que el timeout del xat: l'app espera 30 s com a màxim la resposta de /health/chatbot.
+const PYTHON_HEALTH_TIMEOUT_MS = 25_000;
 const MAX_PYTHON_TIMEOUT_MS = 300_000;
 
 function pythonTimeoutMs() {
@@ -45,6 +47,24 @@ const PYTHON_UNAVAILABLE = {
   CHATBOT_UNAVAILABLE: 'El servei de xatbot no està disponible',
   EVENTS_UNAVAILABLE: 'El servei d\'esdeveniments no està disponible',
 };
+
+// Comprova si el servei Python respon al seu /health. És la consulta que fa GET /health/chatbot:
+// l'app no ha de conèixer la URL de Python (que no té autenticació ni CORS), només si funciona.
+// Mai no llança: qualsevol error (configuració, xarxa, temps esgotat, resposta inesperada) és `false`.
+export async function checkPythonHealth() {
+  try {
+    const response = await fetch(pythonUrl('/health'), {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(PYTHON_HEALTH_TIMEOUT_MS),
+    });
+    if (!response.ok) return false;
+    const payload = JSON.parse(await response.text());
+    return payload?.status === 'ok';
+  } catch {
+    return false;
+  }
+}
 
 export async function proxyToPython({ path, method = 'POST', token, body } = {}) {
   // La crida ha d'anar darrere de requireAuth, que també comprova l'usuari i la sessió a MongoDB.

@@ -757,6 +757,34 @@ paths:
                   status: { type: string, example: ok }
                   service: { type: string, example: api-node }
 
+  /health/chatbot:
+    get:
+      summary: Comprova que el servei del xatbot (Python) respon
+      description: |
+        Node consulta el `/health` del servei Python (`PYTHON_SERVICE_URL`) i en retorna només l'estat,
+        així l'app no ha de conèixer la URL de Python. No cal autenticació. Si Python està adormit a
+        Render, la resposta pot trigar fins a 25 s.
+      responses:
+        '200':
+          description: El xatbot respon
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  service: { type: string, example: python-service }
+        '503':
+          description: El xatbot no respon, ha tardat massa o el servei no està configurat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: unavailable }
+                  service: { type: string, example: python-service }
+                  code: { type: string, example: CHATBOT_UNAVAILABLE }
+
   /chat/sessions:
     get:
       summary: Llista l'historial de converses amb el xatbot

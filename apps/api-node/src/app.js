@@ -12,6 +12,7 @@ import recommendationsRoutes from './routes/recommendations.routes.js';
 import adminRoutes from './routes/admin.routes.js';
 import shareLinksRoutes from './routes/shareLinks.routes.js';
 import { getSharePage } from './controllers/shareLinks.controller.js';
+import { checkPythonHealth } from './integrations/pythonService.js';
 import { errorHandler, notFound } from './middlewares/errorHandler.js';
 import { createCors } from './middlewares/cors.js';
 
@@ -27,6 +28,16 @@ app.use(express.json());
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', service: 'api-node' });
+});
+
+// Estat del xatbot per a la pantalla de perfil de l'app. Node fa la consulta a Python perquè
+// la URL del servei Python no surti mai de Render.
+app.get('/health/chatbot', noStore, async (_req, res) => {
+  if (await checkPythonHealth()) {
+    res.json({ status: 'ok', service: 'python-service' });
+    return;
+  }
+  res.status(503).json({ status: 'unavailable', service: 'python-service', code: 'CHATBOT_UNAVAILABLE' });
 });
 
 app.get('/achievements', noStore, requireAuth, listAchievements);
