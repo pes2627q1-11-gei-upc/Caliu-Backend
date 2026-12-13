@@ -26,6 +26,12 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run test:coverage
+      - run: npm run test:integration
+        env:
+          TEST_MONGO_URI: mongodb://127.0.0.1:27017/caliu_users_integration_test
+      - run: npm run test:messages:integration
+        env:
+          TEST_MONGO_URI: mongodb://127.0.0.1:27017/caliu_messages_integration_test
       - run: npm run test:translations:integration
         env:
           TEST_MONGO_URI: mongodb://127.0.0.1:27017/caliu_event_translations_test
