@@ -16,6 +16,13 @@ servers:
     description: API de Caliu a Render
 
 paths:
+  /auth/logout:
+    post:
+      summary: Tanca la sessió actual i en retira els dispositius de notificacions
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { description: Sessió tancada }
+        '401': { description: Sessió no vàlida }
   /auth/login:
     post:
       summary: Obre una sessió amb correu o nom d'usuari i contrasenya
@@ -1062,6 +1069,31 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
 
   /users/me:
+    patch:
+      summary: Canvia el nom d’usuari del compte autenticat
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [username]
+              properties:
+                username:
+                  type: string
+                  description: Entre 3 i 30 lletres, números, punts, guions o guions baixos després de normalitzar. Els noms reservats no s’admeten.
+                  example: usuari_caliu
+      responses:
+        '200':
+          description: Perfil actualitzat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { description: Nom o camps no vàlids }
+        '401': { description: Sessió no vàlida }
+        '409': { description: Nom d’usuari ocupat }
     delete:
       summary: Elimina el compte i les dades associades
       description: Els missatges propis de sala conserven la posició a l’historial sense text. Els avisos enviats a altres persones es conserven sense emissor.
