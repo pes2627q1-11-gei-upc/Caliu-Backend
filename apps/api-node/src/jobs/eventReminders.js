@@ -40,11 +40,17 @@ export async function sendDueReminders(now = new Date(), { send = sendReminderPu
 
   const going = await Interaction.find({ eventId: { $in: [...due.keys()] }, type: 'going' }).select('userId eventId').lean();
   const userIds = [...new Set(going.map(({ userId }) => String(userId)))];
+  // Muting a favorite only affects the same user's reminder for that event.
+  const muted = await Interaction.find({
+    userId: { $in: userIds }, eventId: { $in: [...due.keys()] }, type: 'favorite', notificacionsActives: false,
+  }).select('userId eventId').lean();
+  const mutedPairs = new Set(muted.map(({ userId, eventId }) => `${userId}:${eventId}`));
   const users = await User.find(notificationRecipientFilter('eventReminders', userIds))
     .select('settings.language').lean();
   const languageOf = new Map(users.map((user) => [String(user._id), user.settings?.language ?? 'ca']));
   // Sense cap await entre el filtre i el registre de l’escriptura: l’esborrat veu tota la reserva del lot.
-  const pending = going.filter(({ userId }) => languageOf.has(String(userId)) && !isAccountDeleting(userId));
+  const pending = going.filter(({ userId, eventId }) =>
+    languageOf.has(String(userId)) && !isAccountDeleting(userId) && !mutedPairs.has(`${userId}:${eventId}`));
 
   // Es reserva abans d'enviar: només s'envia a qui encara no l'havia rebut (upsert nou, gràcies a l'índex únic).
   const claimed = [];
