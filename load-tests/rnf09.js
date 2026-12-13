@@ -6,6 +6,7 @@
 //   k6 run -e BASE_URL=http://localhost:3000 -e PROFILE=load  load-tests/rnf09.js
 
 import http from 'k6/http';
+import crypto from 'k6/crypto';
 import { check, group, sleep } from 'k6';
 
 const BASE_URL = __ENV.BASE_URL || 'http://localhost:3000';
@@ -64,8 +65,13 @@ export const options = {
   },
 };
 
+// Valor uniforme entre 0 (inclòs) i 1 (exclòs), amb el generador natiu de k6.
+function random() {
+  return new Uint32Array(crypto.randomBytes(4))[0] / 0x100000000;
+}
+
 function pick(arr) {
-  return arr[Math.floor(Math.random() * arr.length)];
+  return arr[Math.floor(random() * arr.length)];
 }
 
 function extractItems(body) {
@@ -110,8 +116,8 @@ export function setup() {
 export default function (data) {
   const headers = data.token ? { Authorization: `Bearer ${data.token}` } : {};
   const city = pick(CITIES);
-  const lat = (city.lat + (Math.random() - 0.5) * 0.05).toFixed(5);
-  const lng = (city.lng + (Math.random() - 0.5) * 0.05).toFixed(5);
+  const lat = (city.lat + (random() - 0.5) * 0.05).toFixed(5);
+  const lng = (city.lng + (random() - 0.5) * 0.05).toFixed(5);
 
   group('mapa: esdeveniments propers', () => {
     const r = http.get(`${BASE_URL}${PATHS.nearby}?lat=${lat}&lng=${lng}&radiusKm=5&limit=250`, {
@@ -120,17 +126,17 @@ export default function (data) {
     });
     check(r, { 'nearby 200': (res) => res.status === 200 });
   });
-  sleep(1 + Math.random() * 2);
+  sleep(1 + random() * 2);
 
   group('llistat', () => {
-    const page = 1 + Math.floor(Math.random() * 3);
+    const page = 1 + Math.floor(random() * 3);
     const r = http.get(`${BASE_URL}${PATHS.list}?page=${page}&limit=20`, {
       headers,
       tags: { endpoint: 'list' },
     });
     check(r, { 'list 200': (res) => res.status === 200 });
   });
-  sleep(1 + Math.random() * 2);
+  sleep(1 + random() * 2);
 
   group('cerca', () => {
     const q = encodeURIComponent(pick(KEYWORDS));
@@ -140,7 +146,7 @@ export default function (data) {
     });
     check(r, { 'search 200': (res) => res.status === 200 });
   });
-  sleep(1 + Math.random() * 2);
+  sleep(1 + random() * 2);
 
   if (data.ids.length > 0) {
     group('fitxa', () => {
@@ -151,6 +157,6 @@ export default function (data) {
       });
       check(r, { 'detail 200': (res) => res.status === 200 });
     });
-    sleep(2 + Math.random() * 3);
+    sleep(2 + random() * 3);
   }
 }
