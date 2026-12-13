@@ -11,7 +11,10 @@ import { chatRateLimiter, chatSessionRateLimiter } from '../src/middlewares/chat
 import { httpError } from '../src/domain/httpError.js';
 
 const proxyToPython = jest.fn();
-jest.unstable_mockModule('../src/integrations/pythonService.js', () => ({ proxyToPython }));
+jest.unstable_mockModule('../src/integrations/pythonService.js', () => ({
+  proxyToPython,
+  checkPythonHealth: jest.fn(),
+}));
 const { default: app } = await import('../src/app.js');
 
 const SECRET = 'caliu-test-only-secret-with-at-least-32-bytes';
