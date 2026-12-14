@@ -4,7 +4,9 @@ import Event from '../src/models/Event.js';
 import EventReminder from '../src/models/EventReminder.js';
 import Interaction from '../src/models/Interaction.js';
 import User from '../src/models/User.js';
-import { isReminderDue, reminderMessage, reminderSchedule, scheduleStartTime } from '../src/domain/eventReminder.js';
+import {
+  dayBeforeSchedule, dueReminderKinds, isReminderDue, reminderMessage, reminderSchedule, scheduleStartTime,
+} from '../src/domain/eventReminder.js';
 import { textHash } from '../src/domain/eventTranslation.js';
 import {
   REMINDER_INTERVAL_MS, describeReminders, scheduleEventReminders, sendDueReminders,
@@ -150,7 +152,8 @@ describe('#271 tasca programada sendDueReminders', () => {
     jest.spyOn(EventReminder, 'bulkWrite').mockImplementation(async (operations) => {
       const upsertedIds = {};
       operations.forEach(({ updateOne: { filter } }, index) => {
-        const key = `${filter.userId}:${filter.eventId}`;
+        // Com l'índex únic (userId, eventId, kind): els recordatoris del mateix dia, sense sufix.
+        const key = `${filter.userId}:${filter.eventId}${filter.kind === 'same_day' ? '' : `:${filter.kind}`}`;
         if (!reminders.has(key)) { reminders.add(key); upsertedIds[index] = `r${index}`; }
       });
       return { upsertedIds };
@@ -231,7 +234,8 @@ describe('#271 tasca programada sendDueReminders', () => {
     const [filter] = Event.find.mock.calls[0];
     expect(filter.archivedAt).toBeNull();
     expect(filter.startDate.$gt.toISOString()).toBe('2026-12-09T16:10:00.000Z');
-    expect(filter.startDate.$lte.toISOString()).toBe('2026-12-10T18:10:00.000Z');
+    // Fins a 31 h després: el recordatori del dia abans (#404) surt des de les 18:00 de la vigília.
+    expect(filter.startDate.$lte.toISOString()).toBe('2026-12-12T00:10:00.000Z');
     expect(Interaction.find).toHaveBeenCalledWith({ eventId: { $in: [CONCERT] }, type: 'going' });
     expect(User.find.mock.calls[0][0]).toMatchObject({ 'settings.eventReminders': { $ne: false } });
   });
@@ -367,5 +371,135 @@ describe('#271 tasca programada sendDueReminders', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+// #404: segon recordatori, el dia abans a les 18:00 (hora de Barcelona).
+describe('#404 recordatori del dia abans', () => {
+  const event = (extra = {}) => ({ title: 'Concert', startDate: at(DEC_10_MIDNIGHT), schedule: 'A les 19 h', ...extra });
+
+  it.each([
+    ['amb hora (hivern, UTC+1)', event(), '2026-12-09T17:00:00.000Z', '2026-12-09T23:00:00.000Z'],
+    ['de dia sencer', event({ schedule: '' }), '2026-12-09T17:00:00.000Z', '2026-12-09T23:00:00.000Z'],
+    ['amb l’hora a `startDate`', event({ startDate: at('2026-12-10T19:30:00.000Z') }), '2026-12-09T17:00:00.000Z', '2026-12-09T23:00:00.000Z'],
+    ['a l’estiu (UTC+2)', event({ startDate: at('2026-07-09T22:00:00.000Z') }), '2026-07-09T16:00:00.000Z', '2026-07-09T22:00:00.000Z'],
+    ['l’1 de gener (canvi de mes i d’any)', event({ startDate: at('2026-12-31T23:00:00.000Z') }), '2026-12-31T17:00:00.000Z', '2026-12-31T23:00:00.000Z'],
+    ['el dia del canvi d’hora', event({ startDate: at('2026-03-28T23:00:00.000Z') }), '2026-03-28T17:00:00.000Z', '2026-03-28T23:00:00.000Z'],
+  ])('un acte %s es recorda a les 18:00 de la vigília fins a la mitjanit', (_name, evt, remindAt, deadline) => {
+    const schedule = dayBeforeSchedule(evt);
+    expect(schedule.remindAt.toISOString()).toBe(remindAt);
+    expect(schedule.deadline.toISOString()).toBe(deadline);
+  });
+
+  it.each([
+    ['2026-12-09T16:59:59.999Z', []], // vigília, abans de les 18:00
+    ['2026-12-09T17:00:00.000Z', ['day_before']], // vigília, 18:00
+    ['2026-12-09T22:59:00.000Z', ['day_before']], // vigília, 23:59
+    ['2026-12-09T23:00:00.000Z', []], // mitjanit: ja és el dia de l'acte
+    ['2026-12-10T17:00:00.000Z', ['same_day']], // 1 h abans
+  ])('a %s toquen %j', (now, kinds) => {
+    expect(dueReminderKinds(event(), at(now))).toEqual(kinds);
+  });
+
+  it.each([
+    ['ca', event(), 'Hi aniràs demà', 'Demà: «Concert» a les 19:00.'],
+    ['es', event(), 'Irás mañana', 'Mañana: «Concert» a las 19:00.'],
+    ['en', event(), 'Coming up tomorrow', 'Tomorrow: “Concert” at 19:00.'],
+    ['fr', event(), 'Hi aniràs demà', 'Demà: «Concert» a les 19:00.'],
+    ['ca', event({ schedule: '' }), 'Hi aniràs demà', 'Demà: «Concert».'],
+    ['es', event({ schedule: '' }), 'Irás mañana', 'Mañana: «Concert».'],
+    ['en', event({ schedule: '' }), 'Coming up tomorrow', 'Tomorrow: “Concert”.'],
+  ])('en %s, «Demà: …» amb l’hora si en té', (language, evt, title, body) => {
+    expect(reminderMessage(evt, language, 'day_before')).toEqual({ title, body });
+  });
+
+  it('un tipus desconegut fa servir el text del mateix dia', () => {
+    expect(reminderMessage(event(), 'ca', 'altre')).toEqual(reminderMessage(event(), 'ca'));
+  });
+
+  describe('a la tasca programada', () => {
+    const EVE = at('2026-12-09T17:10:00.000Z'); // 18:10 de la vigília
+    const SAME_DAY = at('2026-12-10T17:10:00.000Z'); // 18:10 del dia, 50 min abans
+    const ANNA = '64b7f0c2a1b2c3d4e5f60b01';
+    const BEN = '64b7f0c2a1b2c3d4e5f60b02';
+    const CARME = '64b7f0c2a1b2c3d4e5f60b03';
+    const CONCERT = '6710f1c2a1b2c3d4e5f60b10';
+    const MARKED = at('2026-12-01T10:00:00.000Z');
+    let interactions;
+    let users;
+    let reminders;
+    let send;
+    const chain = (result) => ({ select: () => ({ lean: async () => result }) });
+    const run = (now) => sendDueReminders(now, { send, pushEnabled: async () => true });
+
+    beforeEach(() => {
+      interactions = [
+        { userId: ANNA, eventId: CONCERT, type: 'going', createdAt: MARKED },
+        { userId: BEN, eventId: CONCERT, type: 'going', createdAt: MARKED },
+      ];
+      users = { [ANNA]: { _id: ANNA }, [BEN]: { _id: BEN, settings: { language: 'en' } }, [CARME]: { _id: CARME } };
+      reminders = new Set();
+      jest.spyOn(Event, 'find').mockImplementation(() => chain([{ _id: CONCERT, ...event() }]));
+      jest.spyOn(Interaction, 'find').mockImplementation(({ type, notificacionsActives }) => chain(interactions.filter(
+        (row) => row.type === type && (notificacionsActives === undefined || row.notificacionsActives === notificacionsActives))));
+      jest.spyOn(User, 'find').mockImplementation(({ _id: { $in: ids }, ...filter }) => chain(ids.map((id) => users[id])
+        .filter((user) => user && (filter['settings.eventReminders']?.$ne !== false || user.settings?.eventReminders !== false))));
+      // Com l'índex únic (userId, eventId, kind).
+      jest.spyOn(EventReminder, 'bulkWrite').mockImplementation(async (operations) => {
+        const upsertedIds = {};
+        operations.forEach(({ updateOne: { filter } }, index) => {
+          const key = `${filter.userId}:${filter.eventId}:${filter.kind}`;
+          if (!reminders.has(key)) { reminders.add(key); upsertedIds[index] = `r${index}`; }
+        });
+        return { upsertedIds };
+      });
+      send = jest.fn().mockResolvedValue({ sent: 1, failed: 0, removed: 0 });
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    it('la vigília envia «Demà: …» en l’idioma de cadascú, amb el seu tipus de notificació', async () => {
+      await expect(run(EVE)).resolves.toMatchObject({ events: 1, reserved: 2, delivered: 2 });
+      const data = { type: 'event_reminder_day_before', eventId: CONCERT };
+      expect(send).toHaveBeenCalledWith([ANNA], { title: 'Hi aniràs demà', body: 'Demà: «Concert» a les 19:00.', data });
+      expect(send).toHaveBeenCalledWith([BEN], { title: 'Coming up tomorrow', body: 'Tomorrow: “Concert” at 19:00.', data });
+      expect(EventReminder.bulkWrite.mock.calls[0][0][0].updateOne.filter).toEqual({ userId: ANNA, eventId: CONCERT, kind: 'day_before' });
+    });
+
+    it('cada tipus com a molt un cop: el del dia abans no es repeteix, i el del mateix dia també arriba', async () => {
+      await run(EVE);
+      await run(new Date(EVE.getTime() + REMINDER_INTERVAL_MS));
+      expect(send).toHaveBeenCalledTimes(2);
+
+      await run(SAME_DAY);
+      await run(new Date(SAME_DAY.getTime() + REMINDER_INTERVAL_MS));
+      expect(send).toHaveBeenCalledTimes(4);
+      expect(send.mock.calls.slice(2).map(([, payload]) => payload.data.type)).toEqual(['event_reminder', 'event_reminder']);
+      expect([...reminders].sort((a, b) => a.localeCompare(b))).toEqual([
+        `${ANNA}:${CONCERT}:day_before`, `${ANNA}:${CONCERT}:same_day`, `${BEN}:${CONCERT}:day_before`, `${BEN}:${CONCERT}:same_day`,
+      ]);
+    });
+
+    it('qui marca «Hi aniré» després de les 18:00 de la vigília no rep el del dia abans, però sí el del mateix dia', async () => {
+      interactions.push({ userId: CARME, eventId: CONCERT, type: 'going', createdAt: at('2026-12-09T17:00:01.000Z') });
+      await run(EVE);
+      expect(send.mock.calls.flatMap(([ids]) => ids)).not.toContain(CARME);
+
+      send.mockClear();
+      await run(SAME_DAY);
+      expect(send.mock.calls.flatMap(([ids]) => ids)).toContain(CARME);
+    });
+
+    it('una marca sense data (anterior a les dates automàtiques) sí que rep el del dia abans', async () => {
+      interactions = [{ userId: CARME, eventId: CONCERT, type: 'going' }];
+      await run(EVE);
+      expect(send).toHaveBeenCalledWith([CARME], expect.objectContaining({ title: 'Hi aniràs demà' }));
+    });
+
+    it('respecta eventReminders i les alertes silenciades del preferit', async () => {
+      users[BEN].settings.eventReminders = false;
+      interactions.push({ userId: ANNA, eventId: CONCERT, type: 'favorite', notificacionsActives: false });
+      await expect(run(EVE)).resolves.toMatchObject({ reserved: 0 });
+      expect(send).not.toHaveBeenCalled();
+    });
   });
 });

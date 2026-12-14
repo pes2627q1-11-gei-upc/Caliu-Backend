@@ -313,7 +313,7 @@ paths:
                     description: Avís dels missatges nous als xats dels esdeveniments (#401). Per defecte, true.
                   eventReminders:
                     type: boolean
-                    description: Recordatori abans dels esdeveniments «Hi aniré» (#271). Per defecte, true.
+                    description: "Recordatoris dels esdeveniments «Hi aniré»: el dia abans a les 18:00 (#404) i el mateix dia, 1 h abans o a les 9:00 si no té hora (#271). Per defecte, true."
         '401':
           description: Sessió no vàlida
       security:
@@ -343,7 +343,7 @@ paths:
                     description: Avís dels missatges nous als xats dels esdeveniments (#401). Per defecte, true.
                   eventReminders:
                     type: boolean
-                    description: Recordatori abans dels esdeveniments «Hi aniré» (#271). Per defecte, true.
+                    description: "Recordatoris dels esdeveniments «Hi aniré»: el dia abans a les 18:00 (#404) i el mateix dia, 1 h abans o a les 9:00 si no té hora (#271). Per defecte, true."
         '401':
           description: Sessió no vàlida
       security:
@@ -370,7 +370,7 @@ paths:
                   description: Avís dels missatges nous als xats dels esdeveniments (#401). Per defecte, true.
                 eventReminders:
                   type: boolean
-                  description: Recordatori abans dels esdeveniments «Hi aniré» (#271). Per defecte, true.
+                  description: "Recordatoris dels esdeveniments «Hi aniré»: el dia abans a les 18:00 (#404) i el mateix dia, 1 h abans o a les 9:00 si no té hora (#271). Per defecte, true."
   /users/me/calendar:
     parameters:
     - name: from

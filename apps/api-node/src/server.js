@@ -11,6 +11,7 @@ import XatEsdeveniment from './models/XatEsdeveniment.js';
 import MissatgeEsdeveniment from './models/MissatgeEsdeveniment.js';
 import { initializeUserIndexes } from './config/userIndexes.js';
 import { initializeEventIndexes } from './config/eventIndexes.js';
+import { initializeEventReminderIndexes } from './config/eventReminderIndexes.js';
 import DeviceToken from './models/DeviceToken.js';
 import { getFirebaseMessaging } from './integrations/firebase.js';
 import { attachRealtimeServer } from './sockets/realtime.js';
@@ -40,6 +41,8 @@ async function start() {
   // L'índex únic d'eventId ha d'existir abans de crear cap sala.
   await XatEsdeveniment.init();
   await MissatgeEsdeveniment.init();
+  // Un recordatori de cada tipus per persona i acte (#404): migra els registres i l'índex anteriors.
+  await initializeEventReminderIndexes();
   await DeviceToken.init();
   await EventReminder.init();
   // L'índex únic evita que dos missatges alhora enviïn dos avisos del mateix xat (#401).
