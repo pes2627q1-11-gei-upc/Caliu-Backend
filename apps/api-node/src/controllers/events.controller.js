@@ -56,7 +56,7 @@ export async function findEvents({ filter, geo, limit, skip }) {
 export async function listEvents(req, res, next) {
   try {
     const language = eventLanguage(req, res);
-    const parsed = parseEventQuery(req.query);
+    const parsed = parseEventQuery(req.query, undefined, { language });
     const { items, total } = await findEvents(parsed);
     const favoriteIds = await favoriteIdsFor(req.user, items);
     res.json({ items: items.map((doc) => toApi(doc, favoriteIds, language)), page: parsed.page, limit: parsed.limit, total });
@@ -69,7 +69,7 @@ export async function listEvents(req, res, next) {
 export async function searchEvents(req, res, next) {
   try {
     const language = eventLanguage(req, res);
-    const parsed = parseSearchQuery(req.query);
+    const parsed = parseSearchQuery(req.query, undefined, { language });
     const { items, total } = await findEvents(parsed);
     res.json({ items: items.map((doc) => toApi(doc, null, language)), page: parsed.page, limit: parsed.limit, total });
   } catch (err) {

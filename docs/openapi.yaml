@@ -1373,14 +1373,19 @@ paths:
         Si no s'envia Authorization, la llista és pública i omet el camp.
         `lang=ca|es|en` té prioritat sobre Accept-Language (variants regionals i pesos q).
         Sense idioma compatible es retorna l'original. Les traduccions absents o desactualitzades
-        fan fallback per camp; la cerca i els filtres continuen operant sobre els originals.
+        fan fallback per camp. Amb es o en, q cerca també al títol traduït desat; el lloc, municipi,
+        etiquetes i la resta de filtres només s'avaluen sobre els valors originals.
+        Limitació: la cerca no comprova el sourceHash del títol traduït. Si canvia el títol original,
+        una traducció antiga pot continuar donant coincidències fins que el job l'actualitzi,
+        encara que la resposta ja mostri el títol original actualitzat. Si s'esgota la quota de
+        traduccions, aquesta situació pot durar més d'una execució del job.
       security:
         - bearerAuth: []
         - {}
       parameters:
         - { $ref: '#/components/parameters/EventLanguage' }
         - { $ref: '#/components/parameters/EventAcceptLanguage' }
-        - { name: q, in: query, schema: { type: string }, description: "Text lliure: títol, lloc, municipi o etiqueta" }
+        - { name: q, in: query, schema: { type: string }, description: "Text lliure: títol, lloc, municipi o etiqueta; també el títol traduït quan lang o Accept-Language resol es o en" }
         - { name: category, in: query, schema: { type: string }, description: "Una o més categories separades per coma (vegeu /events/categories)", example: "Música,Teatre" }
         - { name: tag, in: query, schema: { type: string }, description: "Una o més etiquetes separades per coma" }
         - { name: comarca, in: query, schema: { type: string } }
@@ -1420,15 +1425,21 @@ paths:
 
   /events/search:
     get:
-      summary: Cerca d'esdeveniments per títol i etiquetes originals
+      summary: Cerca d'esdeveniments per títol i etiquetes
       description: |
         Retorna la mateixa pàgina que /events. El text retornat es localitza amb lang o Accept-Language,
-        però els termes de cerca s'apliquen al títol i etiquetes originals.
+        i els termes de cerca s'apliquen al títol i etiquetes originals i també al títol traduït
+        quan l'idioma resolt és es o en. Les etiquetes només es cerquen en l'original;
+        aquest endpoint no cerca al lloc ni al municipi.
         Cada camp sense traducció vigent conserva el text original. No es crida el traductor.
+        Limitació: la cerca no comprova el sourceHash del títol traduït. Després d'un canvi del
+        títol original, pot trobar una traducció antiga fins que el job l'actualitzi, encara que
+        la resposta mostri el títol original actualitzat. La quota de traduccions pot allargar
+        aquesta situació més d'una execució del job.
       parameters:
         - { $ref: '#/components/parameters/EventLanguage' }
         - { $ref: '#/components/parameters/EventAcceptLanguage' }
-        - { name: q, in: query, required: true, schema: { type: string }, description: "Text de cerca; també admet els filtres de /events" }
+        - { name: q, in: query, required: true, schema: { type: string }, description: "Text de cerca al títol i etiquetes originals, i al títol traduït quan lang o Accept-Language resol es o en; també admet els filtres de /events" }
         - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
       responses:

@@ -65,6 +65,24 @@ test('upsert real del sync -> job -> traduccions persistides -> HTTP en ca/es/en
   }
 });
 
+test.each(['/events', '/events/search'])('%s troba el títol traduït només en l’idioma resolt', async (path) => {
+  const doc = await ingest();
+  await run(translator());
+  for (const [lang, q] of [['es', 'Navidad'], ['en', 'Christmas']]) {
+    const translated = await request(app).get(path).query({ q, lang }).expect(200);
+    expect(translated.body.total).toBe(1);
+    expect(translated.body.items.map(({ id }) => id)).toEqual([String(doc._id)]);
+    for (const language of ['ca', lang === 'es' ? 'en' : 'es']) {
+      const original = await request(app).get(path).query({ q, lang: language }).expect(200);
+      expect(original.body).toMatchObject({ items: [], total: 0 });
+    }
+    const header = await request(app).get(path).query({ q }).set('Accept-Language', lang).expect(200);
+    expect(header.body.total).toBe(1);
+    const missing = await request(app).get(path).query({ q }).expect(200);
+    expect(missing.body).toMatchObject({ items: [], total: 0 });
+  }
+});
+
 test('sync sense canvis no retradueix; canviar text invalida només el fallback del camp', async () => {
   const doc = await ingest();
   const client = translator();
