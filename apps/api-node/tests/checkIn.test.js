@@ -7,7 +7,6 @@ import Interaction from '../src/models/Interaction.js';
 import Session from '../src/models/Session.js';
 import User from '../src/models/User.js';
 import app from '../src/app.js';
-import { localParts, localToUtc } from '../src/domain/localTime.js';
 
 // #244: POST /events/{id}/check-in. Aquí es prova l'endpoint amb un check-in vàlid (dins del radi i de la
 // franja). Els casos dins/fora del radi i de l'horari són a la #245. Models simulats, cap MongoDB.
@@ -188,18 +187,30 @@ describe('#245 POST /events/{id}/check-in: dins i fora del radi i de l’horari'
     }
   });
 
-  // #397: l'app mostra el botó tot el dia si l'esdeveniment no té una fi vàlida; el backend ho ha d'acceptar.
-  it.each([
-    ['sense data de fi', undefined],
-    ['amb la fi igual a l’inici', 'start'],
-  ])('a mig esdeveniment %s, accepta el check-in', async (_name, end) => {
-    // Fa 1 h que ha començat, sense passar de mitjanit (hora de Barcelona) perquè la prova no depengui de l'hora.
-    const today = localParts(new Date());
-    const midnight = localToUtc(today.year, today.month, today.day);
-    event.startDate = new Date(Math.max(Date.now() - HOUR, midnight.getTime()));
-    event.endDate = end === 'start' ? event.startDate : end;
-    const res = await checkIn(VENUE);
-    expect(res.status).toBe(201);
+  // #397: sense una fi vàlida, s'admet fins al final del dia en què comença. Rellotge fix (només la data: els
+  // temporitzadors continuen sent reals perquè supertest funcioni) a les 21:00 de Barcelona d'un acte que ha
+  // començat a les 19:00: abans de la correcció, la franja s'hauria tancat a les 19:30.
+  describe('#397 a mig esdeveniment sense una fi vàlida', () => {
+    const START = new Date('2026-12-05T18:00:00Z'); // 19:00 a Barcelona
+    beforeEach(() => jest.useFakeTimers({ now: new Date('2026-12-05T20:00:00Z'), advanceTimers: true }));
+    afterEach(() => jest.useRealTimers());
+
+    it.each([
+      ['sense data de fi', undefined],
+      ['amb la fi igual a l’inici', START],
+    ])('%s, accepta el check-in', async (_name, endDate) => {
+      Object.assign(event, { startDate: START, endDate });
+      const res = await checkIn(VENUE);
+      expect(res.status).toBe(201);
+    });
+
+    it('l’endemà ja no l’accepta', async () => {
+      Object.assign(event, { startDate: START, endDate: undefined });
+      jest.setSystemTime(new Date('2026-12-06T09:00:00Z'));
+      const res = await checkIn(VENUE);
+      expect(res.status).toBe(422);
+      expect(res.body.code).toBe('CHECK_IN_OUTSIDE_TIME_WINDOW');
+    });
   });
 
   it('fora del radi i de l’horari, el motiu és l’horari', async () => {
