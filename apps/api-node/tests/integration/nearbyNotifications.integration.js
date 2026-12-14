@@ -51,6 +51,26 @@ const event = (title, location, extra = {}) => Event.create({
   startDate: new Date(NOW.getTime() + DAY_MS), endDate: new Date(NOW.getTime() + DAY_MS + 7_200_000), ...extra,
 });
 
+// Atura la propera consulta d'esdeveniments de la tasca: `reached` es resol quan la tasca hi arriba (ja amb la
+// ubicació llegida) i la consulta no continua fins a `release()`.
+function pauseEventQuery() {
+  let reach;
+  let release;
+  const reached = new Promise((resolve) => { reach = resolve; });
+  const gate = new Promise((resolve) => { release = resolve; });
+  const find = Event.find.bind(Event);
+  jest.spyOn(Event, 'find').mockImplementationOnce((...args) => {
+    const query = find(...args);
+    const lean = query.lean.bind(query);
+    query.lean = (...options) => {
+      reach();
+      return gate.then(() => lean(...options));
+    };
+    return query;
+  });
+  return { reached, release };
+}
+
 beforeAll(async () => {
   Object.assign(process.env, TEST_ENV);
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
@@ -65,6 +85,8 @@ beforeEach(async () => {
   send = jest.fn(async () => ({ sent: 1, failed: 0 }));
   await Promise.all([User, Session, Event, Interaction, NearbyDigest, NearbyEventNotice].map((model) => model.deleteMany({})));
 });
+
+afterEach(() => jest.restoreAllMocks());
 
 afterAll(async () => {
   await mongoose.connection.dropDatabase();
@@ -152,6 +174,41 @@ describe('#401 esdeveniments propers amb MongoDB real', () => {
 
     expect(send).toHaveBeenCalledTimes(1);
     expect(await NearbyDigest.countDocuments({ userId: anna.id })).toBe(1);
+  });
+
+  it('si s’esborra la ubicació mentre es busquen els esdeveniments, no reserva ni envia res', async () => {
+    const anna = await register('anna');
+    await locate(anna);
+    await event('Concert', north(1));
+    const paused = pauseEventQuery();
+
+    const running = run();
+    await paused.reached;
+    await as(request(app).delete('/users/me/location'), anna).expect(204);
+    paused.release();
+
+    await expect(running).resolves.toMatchObject({ notified: 0, errors: 0 });
+    expect(send).not.toHaveBeenCalled();
+    expect(await NearbyDigest.countDocuments()).toBe(0);
+    expect(await NearbyEventNotice.countDocuments()).toBe(0);
+  });
+
+  it('si la ubicació canvia mentre es busquen els esdeveniments, l’avís espera la propera execució', async () => {
+    const anna = await register('anna');
+    await locate(anna);
+    await event('Concert', north(1));
+    const paused = pauseEventQuery();
+
+    const running = run();
+    await paused.reached;
+    await locate(anna, { lat: 41.5, lng: 2.17 }); // s'ha mogut uns 12 km
+    paused.release();
+    await expect(running).resolves.toMatchObject({ notified: 0 });
+
+    // La propera execució del mateix dia busca amb la ubicació nova (el concert ja no és dins del radi).
+    await event('A prop de la nova ubicació', { type: 'Point', coordinates: [2.17, 41.5] });
+    await run(new Date(NOW.getTime() + 3_600_000));
+    expect(sentTo().map(({ body }) => body)).toEqual(['«A prop de la nova ubicació»']);
   });
 
   it('respecta nearbyEvents, la ubicació esborrada i la ubicació antiga', async () => {

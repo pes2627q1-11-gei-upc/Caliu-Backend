@@ -128,6 +128,9 @@ describe('#401 sendNearbyEvents', () => {
       digests.add(key);
     });
     jest.spyOn(NearbyEventNotice, 'bulkWrite').mockResolvedValue({});
+    // La ubicació continua sent la mateixa en reservar (vegeu el cas de l'esborrat durant l'execució).
+    jest.spyOn(User, 'exists').mockResolvedValue({ _id: 'present' });
+    jest.spyOn(Event, 'countDocuments').mockResolvedValue(0);
   });
   afterEach(() => jest.restoreAllMocks());
 
@@ -160,6 +163,41 @@ describe('#401 sendNearbyEvents', () => {
     await run();
     expect(Event.find.mock.calls[0][0]._id).toEqual({ $nin: [E1, E2] });
     expect(send).toHaveBeenCalledWith([ANNA], expect.objectContaining({ body: '«Teatre»' }));
+  });
+
+  it('si la ubicació s’esborra mentre es busquen els esdeveniments, no reserva ni envia res', async () => {
+    let releaseQuery;
+    const query = new Promise((resolve) => { releaseQuery = resolve; });
+    Event.find.mockImplementation(() => {
+      const chained = { sort: () => chained, limit: () => chained, select: () => chained, lean: () => query };
+      return chained;
+    });
+    let locationKept = true;
+    User.exists.mockImplementation(async () => (locationKept ? { _id: ANNA } : null));
+    users = [users[0]];
+
+    const running = run();
+    // Mentre la consulta està aturada, l'usuari esborra la ubicació (DELETE /users/me/location).
+    await new Promise((resolve) => setImmediate(resolve));
+    locationKept = false;
+    releaseQuery([{ _id: E1, title: 'Concert' }]);
+
+    await expect(running).resolves.toMatchObject({ notified: 0, errors: 0 });
+    expect(NearbyDigest.create).not.toHaveBeenCalled();
+    expect(NearbyEventNotice.bulkWrite).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    // Es comprova amb la mateixa ubicació amb què s'ha buscat i amb nearbyEvents.
+    expect(User.exists).toHaveBeenCalledWith({
+      _id: ANNA, ...nearbyRecipientFilter(NOON), 'approxLocation.lat': 41.39, 'approxLocation.lng': 2.17,
+    });
+  });
+
+  it('amb més esdeveniments dels que es llegeixen, compta el total real', async () => {
+    events[ANNA] = Array.from({ length: 50 }, (_, index) => ({ _id: `e${index}`, title: `Acte ${index + 1}` }));
+    Event.countDocuments.mockResolvedValue(72);
+    await run();
+    expect(Event.countDocuments).toHaveBeenCalledWith(Event.find.mock.calls[0][0]);
+    expect(send).toHaveBeenCalledWith([ANNA], expect.objectContaining({ body: '«Acte 1», «Acte 2», «Acte 3» i 69 més' }));
   });
 
   it('anomena com a molt 3 esdeveniments i només els anomenats queden com a avisats', async () => {

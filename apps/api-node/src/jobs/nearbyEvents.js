@@ -23,21 +23,40 @@ const EMPTY = Object.freeze({ users: 0, notified: 0, delivered: 0, rejected: 0, 
 const sendNearbyPush = (ids, payload) => sendPush('nearbyEvents', ids, payload);
 const pushConfigured = async () => Boolean(await getFirebaseMessaging());
 
-// Esdeveniments nous a prop que l'usuari encara no coneix, del més proper en el temps al més llunyà.
+// Esdeveniments nous a prop que l'usuari encara no coneix, del més proper en el temps al més llunyà, i quants n'hi
+// ha en total (només es compten a part si n'hi ha més dels que es llegeixen).
 async function newEventsNear(user, now) {
   const [known, noticed] = await Promise.all([
     Interaction.distinct('eventId', { userId: user._id }),
     NearbyEventNotice.distinct('eventId', { userId: user._id }),
   ]);
-  return Event.find({
+  const filter = {
     ...nearbyEventFilter(user.approxLocation, activityRadiusKm(user.proximitatKm), now),
     _id: { $nin: [...known, ...noticed] },
-  }).sort({ startDate: 1, _id: 1 }).limit(MAX_SCANNED_EVENTS).select('title sourceLanguage translations').lean();
+  };
+  const events = await Event.find(filter).sort({ startDate: 1, _id: 1 }).limit(MAX_SCANNED_EVENTS)
+    .select('title sourceLanguage translations').lean();
+  const total = events.length < MAX_SCANNED_EVENTS ? events.length : await Event.countDocuments(filter);
+  return { events, total };
 }
 
-// Reserva l'avís del dia i els esdeveniments anomenats. false si aquest dia ja n'ha rebut un.
-async function claim(userId, day, listed, now) {
+// L'usuari encara vol l'avís amb la ubicació amb què s'han buscat els esdeveniments: mentre es consultaven, pot
+// haver-la esborrat (DELETE /users/me/location), canviat o desactivat `nearbyEvents`.
+function isStillNear(user, now) {
+  return User.exists({
+    _id: user._id,
+    ...nearbyRecipientFilter(now),
+    'approxLocation.lat': user.approxLocation.lat,
+    'approxLocation.lng': user.approxLocation.lng,
+  });
+}
+
+// Reserva l'avís del dia i els esdeveniments anomenats. false si aquest dia ja n'ha rebut un o si la ubicació ja no
+// és la mateixa: llavors no es reserva ni s'envia res (amb una ubicació nova, ho farà la propera execució).
+async function claim(user, day, listed, now) {
+  const userId = String(user._id);
   return accountWrite([userId], async () => {
+    if (!await isStillNear(user, now)) return false;
     try {
       await NearbyDigest.create({ userId, day, sentAt: now });
     } catch (err) {
@@ -71,13 +90,13 @@ export async function sendNearbyEvents(now = new Date(), { send = sendNearbyPush
     const userId = String(user._id);
     if (done.has(userId) || isAccountDeleting(userId)) continue;
     try {
-      const events = await newEventsNear(user, now);
+      const { events, total } = await newEventsNear(user, now);
       if (!events.length) continue;
       const listed = events.slice(0, MAX_LISTED_EVENTS);
-      if (!await claim(userId, day, listed, now)) continue;
+      if (!await claim(user, day, listed, now)) continue;
       result.notified += 1;
       const sent = await send([userId], {
-        ...nearbyMessage(listed, events.length, user.settings?.language),
+        ...nearbyMessage(listed, total, user.settings?.language),
         data: { type: 'nearby_event', eventId: String(listed[0]._id) },
       });
       if (sent?.skipped) result.skipped += 1;
