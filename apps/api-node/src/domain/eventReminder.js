@@ -11,8 +11,13 @@ import { localizeEvent } from './eventTranslation.js';
 //   - De dia sencer: surt a les ALL_DAY_REMINDER_HOUR del mateix dia («és avui»).
 // Un recordatori es pot enviar des d'aquesta hora fins que comença l'acte (o s'acaba el dia, si no té hora): si el
 // servidor estava adormit, s'envia en despertar mentre encara sigui útil.
+//
+// A més, el dia abans (#404) surt un segon avís a les DAY_BEFORE_REMINDER_HOUR («Demà: …»), fins a la mitjanit. Cada
+// tipus es recorda com a molt un cop per persona i acte (vegeu models/EventReminder.js).
 export const REMINDER_LEAD_MINUTES = 60;
 export const ALL_DAY_REMINDER_HOUR = 9;
+export const DAY_BEFORE_REMINDER_HOUR = 18;
+export const REMINDER_KINDS = Object.freeze(['same_day', 'day_before']);
 const MINUTE_MS = 60 * 1000;
 
 // La mateixa regla que la ingesta (hourFromSchedule a docs/atlas/daily_agenda_sync.js), però amb els minuts: l'horari
@@ -48,17 +53,42 @@ export function isReminderDue(event, now) {
   return remindAt <= now && now < deadline;
 }
 
+// Avís del dia abans (#404): des de les DAY_BEFORE_REMINDER_HOUR del dia anterior a l'inici (hora de Barcelona)
+// fins a la mitjanit, quan ja és el dia de l'acte i en toca el recordatori del mateix dia.
+export function dayBeforeSchedule(event) {
+  const day = localParts(new Date(event.startDate));
+  return {
+    remindAt: localToUtc(day.year, day.month, day.day - 1, DAY_BEFORE_REMINDER_HOUR),
+    deadline: localToUtc(day.year, day.month, day.day),
+  };
+}
+
+// Tipus de recordatori que toquen ara: 'day_before', 'same_day', cap o (mai alhora) tots dos.
+export function dueReminderKinds(event, now) {
+  const { remindAt, deadline } = dayBeforeSchedule(event);
+  const dayBefore = remindAt <= now && now < deadline;
+  return [...(dayBefore ? ['day_before'] : []), ...(isReminderDue(event, now) ? ['same_day'] : [])];
+}
+
 const TEXTS = {
-  ca: { title: 'Hi aniràs aviat', timed: (title, time) => `«${title}» comença a les ${time}.`, allDay: (title) => `«${title}» és avui.` },
-  es: { title: 'Irás pronto', timed: (title, time) => `«${title}» empieza a las ${time}.`, allDay: (title) => `«${title}» es hoy.` },
-  en: { title: 'Coming up soon', timed: (title, time) => `“${title}” starts at ${time}.`, allDay: (title) => `“${title}” is today.` },
+  same_day: {
+    ca: { title: 'Hi aniràs aviat', timed: (title, time) => `«${title}» comença a les ${time}.`, allDay: (title) => `«${title}» és avui.` },
+    es: { title: 'Irás pronto', timed: (title, time) => `«${title}» empieza a las ${time}.`, allDay: (title) => `«${title}» es hoy.` },
+    en: { title: 'Coming up soon', timed: (title, time) => `“${title}” starts at ${time}.`, allDay: (title) => `“${title}” is today.` },
+  },
+  day_before: {
+    ca: { title: 'Hi aniràs demà', timed: (title, time) => `Demà: «${title}» a les ${time}.`, allDay: (title) => `Demà: «${title}».` },
+    es: { title: 'Irás mañana', timed: (title, time) => `Mañana: «${title}» a las ${time}.`, allDay: (title) => `Mañana: «${title}».` },
+    en: { title: 'Coming up tomorrow', timed: (title, time) => `Tomorrow: “${title}” at ${time}.`, allDay: (title) => `Tomorrow: “${title}”.` },
+  },
 };
 
-// Text de la notificació en l'idioma de l'usuari (ca per defecte), amb el títol traduït si la traducció és vigent
-// (la mateixa regla que l'API, vegeu domain/eventTranslation.js).
-export function reminderMessage(event, language = 'ca') {
-  const lang = TEXTS[language] ? language : 'ca';
-  const texts = TEXTS[lang];
+// Text de la notificació de cada tipus (`kind`) en l'idioma de l'usuari (ca per defecte), amb el títol traduït si la
+// traducció és vigent (la mateixa regla que l'API, vegeu domain/eventTranslation.js).
+export function reminderMessage(event, language = 'ca', kind = 'same_day') {
+  const byLanguage = TEXTS[kind] ?? TEXTS.same_day;
+  const lang = byLanguage[language] ? language : 'ca';
+  const texts = byLanguage[lang];
   const { title } = localizeEvent(event, lang);
   const { allDay, startsAt } = reminderSchedule(event);
   const { hour, minute } = localParts(startsAt);

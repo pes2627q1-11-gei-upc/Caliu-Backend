@@ -39,6 +39,10 @@ jobs:
       - run: npm run test:admin:integration
         env:
           TEST_MONGO_URI: mongodb://127.0.0.1:27017/caliu_admin_integration_test
+      # Recordatoris «Hi aniré» (#404): migració de l'índex i avís del dia abans amb MongoDB real.
+      - run: npm run test:reminders:integration
+        env:
+          TEST_MONGO_URI: mongodb://127.0.0.1:27017/caliu_reminders_integration_test
       # Moderació d'usuaris (HU #235): rols, bloqueig i sessions amb MongoDB real.
       - run: npm run test:moderation:integration
         env:
