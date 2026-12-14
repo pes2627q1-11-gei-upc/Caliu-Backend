@@ -7,7 +7,7 @@ import { REMINDER_LEAD_MINUTES, isReminderDue, reminderMessage } from '../domain
 import { accountWrite, isAccountDeleting } from '../services/accountWrites.js';
 import { sendPush } from '../services/pushNotifications.js';
 import { getFirebaseMessaging } from '../integrations/firebase.js';
-import { runSafely } from './dailySchedule.js';
+import { scheduleIntervalJob } from './dailySchedule.js';
 
 // Tasca programada del recordatori «Hi aniré» (#271, HU 20). Cada REMINDER_INTERVAL_MS busca els esdeveniments
 // que han de recordar-se ara (vegeu domain/eventReminder.js) i envia una notificació push (#270) a qui hi té
@@ -98,15 +98,10 @@ export function describeReminders({ events, reserved, delivered, rejected, skipp
  * Programa la tasca: una execució immediata i després cada REMINDER_INTERVAL_MS. Retorna `stop()` i `firstRun`.
  */
 export function scheduleEventReminders({ run = sendDueReminders, clock = () => new Date(), intervalMs = REMINDER_INTERVAL_MS } = {}) {
-  const job = {
+  return scheduleIntervalJob({
     run,
     clock,
     describe: describeReminders,
     errorMessage: 'Error en enviar els recordatoris «Hi aniré»:',
-  };
-  const firstRun = runSafely(job);
-  const timer = setInterval(() => runSafely(job), intervalMs);
-  // El temporitzador no ha de mantenir viu el procés per si sol.
-  timer.unref();
-  return { firstRun, stop: () => clearInterval(timer) };
+  }, intervalMs);
 }

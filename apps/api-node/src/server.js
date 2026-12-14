@@ -19,6 +19,8 @@ import { scheduleDailyEventChats } from './jobs/eventChats.js';
 import { scheduleEventReminders } from './jobs/eventReminders.js';
 import EventReminder from './models/EventReminder.js';
 import ChatNotification from './models/ChatNotification.js';
+import { NearbyDigest, NearbyEventNotice } from './models/NearbyNotification.js';
+import { scheduleNearbyEvents } from './jobs/nearbyEvents.js';
 import ShareLink from './models/ShareLink.js';
 
 const PORT = process.env.PORT || 3000;
@@ -42,6 +44,9 @@ async function start() {
   await EventReminder.init();
   // L'índex únic evita que dos missatges alhora enviïn dos avisos del mateix xat (#401).
   await ChatNotification.init();
+  // Els índexs únics garanteixen un sol avís d'esdeveniments propers al dia i cap esdeveniment repetit (#401).
+  await NearbyDigest.init();
+  await NearbyEventNotice.init();
   // L'índex únic del codi ha d'existir abans de crear cap enllaç compartit (#341).
   await ShareLink.init();
   // Notificacions push (#270): un FIREBASE_SERVICE_ACCOUNT mal format atura l'arrencada; si no n'hi ha, només s'avisa.
@@ -52,6 +57,8 @@ async function start() {
   scheduleDailyEventChats();
   // Recordatori push dels esdeveniments «Hi aniré» (#271): ara i cada 5 minuts (sense Firebase, no fa res).
   scheduleEventReminders();
+  // Esdeveniments nous a prop (#401): ara i cada hora, només de 10 a 21 h (sense Firebase, no fa res).
+  scheduleNearbyEvents();
   const server = app.listen(PORT, () => console.log(`api-node escoltant al port ${PORT}`));
   // WebSocket (/ws) al mateix port que l'API REST (#262). POST /events/{id}/messages hi difon els missatges (#256).
   app.locals.realtime = attachRealtimeServer(server);

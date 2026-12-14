@@ -49,3 +49,15 @@ export function scheduleDailyJob(job) {
     },
   };
 }
+
+/**
+ * Executa `run(now)` ara i després cada `intervalMs` (#271, #401), amb el mateix registre que les tasques diàries.
+ * Retorna `stop()` i `firstRun` (la promesa de l'execució immediata).
+ */
+export function scheduleIntervalJob(job, intervalMs) {
+  const firstRun = runSafely(job);
+  const timer = setInterval(() => runSafely(job), intervalMs);
+  // El temporitzador no ha de mantenir viu el procés per si sol.
+  timer.unref();
+  return { firstRun, stop: () => clearInterval(timer) };
+}
