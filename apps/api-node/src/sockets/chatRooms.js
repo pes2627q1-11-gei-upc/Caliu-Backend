@@ -2,6 +2,7 @@ import { accountWrite } from '../services/accountWrites.js';
 import { WebSocket } from 'ws';
 import { MAX_TEXT_LENGTH, cleanMessageText, isRoomMember, roomMemberIds } from '../domain/eventMessage.js';
 import { saveEventMessage } from '../services/eventMessages.js';
+import { notifyChatMessage } from '../services/chatNotifications.js';
 import { RATE_LIMITED_MESSAGE, consumeEventMessageQuota } from '../middlewares/chatRateLimit.js';
 import { logRealtimeError as logError } from './logRealtimeError.js';
 
@@ -95,6 +96,8 @@ export function createChatRooms(registry) {
     if (!await isRoomMember(ws.userId, eventId)) throw new ChatError('NOT_A_MEMBER');
     const chatMessage = await saveEventMessage(eventId, ws.profile, text);
     await broadcastToRoom(eventId, { type: 'message', message: chatMessage });
+    // Avís push als altres membres (#401). No s'espera: no llança mai i no ha de retardar la confirmació.
+    notifyChatMessage(eventId, chatMessage);
     return chatMessage;
   }
 

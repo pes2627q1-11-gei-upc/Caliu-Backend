@@ -18,6 +18,7 @@ import { scheduleDailyEventArchive } from './jobs/archiveEvents.js';
 import { scheduleDailyEventChats } from './jobs/eventChats.js';
 import { scheduleEventReminders } from './jobs/eventReminders.js';
 import EventReminder from './models/EventReminder.js';
+import ChatNotification from './models/ChatNotification.js';
 import ShareLink from './models/ShareLink.js';
 
 const PORT = process.env.PORT || 3000;
@@ -39,6 +40,8 @@ async function start() {
   await MissatgeEsdeveniment.init();
   await DeviceToken.init();
   await EventReminder.init();
+  // L'índex únic evita que dos missatges alhora enviïn dos avisos del mateix xat (#401).
+  await ChatNotification.init();
   // L'índex únic del codi ha d'existir abans de crear cap enllaç compartit (#341).
   await ShareLink.init();
   // Notificacions push (#270): un FIREBASE_SERVICE_ACCOUNT mal format atura l'arrencada; si no n'hi ha, només s'avisa.

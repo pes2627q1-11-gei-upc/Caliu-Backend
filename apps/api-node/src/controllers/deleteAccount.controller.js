@@ -9,6 +9,7 @@ import MissatgeXatbot from '../models/MissatgeXatbot.js';
 import MissatgeEsdeveniment from '../models/MissatgeEsdeveniment.js';
 import DeviceToken from '../models/DeviceToken.js';
 import EventReminder from '../models/EventReminder.js';
+import ChatNotification from '../models/ChatNotification.js';
 import ShareLink from '../models/ShareLink.js';
 import AccioModeracio from '../models/AccioModeracio.js';
 import Warning from '../models/Warning.js';
@@ -35,6 +36,7 @@ async function removeData(userId) {
   await MissatgeEsdeveniment.updateMany({ senderId: userId }, { $unset: { senderId: 1, text: 1 } });
   await DeviceToken.deleteMany({ userId });
   await EventReminder.deleteMany({ userId });
+  await ChatNotification.deleteMany({ userId });
   await Interaction.deleteMany({ userId });
   await Follow.deleteMany({ $or: [{ follower: userId }, { followed: userId }] });
   await Warning.deleteMany({ recipient: userId });
