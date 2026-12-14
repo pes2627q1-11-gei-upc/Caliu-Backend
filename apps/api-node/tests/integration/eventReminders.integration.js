@@ -40,6 +40,8 @@ const SAME_DAY = localToUtc(day.year, day.month, day.day, 18, 10);
 let event;
 let send;
 const run = (now) => sendDueReminders(now, { send, pushEnabled: async () => true });
+// Ordre estable per comparar llistes d'ids sense dependre de l'ordre d'enviament.
+const sorted = (ids) => [...ids].sort((a, b) => a.localeCompare(b));
 const sentTo = (type) => send.mock.calls.filter(([, payload]) => payload.data.type === type).flatMap(([ids]) => ids);
 
 async function register(username) {
@@ -115,12 +117,12 @@ describe('#404 recordatori del dia abans amb MongoDB real', () => {
     await run(new Date(EVE_18H.getTime() - MINUTE_MS)); // 17:59: encara no
     await run(EVE);
     await run(new Date(EVE.getTime() + 5 * MINUTE_MS));
-    expect(sentTo('event_reminder_day_before').sort()).toEqual([anna.id, ben.id].sort());
+    expect(sorted(sentTo('event_reminder_day_before'))).toEqual(sorted([anna.id, ben.id]));
     expect(send).toHaveBeenCalledWith(expect.any(Array), expect.objectContaining({ body: 'Demà: «Concert» a les 19:00.' }));
 
     await run(SAME_DAY);
     await run(new Date(SAME_DAY.getTime() + 5 * MINUTE_MS));
-    expect(sentTo('event_reminder').sort()).toEqual([anna.id, ben.id].sort());
+    expect(sorted(sentTo('event_reminder'))).toEqual(sorted([anna.id, ben.id]));
     expect(await EventReminder.countDocuments({ userId: anna.id })).toBe(2);
   });
 
