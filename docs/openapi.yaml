@@ -307,6 +307,7 @@ paths:
                     - en
                   nearbyEvents:
                     type: boolean
+                    description: Avís diari dels esdeveniments nous a prop (#401, vegeu PUT /users/me/location). Per defecte, true.
                   chatMessages:
                     type: boolean
                   eventReminders:
@@ -335,6 +336,7 @@ paths:
                     - en
                   nearbyEvents:
                     type: boolean
+                    description: Avís diari dels esdeveniments nous a prop (#401, vegeu PUT /users/me/location). Per defecte, true.
                   chatMessages:
                     type: boolean
                   eventReminders:
@@ -360,6 +362,7 @@ paths:
                   - en
                 nearbyEvents:
                   type: boolean
+                  description: Avís diari dels esdeveniments nous a prop (#401, vegeu PUT /users/me/location). Per defecte, true.
                 chatMessages:
                   type: boolean
                 eventReminders:
@@ -1246,6 +1249,55 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '401':
           description: Cal una sessió vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /users/me/location:
+    put:
+      summary: Desa la ubicació aproximada per als avisos d'esdeveniments propers
+      description: |
+        Esdeveniments propers (#401, HU 20). L'app l'envia només si té el permís d'ubicació i l'usuari no l'ha
+        desactivat. Es desa arrodonida a 2 decimals (uns 1 km) i substitueix l'anterior: no se'n guarda historial.
+        No surt mai a cap resposta de l'API.
+
+        Una tasca programada, cada hora de 10 a 21 h (hora de Barcelona), busca els esdeveniments arribats a l'agenda
+        els últims 7 dies, no acabats ni arxivats, dins del radi d'activitat de l'usuari (`proximitatKm`, per defecte
+        10 km), i li envia com a molt un avís al dia amb fins a 3 títols. No hi surten els esdeveniments que ja coneix
+        («Hi aniré», preferits, assistits) ni els d'avisos anteriors. Les dades de l'avís són
+        `{ type: 'nearby_event', eventId }` (el primer esdeveniment). Respecta `nearbyEvents` de `/users/me/settings`,
+        i una ubicació que no s'ha renovat en 30 dies no es fa servir.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [lat, lng]
+              properties:
+                lat: { type: number, minimum: -90, maximum: 90, example: 41.387 }
+                lng: { type: number, minimum: -180, maximum: 180, example: 2.17 }
+      responses:
+        '204': { description: Ubicació desada }
+        '400':
+          description: Camps no vàlids o coordenades fora de rang (error comú de l'API, sense `code`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Sessió no vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    delete:
+      summary: Esborra la ubicació aproximada
+      description: L'app la crida quan l'usuari desactiva la ubicació. Idempotent. Sense ubicació no es reben avisos d'esdeveniments propers.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { description: Ubicació esborrada (o no n'hi havia) }
+        '401':
+          description: Sessió no vàlida
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }

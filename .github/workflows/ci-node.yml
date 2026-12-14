@@ -50,3 +50,7 @@ jobs:
       - run: npm run test:share-links:integration
         env:
           TEST_MONGO_URI: mongodb://127.0.0.1:27017/caliu_share_links_integration_test
+      # Esdeveniments propers (#401): consulta geogràfica, un avís al dia i cap esdeveniment repetit amb MongoDB real.
+      - run: npm run test:nearby:integration
+        env:
+          TEST_MONGO_URI: mongodb://127.0.0.1:27017/caliu_nearby_integration_test
