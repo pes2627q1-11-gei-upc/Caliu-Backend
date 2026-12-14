@@ -310,6 +310,7 @@ paths:
                     description: Avís diari dels esdeveniments nous a prop (#401, vegeu PUT /users/me/location). Per defecte, true.
                   chatMessages:
                     type: boolean
+                    description: Avís dels missatges nous als xats dels esdeveniments (#401). Per defecte, true.
                   eventReminders:
                     type: boolean
                     description: Recordatori abans dels esdeveniments «Hi aniré» (#271). Per defecte, true.
@@ -339,6 +340,7 @@ paths:
                     description: Avís diari dels esdeveniments nous a prop (#401, vegeu PUT /users/me/location). Per defecte, true.
                   chatMessages:
                     type: boolean
+                    description: Avís dels missatges nous als xats dels esdeveniments (#401). Per defecte, true.
                   eventReminders:
                     type: boolean
                     description: Recordatori abans dels esdeveniments «Hi aniré» (#271). Per defecte, true.
@@ -365,6 +367,7 @@ paths:
                   description: Avís diari dels esdeveniments nous a prop (#401, vegeu PUT /users/me/location). Per defecte, true.
                 chatMessages:
                   type: boolean
+                  description: Avís dels missatges nous als xats dels esdeveniments (#401). Per defecte, true.
                 eventReminders:
                   type: boolean
                   description: Recordatori abans dels esdeveniments «Hi aniré» (#271). Per defecte, true.
@@ -1796,6 +1799,10 @@ paths:
           espais o caràcters invisibles com U+200B); es permeten els salts de línia i el tabulador.
         - Si l'esdeveniment encara no té sala, es crea en aquest moment.
         - Màxim 30 missatges per minut i usuari, comptant junts els enviats per REST i pel WebSocket (`RATE_LIMITED`).
+        - Avís push (#401): els altres membres de la sala reben una notificació amb el títol de l'esdeveniment (en el
+          seu idioma) i «autor: fragment del missatge», i les dades `{ type: 'event_chat', eventId }`. No la rep
+          l'autor ni qui té `chatMessages` desactivat a `/users/me/settings`, i cada persona en rep com a molt una
+          per xat cada 5 minuts. També s'envia per als missatges del WebSocket. La resposta no espera l'enviament.
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }

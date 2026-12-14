@@ -18,6 +18,7 @@ import { scheduleDailyEventArchive } from './jobs/archiveEvents.js';
 import { scheduleDailyEventChats } from './jobs/eventChats.js';
 import { scheduleEventReminders } from './jobs/eventReminders.js';
 import EventReminder from './models/EventReminder.js';
+import ChatNotification from './models/ChatNotification.js';
 import { NearbyDigest, NearbyEventNotice } from './models/NearbyNotification.js';
 import { scheduleNearbyEvents } from './jobs/nearbyEvents.js';
 import ShareLink from './models/ShareLink.js';
@@ -41,6 +42,8 @@ async function start() {
   await MissatgeEsdeveniment.init();
   await DeviceToken.init();
   await EventReminder.init();
+  // L'índex únic evita que dos missatges alhora enviïn dos avisos del mateix xat (#401).
+  await ChatNotification.init();
   // Els índexs únics garanteixen un sol avís d'esdeveniments propers al dia i cap esdeveniment repetit (#401).
   await NearbyDigest.init();
   await NearbyEventNotice.init();

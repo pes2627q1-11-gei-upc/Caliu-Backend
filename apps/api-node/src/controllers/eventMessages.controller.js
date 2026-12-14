@@ -4,6 +4,7 @@ import { httpError } from '../domain/httpError.js';
 import { validateFields } from '../domain/userValidation.js';
 import { cleanMessageText, isRoomMember, parseMessagePage, roomMemberIds } from '../domain/eventMessage.js';
 import { deleteOwnMessage, ensureEventChat, listEventMessages, saveEventMessage, senderProfile } from '../services/eventMessages.js';
+import { queueChatNotification } from '../services/chatNotifications.js';
 import { CHAT_ERRORS } from '../sockets/chatRooms.js';
 
 // Comprovació comuna d'accés a la sala: 404 si l'esdeveniment no existeix, 403 si l'usuari no n'és membre
@@ -58,7 +59,7 @@ export async function listMessages(req, res, next) {
 
 // POST /events/{id}/messages (#256, HU 64): envia un missatge de text al xat de l'esdeveniment.
 // Només hi poden escriure els membres de la sala. El missatge es desa i es difon als membres connectats pel
-// WebSocket, amb el mateix format que els enviats per /ws.
+// WebSocket, amb el mateix format que els enviats per /ws. Els altres membres en reben un avís push (#401).
 export async function postEventMessage(req, res, next) {
   try {
     validateFields(req.body, ['text']);
@@ -67,6 +68,7 @@ export async function postEventMessage(req, res, next) {
     const eventId = await requireRoomMember(req);
     const message = await saveEventMessage(eventId, senderProfile(req.user), text);
     await broadcast(req, message.eventId, { type: 'message', message });
+    queueChatNotification(message.eventId, message);
     res.status(201).json(message);
   } catch (err) {
     next(err);
