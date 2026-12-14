@@ -1380,7 +1380,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/EventLanguage' }
         - { $ref: '#/components/parameters/EventAcceptLanguage' }
-        - { name: q, in: query, schema: { type: string }, description: "Text lliure: títol, lloc, municipi o etiqueta" }
+        - { name: q, in: query, schema: { type: string }, description: "Text lliure: títol, lloc, municipi o etiqueta; també el títol traduït quan lang o Accept-Language resol es o en" }
         - { name: category, in: query, schema: { type: string }, description: "Una o més categories separades per coma (vegeu /events/categories)", example: "Música,Teatre" }
         - { name: tag, in: query, schema: { type: string }, description: "Una o més etiquetes separades per coma" }
         - { name: comarca, in: query, schema: { type: string } }
@@ -1420,15 +1420,16 @@ paths:
 
   /events/search:
     get:
-      summary: Cerca d'esdeveniments per títol i etiquetes originals
+      summary: Cerca d'esdeveniments per títol i etiquetes
       description: |
         Retorna la mateixa pàgina que /events. El text retornat es localitza amb lang o Accept-Language,
-        però els termes de cerca s'apliquen al títol i etiquetes originals.
+        i els termes de cerca s'apliquen al títol i etiquetes originals i també al títol traduït
+        quan l'idioma resolt és es o en.
         Cada camp sense traducció vigent conserva el text original. No es crida el traductor.
       parameters:
         - { $ref: '#/components/parameters/EventLanguage' }
         - { $ref: '#/components/parameters/EventAcceptLanguage' }
-        - { name: q, in: query, required: true, schema: { type: string }, description: "Text de cerca; també admet els filtres de /events" }
+        - { name: q, in: query, required: true, schema: { type: string }, description: "Text de cerca al títol i etiquetes originals, i al títol traduït quan lang o Accept-Language resol es o en; també admet els filtres de /events" }
         - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
       responses:

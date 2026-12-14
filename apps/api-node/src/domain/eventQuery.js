@@ -60,7 +60,7 @@ function parsePriceFilter(value) {
   throw new QueryError('Paràmetre "price" invàlid (ha de ser "free" o "paid")');
 }
 
-export function parseEventQuery(query = {}, now = new Date(), { maxLimit = MAX_LIMIT } = {}) {
+export function parseEventQuery(query = {}, now = new Date(), { maxLimit = MAX_LIMIT, language = null } = {}) {
   const filter = {};
 
   // --- Dates: un esdeveniment coincideix si el seu interval se solapa amb [from, to].
@@ -102,6 +102,9 @@ export function parseEventQuery(query = {}, now = new Date(), { maxLimit = MAX_L
   if (q) {
     const rx = new RegExp(escapeRegex(q), 'i');
     filter.$or = [{ title: rx }, { venue: rx }, { municipality: rx }, { tags: rx }];
+    if (language === 'es' || language === 'en') {
+      filter.$or.push({ [`translations.${language}.title.text`]: rx });
+    }
   }
 
   // --- Proximitat
@@ -159,7 +162,7 @@ export function accentInsensitiveRegex(text, { exact = false } = {}) {
 // Mateixos filtres, paginació i ordre que GET /events, però amb "q" obligatori i avaluat NOMÉS
 // contra el títol i les etiquetes. Cada paraula de "q" ha de coincidir amb el títol O amb alguna
 // etiqueta (així "teatre infantil" troba un esdeveniment amb aquestes dues etiquetes).
-export function parseSearchQuery(query = {}, now = new Date()) {
+export function parseSearchQuery(query = {}, now = new Date(), { language = null } = {}) {
   const raw = Array.isArray(query.q) ? query.q.join(' ') : query.q;
   if (typeof raw !== 'string' || !raw.trim()) {
     throw new QueryError('Paràmetre "q" obligatori (text a cercar)');
@@ -176,7 +179,11 @@ export function parseSearchQuery(query = {}, now = new Date()) {
   const terms = q.split(/\s+/).slice(0, MAX_SEARCH_TERMS);
   parsed.filter.$and = terms.map((term) => {
     const rx = accentInsensitiveRegex(term);
-    return { $or: [{ title: rx }, { tags: rx }] };
+    const $or = [{ title: rx }, { tags: rx }];
+    if (language === 'es' || language === 'en') {
+      $or.push({ [`translations.${language}.title.text`]: rx });
+    }
+    return { $or };
   });
 
   return { ...parsed, q };

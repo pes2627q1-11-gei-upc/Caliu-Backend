@@ -171,6 +171,28 @@ describe('parseEventQuery', () => {
     expect(rx.test('axb')).toBe(false);
   });
 
+  it.each(['es', 'en'])('afegeix el títol traduït en %s sense alterar la resta de la consulta', (language) => {
+    const query = { q: 'musica.b', category: 'Música', page: '2', limit: '5' };
+    const original = parseEventQuery(query, NOW);
+    const result = parseEventQuery(query, NOW, { language });
+    const rx = original.filter.$or[0].title;
+    expect(result).toEqual({
+      ...original,
+      filter: { ...original.filter, $or: [...original.filter.$or, { [`translations.${language}.title.text`]: rx }] },
+    });
+    const translated = result.filter.$or[4][`translations.${language}.title.text`];
+    expect(translated.test('MUSICA.B')).toBe(true);
+    expect(translated.test('música.b')).toBe(false);
+    expect(translated.test('musicaXb')).toBe(false);
+  });
+
+  it.each(['ca', null, undefined])('manté el filtre original amb idioma %s', (language) => {
+    const query = { q: 'jazz', tag: 'Concerts', page: '2' };
+    const result = parseEventQuery(query, NOW, { language });
+    expect(result).toEqual(parseEventQuery(query, NOW));
+    expect(result.filter.$or).toEqual([{ title: /jazz/i }, { venue: /jazz/i }, { municipality: /jazz/i }, { tags: /jazz/i }]);
+  });
+
   it('limita el límit màxim a 100 i calcula el skip', () => {
     const r = parseEventQuery({ limit: '500', page: '3' }, NOW);
     expect(r.limit).toBe(100);
@@ -239,6 +261,32 @@ describe('parseSearchQuery', () => {
     const fields = filter.$and.flatMap((c) => c.$or.flatMap((x) => Object.keys(x)));
     expect(new Set(fields)).toEqual(new Set(['title', 'tags']));
     expect(filter.$or).toBeUndefined(); // el $or de GET /events (amb venue i municipality) no s'hi barreja
+  });
+
+  it.each(['es', 'en'])('afegeix el títol traduït en %s a cada paraula sense alterar la resta', (language) => {
+    const query = { q: 'musica a.b', category: 'Música', page: '2', limit: '5' };
+    const original = parseSearchQuery(query, NOW);
+    const result = parseSearchQuery(query, NOW, { language });
+    expect(result).toEqual({
+      ...original,
+      filter: { ...original.filter, $and: original.filter.$and.map(({ $or }) => ({
+        $or: [...$or, { [`translations.${language}.title.text`]: $or[0].title }],
+      })) },
+    });
+    const translated = result.filter.$and.map(({ $or }) => $or[2][`translations.${language}.title.text`]);
+    expect(translated[0].test('MÚSICA')).toBe(true);
+    expect(translated[1].test('a.b')).toBe(true);
+    expect(translated[1].test('axb')).toBe(false);
+  });
+
+  it.each(['ca', null, undefined])('manté el filtre original amb idioma %s', (language) => {
+    const query = { q: 'jazz blues', tag: 'Concerts', page: '2' };
+    const result = parseSearchQuery(query, NOW, { language });
+    expect(result).toEqual(parseSearchQuery(query, NOW));
+    expect(result.filter.$and).toEqual([
+      { $or: [{ title: accentInsensitiveRegex('jazz') }, { tags: accentInsensitiveRegex('jazz') }] },
+      { $or: [{ title: accentInsensitiveRegex('blues') }, { tags: accentInsensitiveRegex('blues') }] },
+    ]);
   });
 
   it('troba per títol o per etiqueta, sense accents ni majúscules', () => {
