@@ -1577,7 +1577,9 @@ paths:
       description: |
         Check-in amb geolocalització (#244, HU #42). Desa l'assistència de l'usuari autenticat si:
         - és a 200 m o menys de la ubicació de l'esdeveniment (distància de Haversine);
-        - és dins de la franja de l'esdeveniment, amb 30 minuts de marge abans de l'inici i després de la fi;
+        - és dins de la franja de l'esdeveniment, amb 30 minuts de marge abans de l'inici i després de la fi.
+          Si l'esdeveniment no té una fi vàlida (sense fi, o no posterior a l'inici), s'admet fins al final del dia
+          en què comença; si la fi és a les 00:00 (hora de Barcelona), compta tot aquell dia (#397);
         - si envia `accuracy`, la precisió del GPS és de 100 m o millor.
 
         És idempotent: el primer check-in respon 201 i els següents 200, amb l'hora del primer.

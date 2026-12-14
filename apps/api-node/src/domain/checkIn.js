@@ -1,5 +1,6 @@
 import { httpError } from './httpError.js';
 import { invalid, validateFields } from './userValidation.js';
+import { localParts, localToUtc } from './localTime.js';
 
 // Check-in amb geolocalització (#244, HU #42): l'usuari verifica que assisteix a un esdeveniment.
 // Lògica pura (sense base de dades): validació del cos, distància i franja horària.
@@ -43,11 +44,25 @@ export function distanceMeters(a, b) {
   return 2 * EARTH_RADIUS_METERS * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-// Franja en què s'admet el check-in. Les dades de l'agenda porten l'inici a les 00:00 i la fi a les
-// 23:59:59 de l'últim dia, de manera que la franja cobreix tots els dies de l'esdeveniment.
+// Fi real de l'esdeveniment (#397). Les dades de l'agenda solen portar la fi a les 23:59:59 de l'últim dia i es fa
+// servir tal qual. Però no sempre n'hi ha una de vàlida, i llavors l'esdeveniment acabaria en començar:
+//   - Fi a les 00:00 en hora de Barcelona: és una data sense hora i l'esdeveniment dura tot aquell dia, com a l'app
+//     (eventHasEnded a lib/data/event_when.dart), que mostra el botó de check-in fins llavors.
+//   - Sense fi, o no posterior a l'inici: no se sap quant dura, i s'admet fins al final del dia en què comença.
+function effectiveEnd(start, end) {
+  const hasDuration = end > start;
+  const day = localParts(hasDuration ? end : start);
+  const dateOnly = day.hour === 0 && day.minute === 0 && day.second === 0;
+  if (hasDuration && !dateOnly) return end;
+  return localToUtc(day.year, day.month, day.day + 1);
+}
+
+// Franja en què s'admet el check-in: de TIME_MARGIN_MS abans de l'inici a TIME_MARGIN_MS després de la fi. Les dades
+// de l'agenda porten l'inici a les 00:00 i la fi a les 23:59:59 de l'últim dia, de manera que la franja cobreix tots
+// els dies de l'esdeveniment.
 export function checkInWindow(event) {
   const start = new Date(event.startDate);
-  const end = new Date(event.endDate ?? event.startDate);
+  const end = effectiveEnd(start, new Date(event.endDate ?? event.startDate));
   return { opensAt: new Date(start.getTime() - TIME_MARGIN_MS), closesAt: new Date(end.getTime() + TIME_MARGIN_MS) };
 }
 

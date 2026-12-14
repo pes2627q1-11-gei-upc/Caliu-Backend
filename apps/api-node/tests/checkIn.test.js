@@ -187,6 +187,32 @@ describe('#245 POST /events/{id}/check-in: dins i fora del radi i de l’horari'
     }
   });
 
+  // #397: sense una fi vàlida, s'admet fins al final del dia en què comença. Rellotge fix (només la data: els
+  // temporitzadors continuen sent reals perquè supertest funcioni) a les 21:00 de Barcelona d'un acte que ha
+  // començat a les 19:00: abans de la correcció, la franja s'hauria tancat a les 19:30.
+  describe('#397 a mig esdeveniment sense una fi vàlida', () => {
+    const START = new Date('2026-12-05T18:00:00Z'); // 19:00 a Barcelona
+    beforeEach(() => jest.useFakeTimers({ now: new Date('2026-12-05T20:00:00Z'), advanceTimers: true }));
+    afterEach(() => jest.useRealTimers());
+
+    it.each([
+      ['sense data de fi', undefined],
+      ['amb la fi igual a l’inici', START],
+    ])('%s, accepta el check-in', async (_name, endDate) => {
+      Object.assign(event, { startDate: START, endDate });
+      const res = await checkIn(VENUE);
+      expect(res.status).toBe(201);
+    });
+
+    it('l’endemà ja no l’accepta', async () => {
+      Object.assign(event, { startDate: START, endDate: undefined });
+      jest.setSystemTime(new Date('2026-12-06T09:00:00Z'));
+      const res = await checkIn(VENUE);
+      expect(res.status).toBe(422);
+      expect(res.body.code).toBe('CHECK_IN_OUTSIDE_TIME_WINDOW');
+    });
+  });
+
   it('fora del radi i de l’horari, el motiu és l’horari', async () => {
     shiftEvent(-5, -4);
     const res = await checkIn(north(1_000));
