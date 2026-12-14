@@ -122,11 +122,53 @@ describe('#245 franja horària: de 30 min abans de l’inici a 30 min després d
     expectRejected(rejection(exhibition, VENUE, new Date('2027-02-01T10:00:00Z')), 'CHECK_IN_OUTSIDE_TIME_WINDOW');
   });
 
-  it('sense data de fi, la franja acaba 30 min després de l’inici', () => {
-    const noEnd = event({ endDate: undefined });
-    expect(checkInWindow(noEnd).closesAt).toEqual(new Date(START.getTime() + TIME_MARGIN_MS));
-    expect(verifyCheckIn(noEnd, VENUE, new Date(START.getTime() + 10 * 60 * 1000))).toBe(0);
-    expectRejected(rejection(noEnd, VENUE, DURING), 'CHECK_IN_OUTSIDE_TIME_WINDOW');
+  describe('#397 sense una fi vàlida, s’admet a mig esdeveniment', () => {
+    // 5 de desembre, hora de Barcelona (UTC+1): l'esdeveniment comença a les 19:00 locals.
+    const END_OF_DAY = new Date('2026-12-05T23:00:00Z'); // 00:00 locals del 6 de desembre
+    const LATE = new Date('2026-12-05T22:00:00Z'); // 23:00 locals, molt més enllà de l'inici + 30 min
+
+    it.each([
+      ['sense data de fi', { endDate: undefined }],
+      ['amb data de fi null', { endDate: null }],
+      ['amb la fi igual a l’inici', { endDate: START }],
+      ['amb la fi anterior a l’inici', { endDate: new Date(START.getTime() - 60_000) }],
+    ])('%s, la franja dura fins al final del dia en què comença', (_name, overrides) => {
+      const noDuration = event(overrides);
+      expect(checkInWindow(noDuration)).toEqual({
+        opensAt: new Date(START.getTime() - TIME_MARGIN_MS),
+        closesAt: new Date(END_OF_DAY.getTime() + TIME_MARGIN_MS),
+      });
+      expect(verifyCheckIn(noDuration, VENUE, DURING)).toBe(0);
+      expect(verifyCheckIn(noDuration, VENUE, LATE)).toBe(0);
+      expectRejected(rejection(noDuration, VENUE, new Date('2026-12-06T10:00:00Z')), 'CHECK_IN_OUTSIDE_TIME_WINDOW');
+    });
+
+    it('amb la fi a les 00:00 locals (data sense hora), cobreix tot aquell dia com a l’app', () => {
+      const midnight = new Date('2026-12-04T23:00:00Z'); // 00:00 locals del 5 de desembre
+      const dateOnly = event({ startDate: midnight, endDate: midnight });
+      expect(checkInWindow(dateOnly).closesAt).toEqual(new Date(END_OF_DAY.getTime() + TIME_MARGIN_MS));
+      expect(verifyCheckIn(dateOnly, VENUE, DURING)).toBe(0);
+      expectRejected(rejection(dateOnly, VENUE, new Date(END_OF_DAY.getTime() + TIME_MARGIN_MS + MS)),
+        'CHECK_IN_OUTSIDE_TIME_WINDOW');
+    });
+
+    it('un esdeveniment de diversos dies amb la fi a les 00:00 locals admet check-in l’últim dia', () => {
+      const multiDay = event({
+        startDate: new Date('2026-12-02T23:00:00Z'), endDate: new Date('2026-12-04T23:00:00Z'), // 3 – 5 des., locals
+      });
+      expect(verifyCheckIn(multiDay, VENUE, DURING)).toBe(0);
+      expect(checkInWindow(multiDay).closesAt).toEqual(new Date(END_OF_DAY.getTime() + TIME_MARGIN_MS));
+    });
+
+    it('el final del dia té en compte l’horari d’estiu (UTC+2)', () => {
+      const summer = event({ startDate: new Date('2026-07-10T17:00:00Z'), endDate: undefined }); // 19:00 locals
+      expect(checkInWindow(summer).closesAt).toEqual(new Date(new Date('2026-07-10T22:00:00Z').getTime() + TIME_MARGIN_MS));
+    });
+
+    it('una fi real amb hora es respecta: no s’allarga fins al final del dia', () => {
+      expect(checkInWindow(event()).closesAt).toEqual(new Date(END.getTime() + TIME_MARGIN_MS));
+      expectRejected(rejection(event(), VENUE, LATE), 'CHECK_IN_OUTSIDE_TIME_WINDOW');
+    });
   });
 
   it('accepta dates en format text (documents sense hidratar)', () => {

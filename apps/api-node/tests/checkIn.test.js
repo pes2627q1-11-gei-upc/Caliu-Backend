@@ -7,6 +7,7 @@ import Interaction from '../src/models/Interaction.js';
 import Session from '../src/models/Session.js';
 import User from '../src/models/User.js';
 import app from '../src/app.js';
+import { localParts, localToUtc } from '../src/domain/localTime.js';
 
 // #244: POST /events/{id}/check-in. Aquí es prova l'endpoint amb un check-in vàlid (dins del radi i de la
 // franja). Els casos dins/fora del radi i de l'horari són a la #245. Models simulats, cap MongoDB.
@@ -185,6 +186,20 @@ describe('#245 POST /events/{id}/check-in: dins i fora del radi i de l’horari'
       expect(res.body.code).toBe('CHECK_IN_OUTSIDE_TIME_WINDOW');
       expect(Interaction.findOneAndUpdate).not.toHaveBeenCalled();
     }
+  });
+
+  // #397: l'app mostra el botó tot el dia si l'esdeveniment no té una fi vàlida; el backend ho ha d'acceptar.
+  it.each([
+    ['sense data de fi', undefined],
+    ['amb la fi igual a l’inici', 'start'],
+  ])('a mig esdeveniment %s, accepta el check-in', async (_name, end) => {
+    // Fa 1 h que ha començat, sense passar de mitjanit (hora de Barcelona) perquè la prova no depengui de l'hora.
+    const today = localParts(new Date());
+    const midnight = localToUtc(today.year, today.month, today.day);
+    event.startDate = new Date(Math.max(Date.now() - HOUR, midnight.getTime()));
+    event.endDate = end === 'start' ? event.startDate : end;
+    const res = await checkIn(VENUE);
+    expect(res.status).toBe(201);
   });
 
   it('fora del radi i de l’horari, el motiu és l’horari', async () => {
