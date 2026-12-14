@@ -7,7 +7,7 @@ import ChatNotification from '../src/models/ChatNotification.js';
 import Event from '../src/models/Event.js';
 import Interaction from '../src/models/Interaction.js';
 import User from '../src/models/User.js';
-import { notifyChatMessage } from '../src/services/chatNotifications.js';
+import { notifyChatMessage, queueChatNotification } from '../src/services/chatNotifications.js';
 
 // #401: avís push dels missatges del xat. Lògica pura i servei amb models simulats; la prova de punta a punta amb
 // MongoDB real és a tests/integration/chatNotifications.integration.js.
@@ -146,5 +146,11 @@ describe('#401 notifyChatMessage', () => {
 
   it('sense opcions, comprova si Firebase està configurat (als tests no ho està)', async () => {
     await expect(notifyChatMessage(EVENT, message)).resolves.toMatchObject({ disabled: true });
+  });
+
+  it('queueChatNotification l’envia sense esperar-lo i no llança', async () => {
+    expect(queueChatNotification(EVENT, message)).toBeUndefined();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(Interaction.distinct).not.toHaveBeenCalled(); // sense Firebase configurat, no fa res
   });
 });

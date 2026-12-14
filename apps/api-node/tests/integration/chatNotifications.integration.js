@@ -44,8 +44,10 @@ const { default: Session } = await import('../../src/models/Session.js');
 const { default: User } = await import('../../src/models/User.js');
 const { default: XatEsdeveniment } = await import('../../src/models/XatEsdeveniment.js');
 
-const savedEnv = { secret: process.env.JWT_SECRET, ttl: process.env.JWT_TTL_SECONDS, terms: process.env.TERMS_VERSION };
-const TERMS = 'chat-notifications-test-v1';
+const TERMS = 'chat-notifications-test-v1'; // el registre exigeix acceptar la versió vigent dels termes (#296)
+const TEST_ENV = { JWT_SECRET: 'caliu-chat-notifications-test-secret-32b', JWT_TTL_SECONDS: '3600', TERMS_VERSION: TERMS };
+const savedEnv = Object.fromEntries(Object.keys(TEST_ENV).map((name) => [name, process.env[name]]));
+const HOUR_MS = 3600_000;
 const PASSWORD = 'Contrasenya-test-42';
 let server;
 let realtime;
@@ -84,9 +86,7 @@ async function connect(user) {
 }
 
 beforeAll(async () => {
-  process.env.JWT_SECRET = 'caliu-chat-notifications-test-secret-32b';
-  process.env.TERMS_VERSION = TERMS;
-  process.env.JWT_TTL_SECONDS = '3600';
+  Object.assign(process.env, TEST_ENV);
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
   await mongoose.connection.dropDatabase();
   await initializeUserIndexes();
@@ -105,17 +105,18 @@ beforeEach(async () => {
   messaging.sendEachForMulticast.mockClear();
   await Promise.all([User, Session, Event, Interaction, XatEsdeveniment, MissatgeEsdeveniment, DeviceToken, ChatNotification]
     .map((model) => model.deleteMany({})));
-  const tomorrow = Date.now() + 24 * 3600_000;
-  event = await Event.create({ code: 'AVIS-1', title: 'Concert', startDate: new Date(tomorrow), endDate: new Date(tomorrow + 7200_000) });
+  // Un acte de demà: encara s'hi pot marcar «Hi aniré».
+  const startDate = new Date(Date.now() + 24 * HOUR_MS);
+  event = await Event.create({ code: 'AVIS-1', title: 'Concert', startDate, endDate: new Date(startDate.getTime() + 2 * HOUR_MS) });
 });
 
 afterAll(async () => {
   delete app.locals.realtime;
-  await realtime?.close();
-  await new Promise((resolve) => (server ? server.close(resolve) : resolve()));
-  if (mongoose.connection.readyState === 1) await mongoose.connection.dropDatabase();
+  await realtime.close();
+  await new Promise((resolve) => server.close(resolve));
+  await mongoose.connection.dropDatabase();
   await mongoose.disconnect();
-  for (const [name, value] of [['JWT_SECRET', savedEnv.secret], ['JWT_TTL_SECONDS', savedEnv.ttl], ['TERMS_VERSION', savedEnv.terms]]) {
+  for (const [name, value] of Object.entries(savedEnv)) {
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
   }

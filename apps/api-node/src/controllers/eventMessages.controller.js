@@ -4,7 +4,7 @@ import { httpError } from '../domain/httpError.js';
 import { validateFields } from '../domain/userValidation.js';
 import { cleanMessageText, isRoomMember, parseMessagePage, roomMemberIds } from '../domain/eventMessage.js';
 import { deleteOwnMessage, ensureEventChat, listEventMessages, saveEventMessage, senderProfile } from '../services/eventMessages.js';
-import { notifyChatMessage } from '../services/chatNotifications.js';
+import { queueChatNotification } from '../services/chatNotifications.js';
 import { CHAT_ERRORS } from '../sockets/chatRooms.js';
 
 // Comprovació comuna d'accés a la sala: 404 si l'esdeveniment no existeix, 403 si l'usuari no n'és membre
@@ -68,8 +68,7 @@ export async function postEventMessage(req, res, next) {
     const eventId = await requireRoomMember(req);
     const message = await saveEventMessage(eventId, senderProfile(req.user), text);
     await broadcast(req, message.eventId, { type: 'message', message });
-    // No s'espera: no llança mai i l'enviament a FCM no ha de retardar la resposta.
-    notifyChatMessage(message.eventId, message);
+    queueChatNotification(message.eventId, message);
     res.status(201).json(message);
   } catch (err) {
     next(err);

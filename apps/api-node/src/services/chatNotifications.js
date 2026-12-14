@@ -14,6 +14,8 @@ import { sendPush } from './pushNotifications.js';
 
 const sendChatPush = (ids, payload) => sendPush('chatMessages', ids, payload);
 const pushConfigured = async () => Boolean(await getFirebaseMessaging());
+// Només el tipus d'error: el missatge podria incloure dades dels usuaris o del xat.
+const logFailure = (err) => console.error('No s’ha pogut avisar d’un missatge del xat', err?.name ?? 'Error');
 
 // Reserva l'avís de cada persona: només si no n'ha rebut cap del xat en l'interval. Si en té un de recent, el
 // filtre no hi coincideix, l'upsert intenta crear-ne un altre i l'índex únic ho impedeix (E11000).
@@ -79,8 +81,13 @@ export async function notifyChatMessage(eventId, message, { now = new Date(), se
     }
     return result;
   } catch (err) {
-    // Només el tipus: el missatge podria incloure dades dels usuaris o del xat.
-    console.error('No s’ha pogut avisar d’un missatge del xat', err?.name ?? 'Error');
+    logFailure(err);
     return { ...result, error: true };
   }
+}
+
+// Per a qui publica el missatge (REST i WebSocket): envia l'avís sense esperar-lo, perquè l'enviament a FCM no
+// retardi la resposta. notifyChatMessage ja no llança; el `.catch` només és una salvaguarda.
+export function queueChatNotification(eventId, message) {
+  notifyChatMessage(eventId, message).catch(logFailure);
 }
