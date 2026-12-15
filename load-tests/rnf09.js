@@ -1,7 +1,7 @@
-// Prova de càrrega RNF-09 (Escalabilitat) — Caliu
-// Criteri: el sistema manté els temps de resposta de l'RNF-01 (p95 < 2 s) amb 500 usuaris simultanis.
+// RNF-09 load test (Scalability) — Caliu
+// Criterion: the system keeps the RNF-01 response times (p95 < 2 s) with 500 concurrent users.
 //
-// Execució:
+// Run:
 //   k6 run -e BASE_URL=http://localhost:3000 -e PROFILE=smoke load-tests/rnf09.js
 //   k6 run -e BASE_URL=http://localhost:3000 -e PROFILE=load  load-tests/rnf09.js
 
@@ -12,12 +12,12 @@ import { check, group, sleep } from 'k6';
 const BASE_URL = __ENV.BASE_URL || 'http://localhost:3000';
 const PROFILE = __ENV.PROFILE || 'smoke';
 
-// Rutes reals de l'api-node (src/app.js i src/routes/events.routes.js)
+// Real api-node routes (src/app.js and src/routes/events.routes.js)
 const PATHS = {
   login: '/auth/login',
-  nearby: '/events/nearby', // mapa -> ?lat=&lng=&radiusKm=&limit= (l'app demana fins a 250 per als clústers)
-  list: '/events',          // llistat paginat -> ?page=&limit=
-  search: '/events/search', // cerca al títol i a les etiquetes -> ?q=
+  nearby: '/events/nearby', // map -> ?lat=&lng=&radiusKm=&limit= (the app requests up to 250 for the clusters)
+  list: '/events',          // paginated list -> ?page=&limit=
+  search: '/events/search', // search in the title and tags -> ?q=
   detail: (id) => `/events/${id}`,
 };
 
@@ -32,12 +32,12 @@ const CITIES = [
 const KEYWORDS = ['teatre', 'concert', 'museu', 'cinema', 'festa', 'exposició', 'música'];
 
 const PROFILES = {
-  // 1 usuari durant 1 minut: comprova que el script i les rutes funcionen
+  // 1 user for 1 minute: checks that the script and the routes work
   smoke: [
     { duration: '5s', target: 1 },
     { duration: '1m', target: 1 },
   ],
-  // Rampa fins a 500 usuaris, es mantenen 3 minuts i baixa
+  // Ramp up to 500 users, hold for 3 minutes and ramp down
   load: [
     { duration: '1m', target: 100 },
     { duration: '2m', target: 500 },
@@ -56,16 +56,16 @@ export const options = {
     },
   },
   thresholds: {
-    // Criteri de l'RNF-09 aplicat a tota l'API i, per separat, a l'endpoint del mapa
+    // RNF-09 criterion applied to the whole API and, separately, to the map endpoint
     http_req_duration: ['p(95)<2000'],
     'http_req_duration{endpoint:nearby}': ['p(95)<2000'],
-    // Menys d'un 1 % de peticions fallides
+    // Fewer than 1% failed requests
     http_req_failed: ['rate<0.01'],
     checks: ['rate>0.99'],
   },
 };
 
-// Valor uniforme entre 0 (inclòs) i 1 (exclòs), amb el generador natiu de k6.
+// Uniform value between 0 (inclusive) and 1 (exclusive), with the native k6 generator.
 function random() {
   return new Uint32Array(crypto.randomBytes(4))[0] / 0x100000000;
 }
@@ -82,7 +82,7 @@ function extractItems(body) {
   return [];
 }
 
-// S'executa una sola vegada abans de la prova: desperta el servidor i obté IDs reals
+// Runs only once before the test: wakes up the server and gets real IDs
 export function setup() {
   const res = http.get(`${BASE_URL}${PATHS.list}?page=1&limit=50`, { timeout: '60s' });
   if (res.status !== 200) {
@@ -97,7 +97,7 @@ export function setup() {
   }
   if (ids.length === 0) console.warn('Sense IDs d\'esdeveniments: no es provarà la fitxa de detall');
 
-  // Opcional: si els endpoints demanen sessió, passa -e TEST_EMAIL=... -e TEST_PASSWORD=...
+  // Optional: if the endpoints require a session, pass -e TEST_EMAIL=... -e TEST_PASSWORD=...
   let token = null;
   if (__ENV.TEST_EMAIL && __ENV.TEST_PASSWORD) {
     const login = http.post(
@@ -112,7 +112,7 @@ export function setup() {
   return { ids, token };
 }
 
-// Cada usuari virtual repeteix aquest recorregut: mapa -> llistat -> cerca -> fitxa
+// Each virtual user repeats this route: map -> list -> search -> detail
 export default function (data) {
   const headers = data.token ? { Authorization: `Bearer ${data.token}` } : {};
   const city = pick(CITIES);
@@ -152,7 +152,7 @@ export default function (data) {
     group('fitxa', () => {
       const r = http.get(`${BASE_URL}${PATHS.detail(pick(data.ids))}`, {
         headers,
-        // "name" agrupa totes les URL amb ID diferent sota una sola mètrica
+        // "name" groups all URLs with different IDs under a single metric
         tags: { endpoint: 'detail', name: 'GET /events/:id' },
       });
       check(r, { 'detail 200': (res) => res.status === 200 });

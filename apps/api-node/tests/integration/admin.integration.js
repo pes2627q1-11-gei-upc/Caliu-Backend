@@ -9,9 +9,9 @@ import SyncState from '../../src/models/SyncState.js';
 import app from '../../src/app.js';
 import { PASSWORD, auth, register, registerAdmin, useIntegrationDatabase } from './integrationSetup.js';
 
-// Endpoints del panell d'administració de punta a punta (#335, HU #237): API real + MongoDB real, sense cap model
-// simulat. Cobreix el llistat i la cerca d'usuaris (#332), l'historial de moderació (#333), el resum (#334) i els
-// permisos de tots els endpoints que fa servir el panell, també els de moderació de la HU #235.
+// Admin panel endpoints end to end (#335, HU #237): real API + real MongoDB, without any mocked
+// model. Covers the user list and search (#332), the moderation history (#333), the summary (#334) and the
+// permissions of all endpoints used by the panel, also the moderation ones from HU #235.
 
 useIntegrationDatabase('caliu_admin_integration_test', {
   models: [Session, User, AccioModeracio, Warning],
@@ -25,7 +25,7 @@ const warn = (admin, id, text = 'Respecta les normes') => auth(request(app).post
 const names = (res) => res.body.items.map((item) => item.username);
 
 describe('#335 permisos de tots els endpoints del panell', () => {
-  // Tots els endpoints que fa servir el panell (HU #237), també els de moderació (HU #235).
+  // All endpoints used by the panel (HU #237), also the moderation ones (HU #235).
   const endpoints = (targetId) => [
     ['GET /admin/stats', (req) => req.get('/admin/stats')],
     ['GET /admin/users', (req) => req.get('/admin/users?q=a')],
@@ -83,15 +83,15 @@ describe('#335 llistat i cerca d\'usuaris (#332)', () => {
     await block(admin, anna.id).expect(200);
 
     const byName = await get(admin, '/admin/users?q=ANNA');
-    expect(names(byName)).toEqual(['Annabel_2', 'Anna_1']); // dels més nous als més antics
+    expect(names(byName)).toEqual(['Annabel_2', 'Anna_1']); // newest first
     expect(byName.body.items.find((u) => u.username === 'Anna_1')).toMatchObject({
       email: 'anna@example.cat', status: 'blocked', block: { reason: 'Spam', by: admin.id },
     });
     expect(byName.body.items.find((u) => u.username === 'Annabel_2')).toMatchObject({ status: 'active', block: null });
 
     expect(names(await get(admin, '/admin/users?q=correu.cat'))).toEqual(['Annabel_2']);
-    expect(names(await get(admin, '/admin/users?q=annex'))).toEqual(['Pau_3']); // també dins el correu
-    expect(names(await get(admin, '/admin/users?q=.*'))).toEqual([]); // caràcters especials literals
+    expect(names(await get(admin, '/admin/users?q=annex'))).toEqual(['Pau_3']); // also inside the email
+    expect(names(await get(admin, '/admin/users?q=.*'))).toEqual([]); // literal special characters
   });
 
   it('filtra per estat i rol, i pagina amb el total', async () => {
@@ -100,7 +100,7 @@ describe('#335 llistat i cerca d\'usuaris (#332)', () => {
     for (const name of ['U_1', 'U_2', 'U_3', 'U_4']) users.push(await register(name));
     await block(admin, users[0].id).expect(200);
     await block(admin, users[2].id).expect(200);
-    // Un compte antic sense el camp role compta com a usuari normal.
+    // An old account without the role field counts as a normal user.
     await User.collection.updateOne({ _id: new mongoose.Types.ObjectId(users[3].id) }, { $unset: { role: '' } });
 
     expect(names(await get(admin, '/admin/users?status=blocked'))).toEqual(['U_3', 'U_1']);
@@ -144,7 +144,7 @@ describe('#335 historial de moderació (#333)', () => {
     const [anna, pau] = [await register('Anna_1'), await register('Pau_1')];
     await block(first, anna.id).expect(200);
     await block(second, pau.id).expect(200);
-    // Una acció antiga, desada directament amb la data d'ahir.
+    // An old action, saved directly with yesterday's date.
     await AccioModeracio.create({
       action: 'warning', admin: first.id, user: pau.id, reason: 'Avís antic', at: new Date('2026-01-15T10:00:00Z'),
     });
@@ -153,7 +153,7 @@ describe('#335 historial de moderació (#333)', () => {
     expect(byAdmin.body.items.map((item) => item.user.username)).toEqual(['Pau_1']);
 
     const january = await get(first, '/admin/moderation-actions?from=2026-01-01&to=2026-01-15');
-    expect(january.body.items.map((item) => item.reason)).toEqual(['Avís antic']); // `to` inclou tot el dia
+    expect(january.body.items.map((item) => item.reason)).toEqual(['Avís antic']); // `to` includes the whole day
     const since = await get(first, '/admin/moderation-actions?from=2026-02-01');
     expect(since.body.total).toBe(2);
     expect((await get(first, '/admin/moderation-actions?from=2026-02-01&to=2026-01-01')).status).toBe(400);
@@ -173,7 +173,7 @@ describe('#335 historial de moderació (#333)', () => {
 
 describe('#335 resum del panell (#334)', () => {
   const syncState = (fields) => SyncState.collection.updateOne(
-    { _id: 'daily_agenda_sync' }, { $set: fields }, { upsert: true }, // com ho desa el trigger d'Atlas
+    { _id: 'daily_agenda_sync' }, { $set: fields }, { upsert: true }, // as the Atlas trigger stores it
   );
 
   it('compta usuaris, administradors, bloquejats i esdeveniments del catàleg i arxivats', async () => {
@@ -190,7 +190,7 @@ describe('#335 resum del panell (#334)', () => {
     expect(res.body).toMatchObject({
       users: { total: 3, admins: 1, blocked: 1 },
       events: { catalog: 2, archived: 1 },
-      lastSync: null, // el trigger encara no s'ha executat
+      lastSync: null, // the trigger has not run yet
     });
   });
 
@@ -205,7 +205,7 @@ describe('#335 resum del panell (#334)', () => {
       nextRetryAt: '2026-12-09T04:30:00.000Z', error: 'HTTP 503', summary: null,
     });
 
-    // Amb el registre de la ingesta (#280), també les xifres de l'execució, sense el detall dels errors.
+    // With the ingestion log (#280), also the run figures, without the error details.
     await syncState({
       attempts: 2, status: 'success', lastAttemptAt: new Date('2026-12-09T04:30:00Z'), nextRetryAt: null, lastError: null,
       ultimaExecucio: {
@@ -244,7 +244,7 @@ describe('#335 flux del panell: buscar un usuari, avisar-lo, bloquejar-lo i veur
     expect(card.body.user.status).toBe('blocked');
     expect(card.body.items.map((item) => item.action)).toEqual(['block', 'warning']);
     expect((await get(admin, '/admin/stats')).body.users).toEqual({ total: 2, admins: 1, blocked: 1 });
-    // L'usuari bloquejat ja no pot entrar.
+    // The blocked user can no longer sign in.
     const login = await request(app).post('/auth/login').send({ email: anna.email, password: PASSWORD });
     expect(login.status).toBe(403);
   });

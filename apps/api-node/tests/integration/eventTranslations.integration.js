@@ -7,7 +7,7 @@ import { translatePendingEvents } from '../../src/services/eventTranslations.js'
 import { loadTrigger } from '../atlasLoader.js';
 import { originalHash } from '../../src/domain/eventTranslation.js';
 
-// Instància efímera local explícita; mai no es llegeixen .env ni MONGO_URI.
+// Explicit local ephemeral instance; .env and MONGO_URI are never read.
 const uri = process.env.TEST_MONGO_URI;
 if (!uri) throw new Error('Cal TEST_MONGO_URI amb MongoDB local de test');
 const destination = new URL(uri);
@@ -53,7 +53,7 @@ test('upsert real del sync -> job -> traduccions persistides -> HTTP en ca/es/en
   expect(stored.sourceHash).toBe(originalHash(doc));
   expect(stored.title).toBe(raw.title);
   expect(stored.translations.es.title.text).toBe('Concierto de Navidad');
-  // El model Mongoose conserva els camps escrits directament pel job natiu.
+  // The Mongoose model keeps the fields written directly by the native job.
   expect((await Event.findById(doc._id).lean()).translations.en.title.text).toBe('Christmas concert');
   for (const [lang, title] of [['ca', raw.title], ['es', 'Concierto de Navidad'], ['en', 'Christmas concert']]) {
     const detail = await request(app).get(`/events/${doc._id}`).query({ lang }).expect(200);
@@ -135,7 +135,7 @@ test('deu errors permanents no bloquegen cinc esdeveniments bons en cinc passade
   expect(passes[1].translated).toBe(5);
   expect(await collection.countDocuments({ sourceLanguage: 'ca' })).toBe(5);
   expect(passes.every(({ requests }) => requests <= 10)).toBe(true);
-  // Després del tercer error, els invàlids deixen lliure el pressupost durant una setmana.
+  // After the third error, invalid ones free the budget for a week.
   expect(passes[4]).toMatchObject({ requests: 0, deferred: 10 });
 });
 

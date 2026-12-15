@@ -1,7 +1,7 @@
 import { jest } from '@jest/globals';
 import request from 'supertest';
 
-// Es simula el model Event perquè els tests no necessiten MongoDB.
+// The Event model is mocked so tests do not need MongoDB.
 const findById = jest.fn();
 jest.unstable_mockModule('../src/models/Event.js', () => ({
   default: { findById, find: jest.fn(), countDocuments: jest.fn(), aggregate: jest.fn() },

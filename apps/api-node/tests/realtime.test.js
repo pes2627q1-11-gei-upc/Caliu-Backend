@@ -6,7 +6,7 @@ import Session from '../src/models/Session.js';
 import { CLOSE, REALTIME_PATH } from '../src/sockets/realtime.js';
 import { signTestToken, TEST_SECRET, useRealtimeServer } from './realtimeTestServer.js';
 
-// #262: servidor WebSocket amb JWT. Servidor HTTP real en un port efímer; models simulats, cap MongoDB.
+// #262: WebSocket server with JWT. Real HTTP server on an ephemeral port; mocked models, no MongoDB.
 const ID = '64b7f0c2a1b2c3d4e5f60718';
 const JTI = 'b'.repeat(64);
 const rt = useRealtimeServer({ heartbeatIntervalMs: 100, authTimeoutMs: 300, maxPayloadBytes: 1024 });
@@ -16,7 +16,7 @@ const token = (options = {}, secret) => signTestToken({ subject: ID, jti: JTI, s
 
 function connect({ path = REALTIME_PATH, headers, ...options } = {}) {
   const ws = new WebSocket(`${rt.url}${path}`, { headers, ...options });
-  ws.on('error', () => {}); // els tests miren el tancament, no l'error del client
+  ws.on('error', () => {}); // the tests check the close, not the client error
   rt.clients.push(ws);
   return ws;
 }
@@ -40,7 +40,7 @@ async function expectClosedWith(ws, expected) {
   await expect(nextClose(ws)).resolves.toEqual({ code: expected.code, reason: expected.reason });
 }
 
-// El 'close' del servidor pot arribar just després del del client: esperem que el registre es buidi.
+// The server 'close' may arrive right after the client's: we wait for the registry to empty.
 async function waitFor(condition, timeoutMs = 2000) {
   const start = Date.now();
   while (!condition()) {

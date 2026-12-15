@@ -1,12 +1,12 @@
-// Client del servei de mobilitat de WayGo (#226, HU #211): estacions de Bicing/AMBici i punts de recàrrega
-// propers a un punt. La clau és de Caliu i només viu al servidor (WAYGO_API_KEY): mai arriba a l'app.
-// Si no està configurat o WayGo falla, retorna null i la fitxa es mostra sense la secció.
+// Client of the WayGo mobility service (#226, HU #211): Bicing/AMBici stations and charging points
+// near a point. The key belongs to Caliu and only lives on the server (WAYGO_API_KEY): it never reaches the app.
+// If it is not configured or WayGo fails, it returns null and the detail page is shown without the section.
 
 const PATH = '/api/external/nearby-mobility/';
 const DEFAULT_TIMEOUT_MS = 5_000;
 const MAX_TIMEOUT_MS = 30_000;
 
-// Temps màxim curt: la fitxa no ha d'esperar WayGo.
+// Short timeout: the detail page must not wait for WayGo.
 function timeoutMs() {
   const value = Number(process.env.WAYGO_TIMEOUT_MS);
   return Number.isInteger(value) && value >= 1 && value <= MAX_TIMEOUT_MS ? value : DEFAULT_TIMEOUT_MS;
@@ -16,8 +16,8 @@ export function isWayGoConfigured() {
   return Boolean(process.env.WAYGO_API_URL?.trim() && process.env.WAYGO_API_KEY?.trim());
 }
 
-// Punts de mobilitat (format de WayGo) a menys de `radiusMeters` de (lat, lng), o null si no n'hi ha.
-// Els avisos dels logs no inclouen ni la clau ni la URL.
+// Mobility points (WayGo format) within `radiusMeters` of (lat, lng), or null if there are none.
+// Log warnings include neither the key nor the URL.
 export async function fetchNearbyMobility({ lat, lng, radiusMeters }) {
   if (!isWayGoConfigured()) return null;
 
@@ -28,7 +28,7 @@ export async function fetchNearbyMobility({ lat, lng, radiusMeters }) {
     console.error('WAYGO_API_URL no vàlida: no es mostra la mobilitat');
     return null;
   }
-  // WayGo fa servir "lon" (no "lng") i el radi en metres.
+  // WayGo uses "lon" (not "lng") and the radius in meters.
   url.search = new URLSearchParams({ lat: String(lat), lon: String(lng), radius: String(radiusMeters) }).toString();
 
   try {

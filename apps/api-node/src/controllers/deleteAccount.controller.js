@@ -26,7 +26,7 @@ async function detachModeration(userId) {
   await User.updateMany({ 'block.by': userId }, { $set: { 'block.by': deleted, 'block.reason': reason } });
 }
 
-// Elimina primer les dades dependents. Si falla un pas, el mateix DELETE pot reprendre la neteja.
+// Deletes dependent data first. If a step fails, the same DELETE can resume the cleanup.
 async function removeData(userId) {
   const conversations = await SessioXatbot.distinct('_id', { userId });
   await MissatgeXatbot.deleteMany({ sessionId: { $in: conversations } });

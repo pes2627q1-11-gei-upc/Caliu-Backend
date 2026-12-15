@@ -6,7 +6,7 @@ export function getMe(req, res) {
   res.json(publicUser(req.user));
 }
 
-// Mateixa resposta per a GET i PUT. proximitatKm és null si l'usuari no n'ha triat cap (#123).
+// Same response for GET and PUT. proximitatKm is null if the user has not chosen one (#123).
 function preferencesResponse(user) {
   return { tags: user.tags ?? [], preferences: user.preferences, proximitatKm: user.proximitatKm ?? null };
 }
@@ -15,7 +15,7 @@ export function getPreferences(req, res) {
   res.json(preferencesResponse(req.user));
 }
 
-// La identitat prové exclusivament del middleware; cap camp intern es desa.
+// The identity comes exclusively from the middleware; no internal field is saved.
 async function updateOwnUser(req, changes) {
   return User.findOneAndUpdate(
     { _id: req.user._id },
@@ -39,7 +39,7 @@ export async function replacePreferences(req, res, next) {
   try {
     const changes = { preferences: validatePreferences(req.body) };
     if (req.body.tags !== undefined) changes.tags = validateTags(req.body.tags);
-    // Si no s'envia, el radi no canvia: desar només les categories no l'ha d'esborrar.
+    // If not sent, the radius does not change: saving only the categories must not erase it.
     if (req.body.proximitatKm !== undefined) {
       changes.proximitatKm = validateProximitatKm(req.body.proximitatKm);
     }

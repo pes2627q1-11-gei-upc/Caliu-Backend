@@ -13,8 +13,8 @@ import {
 } from '../src/jobs/eventReminders.js';
 import { loadTrigger } from './atlasLoader.js';
 
-// #271: recordatori push dels esdeveniments «Hi aniré». Models i FCM simulats, cap MongoDB.
-// Les dates de l'agenda són en hora de Barcelona: la mitjanit local del 10/12 és el 9/12 a les 23:00 UTC.
+// #271: push reminder of «Hi aniré» events. Mocked models and FCM, no MongoDB.
+// Agenda dates are in Barcelona time: local midnight on 10/12 is 9/12 at 23:00 UTC.
 const at = (iso) => new Date(iso);
 const DEC_10_MIDNIGHT = '2026-12-09T23:00:00.000Z';
 
@@ -63,10 +63,10 @@ describe('#271 quan toca el recordatori', () => {
   });
 
   it.each([
-    ['2026-12-10T16:59:59.999Z', false], // encara no
-    ['2026-12-10T17:00:00.000Z', true], // 1 h abans
-    ['2026-12-10T17:55:00.000Z', true], // el servidor s'ha despertat tard, però encara no ha començat
-    ['2026-12-10T18:00:00.000Z', false], // ja ha començat: no té sentit
+    ['2026-12-10T16:59:59.999Z', false], // not yet
+    ['2026-12-10T17:00:00.000Z', true], // 1 h before
+    ['2026-12-10T17:55:00.000Z', true], // the server woke up late, but it has not started yet
+    ['2026-12-10T18:00:00.000Z', false], // it has already started: it makes no sense
   ])('un acte que comença a les 19:00 es recorda a %s: %s', (now, due) => {
     expect(isReminderDue({ startDate: DEC_10_MIDNIGHT, schedule: 'A les 19 h' }, at(now))).toBe(due);
   });
@@ -80,7 +80,7 @@ describe('#271 quan toca el recordatori', () => {
 });
 
 describe('#271 text del recordatori', () => {
-  // Format real de les traduccions: { text, sourceHash } i només vàlides per al títol actual (#372).
+  // Real translation format: { text, sourceHash } and only valid for the current title (#372).
   const cell = (text, of = 'Concert de Nadal') => ({ text, sourceHash: textHash(of) });
   const event = {
     title: 'Concert de Nadal', sourceLanguage: 'ca', startDate: DEC_10_MIDNIGHT, schedule: 'A les 9.05 h',
@@ -91,7 +91,7 @@ describe('#271 text del recordatori', () => {
     ['ca', 'Hi aniràs aviat', '«Concert de Nadal» comença a les 09:05.'],
     ['es', 'Irás pronto', '«Concierto de Navidad» empieza a las 09:05.'],
     ['en', 'Coming up soon', '“Christmas concert” starts at 09:05.'],
-    ['fr', 'Hi aniràs aviat', '«Concert de Nadal» comença a les 09:05.'], // idioma desconegut: català
+    ['fr', 'Hi aniràs aviat', '«Concert de Nadal» comença a les 09:05.'], // unknown language: Catalan
   ])('en %s, amb el títol traduït i l’hora amb minuts', (language, title, body) => {
     expect(reminderMessage(event, language)).toEqual({ title, body });
   });
@@ -108,13 +108,13 @@ describe('#271 text del recordatori', () => {
 });
 
 describe('#271 tasca programada sendDueReminders', () => {
-  const NOW = at('2026-12-10T17:10:00.000Z'); // 18:10 a Barcelona
+  const NOW = at('2026-12-10T17:10:00.000Z'); // 18:10 in Barcelona
   const ANNA = '64b7f0c2a1b2c3d4e5f60a01';
   const BEN = '64b7f0c2a1b2c3d4e5f60a02';
   const CARME = '64b7f0c2a1b2c3d4e5f60a03';
   const DANI = '64b7f0c2a1b2c3d4e5f60a04';
-  const CONCERT = '6710f1c2a1b2c3d4e5f60a10'; // 19:00: toca ara
-  const NIGHT = '6710f1c2a1b2c3d4e5f60a11'; // 22:00: encara no
+  const CONCERT = '6710f1c2a1b2c3d4e5f60a10'; // 19:00: due now
+  const NIGHT = '6710f1c2a1b2c3d4e5f60a11'; // 22:00: not yet
   let events;
   let interactions;
   let users;
@@ -146,13 +146,13 @@ describe('#271 tasca programada sendDueReminders', () => {
     jest.spyOn(Interaction, 'find').mockImplementation(({ eventId: { $in: ids }, type, notificacionsActives }) =>
       chain(interactions.filter((row) => row.type === type && ids.includes(String(row.eventId))
         && (notificacionsActives === undefined || row.notificacionsActives === notificacionsActives))));
-    // Com MongoDB: només exclou qui ha desactivat el recordatori si la consulta ho demana.
+    // Like MongoDB: it only excludes those who disabled the reminder if the query asks for it.
     jest.spyOn(User, 'find').mockImplementation(({ _id: { $in: ids }, ...filter }) => chain(ids.map((id) => users[id])
       .filter((user) => user && (filter['settings.eventReminders']?.$ne !== false || user.settings?.eventReminders !== false))));
     jest.spyOn(EventReminder, 'bulkWrite').mockImplementation(async (operations) => {
       const upsertedIds = {};
       operations.forEach(({ updateOne: { filter } }, index) => {
-        // Com l'índex únic (userId, eventId, kind): els recordatoris del mateix dia, sense sufix.
+        // Like the unique index (userId, eventId, kind): same-day reminders, without suffix.
         const key = `${filter.userId}:${filter.eventId}${filter.kind === 'same_day' ? '' : `:${filter.kind}`}`;
         if (!reminders.has(key)) { reminders.add(key); upsertedIds[index] = `r${index}`; }
       });
@@ -234,7 +234,7 @@ describe('#271 tasca programada sendDueReminders', () => {
     const [filter] = Event.find.mock.calls[0];
     expect(filter.archivedAt).toBeNull();
     expect(filter.startDate.$gt.toISOString()).toBe('2026-12-09T16:10:00.000Z');
-    // Fins a 31 h després: el recordatori del dia abans (#404) surt des de les 18:00 de la vigília.
+    // Up to 31 h later: the day-before reminder (#404) goes out from 18:00 on the eve.
     expect(filter.startDate.$lte.toISOString()).toBe('2026-12-12T00:10:00.000Z');
     expect(Interaction.find).toHaveBeenCalledWith({ eventId: { $in: [CONCERT] }, type: 'going' });
     expect(User.find.mock.calls[0][0]).toMatchObject({ 'settings.eventReminders': { $ne: false } });
@@ -244,9 +244,9 @@ describe('#271 tasca programada sendDueReminders', () => {
     users[DANI] = { _id: DANI, settings: { language: 'es' } };
     interactions.push({ userId: DANI, eventId: CONCERT, type: 'going' });
     send.mockImplementation(async (ids) => {
-      if (ids.includes(ANNA)) return { sent: 1, failed: 2, removed: 2 }; // l'Anna té 3 dispositius, 2 caducats
-      if (ids.includes(BEN)) return { skipped: true }; // el Ben no té cap dispositiu
-      throw new Error('FCM no disponible'); // el grup en castellà (la Dani) falla
+      if (ids.includes(ANNA)) return { sent: 1, failed: 2, removed: 2 }; // Anna has 3 devices, 2 expired
+      if (ids.includes(BEN)) return { skipped: true }; // Ben has no device
+      throw new Error('FCM no disponible'); // the Spanish group (Dani) fails
     });
     const result = await run(NOW);
     expect(result).toEqual(counts({ events: 1, reserved: 3, delivered: 1, rejected: 2, skipped: 1, errors: 1 }));
@@ -304,8 +304,8 @@ describe('#271 tasca programada sendDueReminders', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  // La revisió de la PR: la ingesta no desa l'hora a part, només el text `schedule`. Es parteix d'una fila de la
-  // font de dades obertes, es passa pel normalitzador del trigger d'Atlas i es comprova el recordatori.
+  // The PR review: ingestion does not store the time separately, only the `schedule` text. It starts from a row of the
+  // open data source, goes through the Atlas trigger normalizer and the reminder is checked.
   describe('de la font de dades a la notificació', () => {
     const trigger = loadTrigger(undefined);
     const ROW = {
@@ -316,9 +316,9 @@ describe('#271 tasca programada sendDueReminders', () => {
 
     beforeEach(() => {
       const { doc } = trigger.normalizeItem(ROW);
-      expect(doc.startDate.toISOString()).toBe(DEC_10_MIDNIGHT); // mitjanit a Barcelona
+      expect(doc.startDate.toISOString()).toBe(DEC_10_MIDNIGHT); // midnight in Barcelona
       expect(doc.schedule).toBe('A les 21.30 h');
-      expect(doc).not.toHaveProperty('hour'); // la ingesta no desa l'hora a part
+      expect(doc).not.toHaveProperty('hour'); // ingestion does not store the time separately
       events = [{ _id: JAZZ, ...doc }];
       interactions = [{ userId: ANNA, eventId: JAZZ, type: 'going' }];
     });
@@ -374,7 +374,7 @@ describe('#271 tasca programada sendDueReminders', () => {
   });
 });
 
-// #404: segon recordatori, el dia abans a les 18:00 (hora de Barcelona).
+// #404: second reminder, the day before at 18:00 (Barcelona time).
 describe('#404 recordatori del dia abans', () => {
   const event = (extra = {}) => ({ title: 'Concert', startDate: at(DEC_10_MIDNIGHT), schedule: 'A les 19 h', ...extra });
 
@@ -392,11 +392,11 @@ describe('#404 recordatori del dia abans', () => {
   });
 
   it.each([
-    ['2026-12-09T16:59:59.999Z', []], // vigília, abans de les 18:00
-    ['2026-12-09T17:00:00.000Z', ['day_before']], // vigília, 18:00
-    ['2026-12-09T22:59:00.000Z', ['day_before']], // vigília, 23:59
-    ['2026-12-09T23:00:00.000Z', []], // mitjanit: ja és el dia de l'acte
-    ['2026-12-10T17:00:00.000Z', ['same_day']], // 1 h abans
+    ['2026-12-09T16:59:59.999Z', []], // eve, before 18:00
+    ['2026-12-09T17:00:00.000Z', ['day_before']], // eve, 18:00
+    ['2026-12-09T22:59:00.000Z', ['day_before']], // eve, 23:59
+    ['2026-12-09T23:00:00.000Z', []], // midnight: it is already the day of the event
+    ['2026-12-10T17:00:00.000Z', ['same_day']], // 1 h before
   ])('a %s toquen %j', (now, kinds) => {
     expect(dueReminderKinds(event(), at(now))).toEqual(kinds);
   });
@@ -418,8 +418,8 @@ describe('#404 recordatori del dia abans', () => {
   });
 
   describe('a la tasca programada', () => {
-    const EVE = at('2026-12-09T17:10:00.000Z'); // 18:10 de la vigília
-    const SAME_DAY = at('2026-12-10T17:10:00.000Z'); // 18:10 del dia, 50 min abans
+    const EVE = at('2026-12-09T17:10:00.000Z'); // 18:10 on the eve
+    const SAME_DAY = at('2026-12-10T17:10:00.000Z'); // 18:10 on the day, 50 min before
     const ANNA = '64b7f0c2a1b2c3d4e5f60b01';
     const BEN = '64b7f0c2a1b2c3d4e5f60b02';
     const CARME = '64b7f0c2a1b2c3d4e5f60b03';
@@ -444,7 +444,7 @@ describe('#404 recordatori del dia abans', () => {
         (row) => row.type === type && (notificacionsActives === undefined || row.notificacionsActives === notificacionsActives))));
       jest.spyOn(User, 'find').mockImplementation(({ _id: { $in: ids }, ...filter }) => chain(ids.map((id) => users[id])
         .filter((user) => user && (filter['settings.eventReminders']?.$ne !== false || user.settings?.eventReminders !== false))));
-      // Com l'índex únic (userId, eventId, kind).
+      // Like the unique index (userId, eventId, kind).
       jest.spyOn(EventReminder, 'bulkWrite').mockImplementation(async (operations) => {
         const upsertedIds = {};
         operations.forEach(({ updateOne: { filter } }, index) => {

@@ -1,10 +1,10 @@
-// Carrega esdeveniments FICTICIS perquè el frontend pugui treballar abans que
-// el trigger d'Atlas hagi omplert `esdeveniments`. NO l'executeu contra la BD d'Atlas (és la de producció).
+// Loads FICTITIOUS events so the frontend can work before
+// the Atlas trigger has filled `esdeveniments`. DO NOT run it against the Atlas DB (it is production).
 //
-//   npm run seed          -> esborra els de prova i en torna a crear (dates relatives a avui)
-//   npm run seed:clear    -> només esborra els de prova
+//   npm run seed          -> deletes the test ones and creates them again (dates relative to today)
+//   npm run seed:clear    -> only deletes the test ones
 //
-// Només toca documents amb source = 'seed'; mai les dades reals.
+// It only touches documents with source = 'seed'; never the real data.
 import mongoose from 'mongoose';
 import { connectDB } from '../config/db.js';
 import Event from '../models/Event.js';
@@ -12,7 +12,7 @@ import Event from '../models/Event.js';
 const DAY = 24 * 60 * 60 * 1000;
 const HOUR = 60 * 60 * 1000;
 
-// Dades de prova. coords = [longitud, latitud]. Les hores són UTC.
+// Test data. coords = [longitude, latitude]. Times are UTC.
 const SEED = [
   { n: 1, title: 'Vinils al capvespre', categories: ['Música'], tags: ['Música', 'En directe', 'Vinils'], d: 1, h: 16, dur: 3, mun: 'Barcelona', com: 'Barcelonès', venue: 'Can Casacuberta', coords: [2.1734, 41.3851], price: 0 },
   { n: 2, title: 'Argila i cafè', categories: ['Tallers', 'Arts'], tags: ['Taller', 'Cafè'], d: 2, h: 9, dur: 2, mun: 'Sabadell', com: 'Vallès Occidental', venue: 'Cafè del Centre', coords: [2.1086, 41.5463], price: 12 },
@@ -54,7 +54,7 @@ function build(e) {
     tags: e.tags,
     price: e.price,
     url: `https://example.org/esdeveniments/${code}`,
-    images: [`https://picsum.photos/seed/${code}/800/450`], // imatge de mostra
+    images: [`https://picsum.photos/seed/${code}/800/450`], // sample image
     source: 'seed',
   };
 }
@@ -62,7 +62,7 @@ function build(e) {
 async function run() {
   const clearOnly = process.argv.includes('--clear');
   await connectDB();
-  await Event.init(); // assegura que els índexs (2dsphere, code únic...) existeixen
+  await Event.init(); // makes sure the indexes (2dsphere, unique code...) exist
 
   const removed = await Event.deleteMany({ source: 'seed' });
   console.log(`Esborrats ${removed.deletedCount} esdeveniments de prova`);

@@ -9,8 +9,8 @@ import Interaction from '../src/models/Interaction.js';
 import User from '../src/models/User.js';
 import { notifyChatMessage, queueChatNotification } from '../src/services/chatNotifications.js';
 
-// #401: avís push dels missatges del xat. Lògica pura i servei amb models simulats; la prova de punta a punta amb
-// MongoDB real és a tests/integration/chatNotifications.integration.js.
+// #401: push notification of chat messages. Pure logic and service with mocked models; the end-to-end test with
+// real MongoDB is in tests/integration/chatNotifications.integration.js.
 const ANNA = '64b7f0c2a1b2c3d4e5f60901';
 const BERNAT = '64b7f0c2a1b2c3d4e5f60902';
 const CARLA = '64b7f0c2a1b2c3d4e5f60903';
@@ -25,7 +25,7 @@ describe('#401 text de l’avís', () => {
     const exact = 'a'.repeat(CHAT_SNIPPET_LENGTH);
     expect(chatSnippet(exact)).toBe(exact);
     expect(chatSnippet(`${'b'.repeat(CHAT_SNIPPET_LENGTH - 1)} més`)).toBe(`${'b'.repeat(CHAT_SNIPPET_LENGTH - 1)}…`);
-    // Un emoji compta com un caràcter: no es parteix.
+    // An emoji counts as one character: it is not split.
     expect(chatSnippet('😀'.repeat(CHAT_SNIPPET_LENGTH + 5))).toBe(`${'😀'.repeat(CHAT_SNIPPET_LENGTH)}…`);
   });
 
@@ -66,10 +66,10 @@ describe('#401 notifyChatMessage', () => {
     recent = new Set();
     send = jest.fn(async (ids) => ({ sent: ids.length, failed: 0, removed: 0 }));
     jest.spyOn(Interaction, 'distinct').mockImplementation(async () => members);
-    // Com MongoDB: només els usuaris demanats i sense chatMessages desactivat.
+    // Like MongoDB: only the requested users and without chatMessages disabled.
     jest.spyOn(User, 'find').mockImplementation(({ _id: { $in: ids }, ...filter }) => lean(ids.map((id) => users[id])
       .filter((user) => user && (filter['settings.chatMessages']?.$ne !== false || user.settings?.chatMessages !== false))));
-    // Com l'índex únic: un avís recent fa fallar l'upsert amb E11000.
+    // Like the unique index: a recent notification makes the upsert fail with E11000.
     jest.spyOn(ChatNotification, 'updateOne').mockImplementation(async ({ userId }) => {
       if (recent.has(userId)) throw Object.assign(new Error('E11000 duplicate key'), { code: 11000 });
       recent.add(userId);
@@ -111,7 +111,7 @@ describe('#401 notifyChatMessage', () => {
     send.mockClear();
     await expect(run()).resolves.toMatchObject({ recipients: 0 });
     expect(send).not.toHaveBeenCalled();
-    // Una persona nova a la sala sí que el rep.
+    // A new person in the room does get it.
     members.push(DANI);
     await run();
     expect(send).toHaveBeenCalledWith([DANI], expect.anything());
@@ -151,6 +151,6 @@ describe('#401 notifyChatMessage', () => {
   it('queueChatNotification l’envia sense esperar-lo i no llança', async () => {
     expect(queueChatNotification(EVENT, message)).toBeUndefined();
     await new Promise((resolve) => setImmediate(resolve));
-    expect(Interaction.distinct).not.toHaveBeenCalled(); // sense Firebase configurat, no fa res
+    expect(Interaction.distinct).not.toHaveBeenCalled(); // without Firebase configured, it does nothing
   });
 });

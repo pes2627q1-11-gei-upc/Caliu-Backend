@@ -2,9 +2,9 @@ import { Router } from 'express';
 import { listExternalEvents } from '../controllers/external.controller.js';
 import { createApiKeyAuth, parseApiKeys } from '../middlewares/apiKeyAuth.js';
 
-// Clau d'API dels clients externs (#212). Si EXTERNAL_API_KEYS està mal configurada, només es
-// desactiva l'API externa (503) i es deixa constància als logs: l'API de l'app mòbil ha de
-// continuar funcionant. El missatge d'error no inclou cap clau.
+// API key of external clients (#212). If EXTERNAL_API_KEYS is misconfigured, only the
+// external API is disabled (503) and it is noted in the logs: the mobile app API must
+// keep working. The error message includes no key.
 export function externalApiAuth(keys = process.env.EXTERNAL_API_KEYS) {
   try {
     return createApiKeyAuth(parseApiKeys(keys));
@@ -14,7 +14,7 @@ export function externalApiAuth(keys = process.env.EXTERNAL_API_KEYS) {
   }
 }
 
-// API per a clients externs (altres equips de PES). Totes les rutes exigeixen X-API-Key.
+// API for external clients (other PES teams). All routes require X-API-Key.
 const router = Router();
 router.use(externalApiAuth());
 router.get('/events', listExternalEvents);

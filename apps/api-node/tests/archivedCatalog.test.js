@@ -1,8 +1,8 @@
 import { jest } from '@jest/globals';
 import request from 'supertest';
 
-// #287: les rutes del catàleg (llistats, cerca, mapa) demanen a MongoDB només esdeveniments no arxivats,
-// i el detall per id continua retornant els arxivats. El model Event se simula: es comprova la consulta.
+// #287: catalog routes (lists, search, map) only request non-archived events from MongoDB,
+// and the detail by id still returns archived ones. The Event model is mocked: the query is checked.
 const EventModel = {
   find: jest.fn(),
   countDocuments: jest.fn(),
@@ -15,7 +15,7 @@ const { default: app } = await import('../src/app.js');
 const ACTIVE = { _id: '6710f1c2a1b2c3d4e5f60801', title: 'Concert actiu', endDate: new Date('2099-01-01') };
 const NOT_ARCHIVED = { archivedAt: null };
 
-// Event.find(filtre).sort().skip().limit().lean()
+// Event.find(filter).sort().skip().limit().lean()
 function listQuery(items) {
   const query = { sort: () => query, skip: () => query, limit: () => query, lean: async () => items };
   return query;

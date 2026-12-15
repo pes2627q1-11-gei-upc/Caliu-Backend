@@ -1,5 +1,5 @@
-// Registre en memòria dels sockets autenticats, indexats per l'id de l'usuari (#262). Un usuari pot tenir
-// diverses connexions obertes (p. ex. mòbil i web). La difusió als membres d'una sala (#263) el consultarà.
+// In-memory registry of authenticated sockets, indexed by user id (#262). A user can have
+// several open connections (e.g. phone and web). Broadcasting to a room's members (#263) will query it.
 export class ConnectionRegistry {
   #byUser = new Map();
 
@@ -16,7 +16,7 @@ export class ConnectionRegistry {
     if (sockets.size === 0) this.#byUser.delete(userId);
   }
 
-  // Còpia: qui la recorre pot tancar sockets sense alterar el registre mentre itera.
+  // Copy: whoever iterates it can close sockets without altering the registry while iterating.
   getSockets(userId) {
     return [...(this.#byUser.get(userId) ?? [])];
   }

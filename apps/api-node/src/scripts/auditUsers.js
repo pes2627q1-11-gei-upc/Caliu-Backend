@@ -3,7 +3,7 @@ import { connectDB } from '../config/db.js';
 import { auditUsers } from '../config/userIndexes.js';
 
 try {
-  // Aquest comandament no crea índexs ni modifica comptes.
+  // This command neither creates indexes nor modifies accounts.
   mongoose.set('autoIndex', false);
   await connectDB();
   const report = await auditUsers();

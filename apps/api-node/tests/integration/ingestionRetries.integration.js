@@ -6,12 +6,12 @@ import { initializeEventIndexes } from '../../src/config/eventIndexes.js';
 import { loadTrigger } from '../atlasLoader.js';
 import { atlasHttp, startAgendaApi } from '../agendaApiServer.js';
 
-// #281 (HU #56): reintents (#279) i registre d'errors (#280) de la ingesta contra una API de Dades Obertes simulada
-// per HTTP (tests/agendaApiServer.js). Els errors de xarxa són reals (connexió tallada, temps esgotat) i les esperes
-// entre reintents també: es mesuren amb el temps entre les peticions que rep el servidor. La BD és MongoDB real.
-// La CI ho executa amb el MongoDB del workflow:
+// #281 (HU #56): ingestion retries (#279) and error logging (#280) against an Open Data API mocked
+// over HTTP (tests/agendaApiServer.js). Network errors are real (connection reset, timeout) and so are the waits
+// between retries: they are measured with the time between the requests the server gets. The DB is real MongoDB.
+// CI runs it with the workflow's MongoDB:
 //   TEST_MONGO_URI=mongodb://127.0.0.1:27017/caliu_events_integration_test npm run test:ingestion:integration
-// Opt-in explícit i destí restringit: mai es reutilitza MONGO_URI ni es llegeix .env.
+// Explicit opt-in and restricted target: MONGO_URI is never reused and .env is never read.
 const uri = process.env.TEST_MONGO_URI;
 if (!uri) throw new Error('Cal TEST_MONGO_URI amb una instància MongoDB efímera de test');
 const destination = new URL(uri);
@@ -21,14 +21,14 @@ if (destination.protocol !== 'mongodb:' || !['localhost', '127.0.0.1'].includes(
   throw new Error('TEST_MONGO_URI ha d’apuntar a localhost/caliu_events_integration_test sense credencials ni opcions');
 }
 
-// Registres reals de l'Agenda Cultural (vegeu ingestion.integration.js): 13 elements, 10 de vàlids.
+// Real Agenda Cultural records (see ingestion.integration.js): 13 items, 10 valid.
 const AGENDA = JSON.parse(fs.readFileSync(new URL('../fixtures/agenda-cultural.json', import.meta.url), 'utf8'));
 const VALID = 10;
-const DAY = new Date('2026-12-03T04:00:00Z'); // primer tick del cron del dia de les dades
-const TIMEOUT_MS = 1000; // temps màxim de cada petició (a Atlas el posa la plataforma)
-const RETRY_TEST_TIMEOUT_MS = 40000; // les esperes reals de 2 + 4 + 8 s
+const DAY = new Date('2026-12-03T04:00:00Z'); // first cron tick of the data's day
+const TIMEOUT_MS = 1000; // timeout of each request (in Atlas it is set by the platform)
+const RETRY_TEST_TIMEOUT_MS = 40000; // the real waits of 2 + 4 + 8 s
 
-// Només es simula el rellotge (Date); els temporitzadors són reals perquè les esperes i la xarxa ho siguin.
+// Only the clock (Date) is mocked; timers are real so the waits and the network are too.
 const setNow = (date) => jest.useFakeTimers({
   now: date,
   doNotFake: ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate',
@@ -49,7 +49,7 @@ const syncState = () => mongoose.connection.db.collection('estatSincronitzacio')
 const errorLines = () => errors.mock.calls.map(([line]) => line);
 const summaries = () => logs.mock.calls.map(([line]) => line).filter((line) => line.startsWith('Resum de la ingesta: '))
   .map((line) => JSON.parse(line.slice('Resum de la ingesta: '.length)));
-// Temps entre peticions consecutives que ha rebut l'API simulada.
+// Time between consecutive requests received by the mocked API.
 const gaps = () => api.requests.slice(1).map((request, i) => request.at - api.requests[i].at);
 
 beforeAll(async () => {
@@ -102,10 +102,10 @@ describe('#281 reintents i registre de la ingesta amb l’API de Dades Obertes s
     const result = await run();
 
     expect(result).toMatchObject({ status: 'success', intents: 1, nous_inserits: VALID, reintents: 3 });
-    // La petició i els 3 reintents, tots amb la mateixa URL.
+    // The request and the 3 retries, all with the same URL.
     expect(api.requests).toHaveLength(4);
     expect(new Set(api.requests.map((r) => r.query.toString())).size).toBe(1);
-    // Esperes reals de 2, 4 i 8 s (el Retry-After d'1 s no l'escurça); la 3a inclou el temps esgotat.
+    // Real waits of 2, 4 and 8 s (the 1 s Retry-After does not shorten them); the 3rd includes the timeout.
     const [first, second, third] = gaps();
     expect(first).toBeGreaterThanOrEqual(2000 - 50);
     expect(first).toBeLessThan(3500);
@@ -113,7 +113,7 @@ describe('#281 reintents i registre de la ingesta amb l’API de Dades Obertes s
     expect(second).toBeLessThan(5500);
     expect(third).toBeGreaterThanOrEqual(TIMEOUT_MS + 8000 - 50);
 
-    // Una línia per error, amb l'error de xarxa real.
+    // One line per error, with the real network error.
     expect(errorLines()).toEqual([
       'Error de la ingesta [saturacio] {"pagina":1,"estat_http":503}: L\'API està saturada (503). Reintent 1/3 d\'aquesta execució en 2 s.',
       expect.stringMatching(/^Error de la ingesta \[connexio\] \{"pagina":1\}: No s'ha pogut connectar amb l'API: (socket hang up|read ECONNRESET)\. Reintent 2\/3 d'aquesta execució en 4 s\.$/),
@@ -131,7 +131,7 @@ describe('#281 reintents i registre de la ingesta amb l’API de Dades Obertes s
     const result = await run();
 
     expect(result).toMatchObject({ status: 'retry_scheduled', intents: 1, proper_intent: '2026-12-03T04:30:00.000Z' });
-    expect(api.requests).toHaveLength(4); // cap cinquena petició
+    expect(api.requests).toHaveLength(4); // no fifth request
     expect(gaps().map((gap) => Math.round(gap / 1000))).toEqual([2, 4, 8]);
     expect(await Event.countDocuments()).toBe(0);
     expect(errorLines()).toHaveLength(4);
@@ -142,7 +142,7 @@ describe('#281 reintents i registre de la ingesta amb l’API de Dades Obertes s
       resultat: 'retry_scheduled', peticions: 4, reintents: 3, errors: 4, proper_intent: new Date('2026-12-03T04:30:00Z'),
     });
 
-    // Tick de les 04:30: l'API ja respon i la ingesta es completa.
+    // 04:30 tick: the API now responds and the ingestion completes.
     api.reset();
     setNow(new Date('2026-12-03T04:30:00Z'));
     expect(await run()).toMatchObject({ status: 'success', intents: 2, nous_inserits: VALID });

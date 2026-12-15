@@ -13,9 +13,10 @@ import Interaction from '../../src/models/Interaction.js';
 import Session from '../../src/models/Session.js';
 import User from '../../src/models/User.js';
 
-// #404: recordatori «Hi aniré» del dia abans amb MongoDB real: la migració de l'índex (un recordatori de cada tipus
-// per persona i acte), «Hi aniré» per l'API, l'hora de la marca, eventReminders i la no repetició per tipus.
-// L'enviament a FCM és un fals. Opt-in: npm run test:reminders:integration amb TEST_MONGO_URI a una base efímera local.
+// #404: day-before «Hi aniré» reminder with real MongoDB: the index migration (one reminder of each type
+// per person and event), «Hi aniré» through the API, the time of the mark, eventReminders and no repeats per type.
+// The FCM delivery is a fake. Opt-in: npm run test:reminders:integration with TEST_MONGO_URI to a local ephemeral
+// database.
 const uri = process.env.TEST_MONGO_URI;
 const target = uri ? new URL(uri) : null;
 if (target?.protocol !== 'mongodb:' || !['localhost', '127.0.0.1'].includes(target.hostname)
@@ -30,7 +31,7 @@ const PASSWORD = 'Contrasenya-test-42';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
 
-// Un concert d'aquí a 10 dies a les 19:00 (hora de Barcelona): la vigília i el mateix dia, a les 18:10.
+// A concert 10 days from now at 19:00 (Barcelona time): the eve and the same day, at 18:10.
 const day = localParts(new Date(Date.now() + 10 * DAY_MS));
 const START = localToUtc(day.year, day.month, day.day);
 const EVE_18H = localToUtc(day.year, day.month, day.day - 1, 18);
@@ -40,7 +41,7 @@ const SAME_DAY = localToUtc(day.year, day.month, day.day, 18, 10);
 let event;
 let send;
 const run = (now) => sendDueReminders(now, { send, pushEnabled: async () => true });
-// Ordre estable per comparar llistes d'ids sense dependre de l'ordre d'enviament.
+// Stable order to compare id lists without depending on the send order.
 const sorted = (ids) => [...ids].sort((a, b) => a.localeCompare(b));
 const sentTo = (type) => send.mock.calls.filter(([, payload]) => payload.data.type === type).flatMap(([ids]) => ids);
 
@@ -84,7 +85,7 @@ describe('#404 migració dels recordatoris enviats', () => {
     await EventReminder.collection.drop();
     const userId = new mongoose.Types.ObjectId();
     const eventId = new mongoose.Types.ObjectId();
-    // Com abans del #404: sense `kind` i amb l'índex únic (userId, eventId).
+    // As before #404: without `kind` and with the unique index (userId, eventId).
     await EventReminder.collection.createIndex({ userId: 1, eventId: 1 }, { unique: true });
     await EventReminder.collection.insertOne({ userId, eventId, sentAt: new Date() });
 
@@ -95,7 +96,7 @@ describe('#404 migració dels recordatoris enviats', () => {
     const indexes = await EventReminder.collection.indexes();
     expect(indexes.map(({ name }) => name)).not.toContain('userId_1_eventId_1');
     expect(indexes.find(({ name }) => name === 'userId_1_eventId_1_kind_1')).toMatchObject({ unique: true });
-    // Ara hi cap el del dia abans, però no un altre del mateix dia.
+    // Now the day-before one fits, but not another same-day one.
     await EventReminder.create({ userId, eventId, kind: 'day_before', sentAt: new Date() });
     await expect(EventReminder.create({ userId, eventId, kind: 'same_day', sentAt: new Date() }))
       .rejects.toMatchObject({ code: 11000 });
@@ -114,7 +115,7 @@ describe('#404 recordatori del dia abans amb MongoDB real', () => {
     await going(anna);
     await going(ben);
 
-    await run(new Date(EVE_18H.getTime() - MINUTE_MS)); // 17:59: encara no
+    await run(new Date(EVE_18H.getTime() - MINUTE_MS)); // 17:59: not yet
     await run(EVE);
     await run(new Date(EVE.getTime() + 5 * MINUTE_MS));
     expect(sorted(sentTo('event_reminder_day_before'))).toEqual(sorted([anna.id, ben.id]));
@@ -129,7 +130,7 @@ describe('#404 recordatori del dia abans amb MongoDB real', () => {
   it('qui marca «Hi aniré» després de les 18:00 de la vigília només rep el del mateix dia', async () => {
     const late = await register('tard');
     await going(late);
-    // La marca es fa a les 18:05 de la vigília.
+    // The mark is made at 18:05 on the eve.
     await Interaction.collection.updateOne({ userId: new mongoose.Types.ObjectId(late.id) },
       { $set: { createdAt: new Date(EVE_18H.getTime() + 5 * MINUTE_MS) } });
 

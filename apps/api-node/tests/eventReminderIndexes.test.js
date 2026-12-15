@@ -2,7 +2,7 @@ import { jest } from '@jest/globals';
 import { initializeEventReminderIndexes } from '../src/config/eventReminderIndexes.js';
 import EventReminder from '../src/models/EventReminder.js';
 
-// #404: migració dels recordatoris enviats, amb el model simulat. La prova amb MongoDB real és a
+// #404: migration of sent reminders, with the mocked model. The test with real MongoDB is in
 // tests/integration/eventReminders.integration.js.
 describe('#404 initializeEventReminderIndexes', () => {
   let dropIndex;

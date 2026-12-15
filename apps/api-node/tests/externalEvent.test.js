@@ -3,7 +3,7 @@ import { externalEvent } from '../src/domain/externalEvent.js';
 const start = new Date('2026-12-26T18:00:00.000Z');
 const end = new Date('2026-12-26T20:00:00.000Z');
 
-// Document tal com surt de Mongo (lean), amb tots els camps, també els que no s'han d'exposar.
+// Document as it comes out of Mongo (lean), with all fields, also those that must not be exposed.
 const fullEvent = {
   _id: '6710f1c2a1b2c3d4e5f60718',
   code: 'agenda-123',

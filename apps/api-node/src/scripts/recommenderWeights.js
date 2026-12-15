@@ -1,11 +1,11 @@
-// Consulta i modifica els pesos del recomanador (#127, HU #10) sense redesplegar.
-// Només el pot executar qui té accés a la base de dades (MONGO_URI): no hi ha cap ruta a l'API.
+// Queries and modifies the recommender weights (#127, HU #10) without redeploying.
+// Only those with database access (MONGO_URI) can run it: there is no API route.
 //
-//   npm run recommender:weights                                  -> mostra els pesos vigents
-//   npm run recommender:weights -- proximity=3 favoriteTags=1.5  -> valida, desa i mostra els nous
-//   npm run recommender:weights -- --reset                       -> torna als pesos per defecte
+//   npm run recommender:weights                                  -> shows the current weights
+//   npm run recommender:weights -- proximity=3 favoriteTags=1.5  -> validates, saves and shows the new ones
+//   npm run recommender:weights -- --reset                       -> goes back to the default weights
 //
-// El significat de cada pes es documenta a docs/ (#128).
+// The meaning of each weight is documented in docs/ (#128).
 import mongoose from 'mongoose';
 import { connectDB } from '../config/db.js';
 import { parseWeightArgs } from '../domain/recommenderWeights.js';
@@ -18,7 +18,7 @@ import {
 async function run() {
   const args = process.argv.slice(2);
   const reset = args.includes('--reset');
-  // El format es comprova abans de connectar; els valors es validen contra els pesos vigents.
+  // The format is checked before connecting; the values are validated against the current weights.
   const changes = reset ? null : parseWeightArgs(args);
   await connectDB();
 
@@ -38,8 +38,8 @@ async function run() {
 }
 
 run().catch(async (err) => {
-  // Els errors de validació expliquen què cal corregir; la resta (p. ex. de connexió) poden
-  // contenir la URI de la BD, així que no es mostren.
+  // Validation errors explain what to fix; the rest (e.g. connection errors) may
+  // contain the DB URI, so they are not shown.
   console.error(err.status === 400 ? `Pesos no vàlids: ${err.message}` : 'No s’han pogut gestionar els pesos del recomanador');
   await mongoose.disconnect().catch(() => {});
   process.exit(1);

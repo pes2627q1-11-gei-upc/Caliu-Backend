@@ -7,11 +7,11 @@ import { activityRadiusKm, rankEvents } from '../domain/recommendationScore.js';
 import { findEvents, toApi } from './events.controller.js';
 
 const ALLOWED_PARAMS = ['lat', 'lng', 'page', 'limit', 'lang'];
-// Candidats que es puntuen com a màxim: els més propers (amb ubicació) o els pròxims per data.
+// Candidates that are scored at most: the nearest ones (with location) or the upcoming ones by date.
 export const MAX_CANDIDATES = 200;
 
-// Paràmetres de GET /recommendations (#120): ubicació opcional (lat i lng) i paginació. El radi no és un
-// paràmetre: és el radi d'activitat de l'usuari (proximitatKm, #123). La validació és la de GET /events.
+// GET /recommendations parameters (#120): optional location (lat and lng) and pagination. The radius is not a
+// parameter: it is the user's activity radius (proximitatKm, #123). Validation is that of GET /events.
 function parseRecommendationQuery(query, proximitatKm) {
   const unknown = Object.keys(query).filter((key) => !ALLOWED_PARAMS.includes(key));
   if (unknown.length) throw new QueryError(`Paràmetre no admès: ${unknown.join(', ')}`);
@@ -19,7 +19,7 @@ function parseRecommendationQuery(query, proximitatKm) {
   return parseEventQuery(withRadius);
 }
 
-// Esdeveniments preferits de l'usuari (només les dades que fa servir l'algorisme).
+// The user's favorite events (only the data the algorithm uses).
 async function favoriteEvents(userId) {
   const interactions = await Interaction.find({ userId, type: 'favorite' })
     .populate('eventId', 'categories tags')
@@ -27,8 +27,8 @@ async function favoriteEvents(userId) {
   return interactions.map(({ eventId }) => eventId).filter(Boolean);
 }
 
-// Si no es poden llegir els pesos, es recomana amb els per defecte. L'error no es mostra perquè pot
-// contenir la URI de la base de dades.
+// If the weights cannot be read, recommendations use the defaults. The error is not shown because it may
+// contain the database URI.
 async function weightsOrDefaults() {
   try {
     return await loadRecommenderWeights();
@@ -38,11 +38,11 @@ async function weightsOrDefaults() {
   }
 }
 
-// GET /recommendations (#120, HU #8): esdeveniments recomanats per a l'usuari autenticat, ordenats per
-// puntuació (#119). Un usuari sense historial rep els propers (amb ubicació) o els pròxims per data.
-// Reajust en marcar un preferit (#158, HU #46): el perfil de gustos es calcula a cada petició a partir dels
-// preferits actuals, així que afegir-ne o treure'n un es reflecteix a la petició següent, sense guardar ni
-// invalidar res. La ruta respon amb Cache-Control: no-store perquè cap client en reutilitzi una de vella.
+// GET /recommendations (#120, HU #8): recommended events for the authenticated user, sorted by
+// score (#119). A user without history gets nearby ones (with location) or upcoming ones by date.
+// Readjustment when marking a favorite (#158, HU #46): the taste profile is computed on every request from the
+// current favorites, so adding or removing one is reflected in the next request, without storing or
+// invalidating anything. The route responds with Cache-Control: no-store so no client reuses a stale one.
 export async function getRecommendations(req, res, next) {
   try {
     const language = eventLanguage(req, res);

@@ -6,7 +6,7 @@ import { shareLinkRateLimiter } from '../middlewares/chatRateLimit.js';
 
 const router = Router();
 
-router.post('/', noStore, requireAuth, shareLinkRateLimiter, writesAccount(postShareLink)); // crea un enllaç compartit (#341)
-router.get('/:code', getShareLink); // consulta pública, sense sessió ni dades personals (#342)
+router.post('/', noStore, requireAuth, shareLinkRateLimiter, writesAccount(postShareLink)); // creates a shared link (#341)
+router.get('/:code', getShareLink); // public query, without session or personal data (#342)
 
 export default router;

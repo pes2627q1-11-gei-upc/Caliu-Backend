@@ -9,9 +9,9 @@ import { setUserRole } from '../../src/scripts/setUserRole.js';
 import app from '../../src/app.js';
 import { PASSWORD, auth, register, registerAdmin, useIntegrationDatabase } from './integrationSetup.js';
 
-// Moderació d'usuaris de punta a punta (HU #235): API real + MongoDB real, sense cap model simulat.
-// #322: bloquejar i desbloquejar, amb invalidació de sessions.
-// #324: registre de les accions (també els avisos de la #323) i permisos de tots els endpoints de moderació.
+// User moderation end to end (HU #235): real API + real MongoDB, without any mocked model.
+// #322: blocking and unblocking, with session invalidation.
+// #324: action log (also the #323 warnings) and permissions of all the moderation endpoints.
 
 useIntegrationDatabase('caliu_moderation_integration_test', {
   models: [Session, User, DeviceToken, AccioModeracio, Warning],
@@ -31,7 +31,7 @@ describe('#322 bloquejar i desbloquejar', () => {
   it('bloquejar tanca totes les sessions i impedeix entrar; desbloquejar ho torna a permetre', async () => {
     const admin = await registerAdmin('Admin_1');
     const user = await register('Usuari_1');
-    const second = await login(user.email); // segona sessió (p. ex. web)
+    const second = await login(user.email); // second session (e.g. web)
     await auth(request(app).put('/users/me/devices'), user.token)
       .send({ token: 'fcm-token-de-prova', platform: 'android' }).expect(204);
     expect(await Session.countDocuments({ userId: user.id })).toBe(2);
@@ -46,7 +46,7 @@ describe('#322 bloquejar i desbloquejar', () => {
     const stored = await User.findById(user.id).lean();
     expect(stored.block).toEqual({ reason: 'Insults reiterats al xat', at: expect.any(Date), by: new mongoose.Types.ObjectId(admin.id) });
     expect(stored.sessionVersion).toBe(1);
-    // Totes les sessions i dispositius del bloquejat desapareixen; les de l'administrador, no.
+    // All sessions and devices of the blocked user disappear; the administrator's do not.
     expect(await Session.countDocuments({ userId: user.id })).toBe(0);
     expect(await DeviceToken.countDocuments({ userId: user.id })).toBe(0);
     expect(await Session.countDocuments({ userId: admin.id })).toBe(1);
@@ -57,7 +57,7 @@ describe('#322 bloquejar i desbloquejar', () => {
     const denied = await login(user.email);
     expect(denied.status).toBe(403);
     expect(denied.body).toEqual({ error: 'El compte està bloquejat', code: 'ACCOUNT_BLOCKED' });
-    // També entrant amb el nom d'usuari en lloc del correu.
+    // Also signing in with the username instead of the email.
     const byUsername = await request(app).post('/auth/login').send({ identifier: 'usuari_1', password: PASSWORD });
     expect(byUsername.status).toBe(403);
     expect(byUsername.body.code).toBe('ACCOUNT_BLOCKED');
@@ -70,7 +70,7 @@ describe('#322 bloquejar i desbloquejar', () => {
     expect(await User.findById(user.id).lean()).not.toHaveProperty('block');
     expect((await unblock(admin, user.id)).status).toBe(409);
 
-    // Pot tornar a entrar, però les sessions d'abans del bloqueig no ressusciten.
+    // They can sign in again, but the sessions from before the block do not come back.
     const back = await login(user.email);
     expect(back.status).toBe(200);
     expect((await me(back.body.token)).status).toBe(200);
@@ -119,7 +119,7 @@ describe('#322 bloquejar i desbloquejar', () => {
 });
 
 describe('#324 permisos dels endpoints d\'administrador', () => {
-  // Totes les rutes de /admin, també una d'inexistent: el control és el mateix per a totes.
+  // All /admin routes, also a nonexistent one: the check is the same for all of them.
   const endpoints = (targetId) => [
     ['POST /admin/users/:id/block', (req) => req.post(`/admin/users/${targetId}/block`).send({ reason: 'Spam' })],
     ['POST /admin/users/:id/unblock', (req) => req.post(`/admin/users/${targetId}/unblock`).send({ reason: 'Spam' })],
@@ -221,12 +221,12 @@ describe('#324 registre d\'accions de moderació', () => {
     const admin = await registerAdmin('Admin_1');
     const other = await registerAdmin('Admin_2');
     const user = await register('Usuari_1');
-    expect((await unblock(admin, user.id)).status).toBe(409); // no estava bloquejat
-    expect((await block(admin, other.id)).status).toBe(409); // administrador
+    expect((await unblock(admin, user.id)).status).toBe(409); // was not blocked
+    expect((await block(admin, other.id)).status).toBe(409); // administrator
     expect((await block(admin, new mongoose.Types.ObjectId().toHexString())).status).toBe(404);
     expect((await block(admin, user.id, ' ')).status).toBe(400);
     await block(admin, user.id).expect(200);
-    expect((await block(other, user.id)).status).toBe(409); // ja bloquejat
+    expect((await block(other, user.id)).status).toBe(409); // already blocked
     expect(await AccioModeracio.countDocuments()).toBe(1);
   });
 
@@ -255,7 +255,7 @@ describe('#324 registre d\'accions de moderació', () => {
       ['unblock', 'Anna_1', 'Revisat'], ['block', 'Pau_1', 'Insults'], ['block', 'Anna_1', 'Spam'],
     ]);
     expect(all.body.items[0].admin).toEqual({ id: admin.id, username: 'Admin_1' });
-    expect(Object.keys(all.body.items[0].user)).toEqual(['id', 'username']); // mai el correu
+    expect(Object.keys(all.body.items[0].user)).toEqual(['id', 'username']); // never the email
 
     const annaOnly = await log(admin, `?userId=${anna.id}`);
     expect(annaOnly.body.items.map((item) => item.action)).toEqual(['unblock', 'block']);
@@ -277,7 +277,7 @@ describe('#324 registre d\'accions de moderació', () => {
       action: 'warning', reason: 'Respecta les normes',
       admin: { id: admin.id, username: 'Admin_1' }, user: { id: user.id, username: 'Usuari_1' },
     })]);
-    // L'usuari continua veient l'avís com sempre (#323).
+    // The user still sees the warning as always (#323).
     expect((await auth(request(app).get('/users/me/warnings'), user.token)).body.items).toHaveLength(1);
   });
 

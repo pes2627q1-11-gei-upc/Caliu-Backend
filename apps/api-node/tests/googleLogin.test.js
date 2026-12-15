@@ -89,7 +89,7 @@ it('exigeix la contrasenya del compte local també si Google no gestiona el domi
   expect(Session.create).not.toHaveBeenCalled();
 });
 
-// Un compte de Google amb el mateix correu no pot entrar a un compte local sense la seva contrasenya.
+// A Google account with the same email cannot enter a local account without its password.
 it('identifica el compte pel sub de Google, no pel correu', async () => {
   const local = { ...account, passwordHash: await bcrypt.hash('clau-local-test', 4) };
   const link = jest.spyOn(User, 'findOneAndUpdate');

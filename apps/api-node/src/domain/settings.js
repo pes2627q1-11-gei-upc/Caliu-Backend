@@ -1,4 +1,4 @@
-// eventReminders (#271): recordatori push abans dels esdeveniments marcats amb «Hi aniré».
+// eventReminders (#271): push reminder before the events marked with «Hi aniré».
 export const notificationCategories = ['nearbyEvents', 'chatMessages', 'eventReminders'];
 export const languages = ['ca', 'es', 'en'];
 

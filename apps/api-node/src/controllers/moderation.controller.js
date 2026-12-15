@@ -11,8 +11,8 @@ import {
 import { adminUserView } from '../domain/adminUsers.js';
 import { CLOSE } from '../sockets/realtime.js';
 
-// Bloquejar i desbloquejar usuaris (#322) i consulta del registre de moderació (#324), HU #235.
-// Les rutes ja passen per requireAuth i requireAdmin.
+// Blocking and unblocking users (#322) and moderation log query (#324), HU #235.
+// The routes already go through requireAuth and requireAdmin.
 
 export function validateTarget(req, _res, next) {
   const { id } = req.params;
@@ -21,13 +21,13 @@ export function validateTarget(req, _res, next) {
   next();
 }
 
-// Quan l'actualització condicional no troba res, s'explica per què amb una segona lectura.
+// When the conditional update matches nothing, a second read explains why.
 async function notUpdated(id, explain) {
   const user = await User.findById(id).select('role block').lean();
   return user ? explain(user) : httpError(404, 'Usuari no trobat', 'USER_NOT_FOUND');
 }
 
-// Registra l'acció i l'aplica (vegeu withModerationLog). Si no s'aplica, s'explica per què (404 o 409).
+// Logs the action and applies it (see withModerationLog). If it is not applied, explains why (404 or 409).
 async function moderate(req, action, apply, explain) {
   const reason = validateReason(req.body);
   const { id } = req.params;
@@ -36,8 +36,8 @@ async function moderate(req, action, apply, explain) {
   return user;
 }
 
-// Esborra tot el que manté obert un compte bloquejat. Les sessions ja no són vàlides (sessionVersion ha canviat):
-// esborrar-les és neteja, així que un error aquí només es registra i el bloqueig continua vigent.
+// Deletes everything that keeps a blocked account open. Sessions are no longer valid (sessionVersion has changed):
+// deleting them is cleanup, so an error here is only logged and the block stays in force.
 async function closeEverything(req, userId) {
   try {
     await Promise.all([Session.deleteMany({ userId }), DeviceToken.deleteMany({ userId })]);
@@ -49,9 +49,9 @@ async function closeEverything(req, userId) {
 
 export async function blockUser(req, res, next) {
   try {
-    // Un sol update atòmic: no es bloqueja mai un administrador (ni un mateix) ni dos cops el mateix compte.
-    // Incrementar sessionVersion invalida a l'instant tots els tokens emesos, abans i tot d'esborrar les sessions.
-    // El bloqueig desa el mateix motiu, administrador i moment que l'entrada del registre.
+    // A single atomic update: an administrator (or oneself) is never blocked, nor the same account twice.
+    // Incrementing sessionVersion instantly invalidates all issued tokens, even before deleting the sessions.
+    // The block stores the same reason, administrator and time as the log entry.
     const user = await moderate(req, 'block', (id, { reason, admin, at }) => User.findOneAndUpdate(
       { _id: id, role: { $ne: 'admin' }, block: { $exists: false } },
       { $set: { block: { reason, at, by: admin } }, $inc: { sessionVersion: 1 } },
@@ -77,7 +77,7 @@ export async function unblockUser(req, res, next) {
   }
 }
 
-// Una pàgina del registre, del més recent al més antic, amb els usernames de qui l'ha fet i a qui.
+// A page of the log, from most recent to oldest, with the usernames of who did it and to whom.
 async function moderationLogPage({ filter, page, limit, skip }) {
   const [entries, total] = await Promise.all([
     AccioModeracio.find(filter).sort({ at: -1, _id: -1 }).skip(skip).limit(limit).lean(),
@@ -89,8 +89,8 @@ async function moderationLogPage({ filter, page, limit, skip }) {
   return { items: entries.map((entry) => moderationEntry(entry, usernames)), page, limit, total };
 }
 
-// GET /admin/moderation-actions (#324): registre de moderació, filtrable per usuari afectat, administrador, tipus
-// d'acció i dates (#333).
+// GET /admin/moderation-actions (#324): moderation log, filterable by affected user, administrator, action
+// type and dates (#333).
 export async function listModerationActions(req, res, next) {
   try {
     res.json(await moderationLogPage(parseModerationLogQuery(req.query, MODERATION_ACTIONS)));
@@ -99,8 +99,8 @@ export async function listModerationActions(req, res, next) {
   }
 }
 
-// GET /admin/users/:id/moderation-actions (#333, HU #237): historial d'un usuari per a la seva fitxa al panell,
-// amb el seu estat actual. Si el compte ja no existeix, `user` és null però l'historial es conserva.
+// GET /admin/users/:id/moderation-actions (#333, HU #237): a user's history for their panel page,
+// with their current status. If the account no longer exists, `user` is null but the history is kept.
 export async function listUserModerationActions(req, res, next) {
   try {
     const parsed = parseModerationLogQuery(req.query, MODERATION_ACTIONS, { user: req.params.id });

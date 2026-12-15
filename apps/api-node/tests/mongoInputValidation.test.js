@@ -50,8 +50,8 @@ it.each([{ $ne: null }, [ID], null, 42])('POST preferit rebutja eventId %p abans
   expect(Interaction.updateOne).not.toHaveBeenCalled();
 });
 
-// Els paràmetres de ruta HTTP són text. Invoquem també els handlers per provar
-// objectes reals, sense confondre'ls amb la seva representació JSON dins la URL.
+// HTTP route parameters are text. We also invoke the handlers to test
+// real objects, without confusing them with their JSON representation in the URL.
 it.each([
   ['afegir preferit', addFavorite, { body: { eventId: { $ne: null } } }],
   ['eliminar preferit', removeFavorite, { params: { eventId: { $ne: null } } }],

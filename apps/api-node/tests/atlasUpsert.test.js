@@ -1,10 +1,10 @@
 import { jest } from '@jest/globals';
 import { loadTrigger } from './atlasLoader.js';
 
-// #284: l'upsert per codi oficial del trigger d'Atlas no crea mai duplicats.
-// La BD és una col·lecció en memòria amb la mateixa semàntica que MongoDB per a les operacions del trigger
-// (updateOne amb upsert, $set, $setOnInsert i $unset) i un índex únic de `code`, com el del model Event.
-// La prova amb MongoDB real és a tests/integration/eventUpsert.integration.js.
+// #284: the Atlas trigger upsert by official code never creates duplicates.
+// The DB is an in-memory collection with the same semantics as MongoDB for the trigger operations
+// (updateOne with upsert, $set, $setOnInsert and $unset) and a unique index on `code`, like the Event model's.
+// The test with real MongoDB is in tests/integration/eventUpsert.integration.js.
 
 const matches = (doc, filter) => Object.entries(filter).every(([key, value]) => doc[key] === value);
 
@@ -54,7 +54,7 @@ const item = (n, extra = {}) => ({
   data_inici: '2026-12-10T00:00:00.000', data_fi: '2026-12-10T00:00:00.000', ...extra,
 });
 
-// Una BD compartida entre execucions; cada execució rep les seves pàgines de l'API.
+// A DB shared between runs; each run gets its own API pages.
 function createDatabase() {
   const collections = { esdeveniments: new MemoryCollection('code'), estatSincronitzacio: new MemoryCollection() };
   const operations = [];
@@ -122,7 +122,8 @@ describe('#284 upsert per codi oficial: sense duplicats', () => {
     expect(after.title).toBe('Concert de Nadal');
     expect(after.createdAt).toEqual(new Date('2026-12-04T04:00:00Z'));
     expect(after.updatedAt).toEqual(new Date('2026-12-05T04:00:00Z'));
-    expect(after).not.toHaveProperty('price'); // el preu ha desaparegut de la font: es treu, no es queda l'antic
+    expect(after).not.toHaveProperty('price'); // the price has disappeared from the source: it is removed, the old one
+                                               // is not kept
   });
 
   it('el mateix codi dues vegades a la descàrrega (també entre pàgines) es desa un sol cop, amb l\'última versió', async () => {

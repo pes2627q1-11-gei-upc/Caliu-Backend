@@ -1,5 +1,5 @@
-// L'API i el registre WebSocket s'executen en una única instància. Esperem les
-// escriptures del compte (també les d'un altre usuari que el tenen com a destinatari).
+// The API and the WebSocket registry run in a single instance. We wait for the
+// account writes (also those of another user that have it as recipient).
 const active = new Map();
 const deleting = new Set();
 
@@ -43,8 +43,8 @@ export async function exclusiveDeletion(userId, operation) {
   try {
     await Promise.allSettled(active.get(key) ?? []);
     const result = await operation();
-    // Una petició que ja havia autenticat l'usuari pot arribar tard al controlador.
-    // El TTL màxim de sessió és de 24 h. Mongo rebutja les autenticacions posteriors.
+    // A request that had already authenticated the user may reach the controller late.
+    // The maximum session TTL is 24 h. Mongo rejects later authentications.
     setTimeout(() => deleting.delete(key), 86400_000).unref();
     return result;
   } catch (error) {

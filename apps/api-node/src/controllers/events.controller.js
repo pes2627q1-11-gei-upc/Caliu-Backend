@@ -6,7 +6,7 @@ import { parseEventQuery, parseNearbyQuery, parseSearchQuery } from '../domain/e
 import { eventLanguage } from '../domain/eventLanguage.js';
 import { localizeEvent } from '../domain/eventTranslation.js';
 
-// Document de Mongo (lean) -> JSON de l'API: _id passa a "id" i s'amaguen camps interns.
+// Mongo document (lean) -> API JSON: _id becomes "id" and internal fields are hidden.
 export function toApi(doc, favoriteIds = null, language = null) {
   const { _id, __v, createdAt, updatedAt, isFavorite: _isFavorite,
     sourceLanguage, sourceHash, translations, translationJob, ...rest } = localizeEvent(doc, language);
@@ -26,11 +26,11 @@ async function favoriteIdsFor(user, items) {
   return new Set(ids.map(String));
 }
 
-// Consulta comuna de GET /events i GET /events/search: filtre + (opcionalment) proximitat + paginació.
-// També la reaprofita l'API externa (controllers/external.controller.js).
+// Common query of GET /events and GET /events/search: filter + (optionally) proximity + pagination.
+// The external API reuses it too (controllers/external.controller.js).
 export async function findEvents({ filter, geo, limit, skip }) {
   if (geo) {
-    // $geoNear ordena per distància i afegeix "distanceMeters" a cada resultat.
+    // $geoNear sorts by distance and adds "distanceMeters" to each result.
     const near = {
       near: { type: 'Point', coordinates: [geo.lng, geo.lat] },
       distanceField: 'distanceMeters',
@@ -65,7 +65,7 @@ export async function listEvents(req, res, next) {
   }
 }
 
-// GET /events/search?q=...: cerca per text al títol i a les etiquetes (vegeu parseSearchQuery).
+// GET /events/search?q=...: text search in the title and tags (see parseSearchQuery).
 export async function searchEvents(req, res, next) {
   try {
     const language = eventLanguage(req, res);
@@ -77,7 +77,7 @@ export async function searchEvents(req, res, next) {
   }
 }
 
-// GET /events/nearby?lat=&lng=&radiusKm=: esdeveniments propers, ordenats per distància (vegeu parseNearbyQuery).
+// GET /events/nearby?lat=&lng=&radiusKm=: nearby events, sorted by distance (see parseNearbyQuery).
 export async function nearbyEvents(req, res, next) {
   try {
     const language = eventLanguage(req, res);
@@ -105,7 +105,7 @@ export function listCategories(_req, res) {
   res.json({ categories: EVENT_CATEGORIES });
 }
 
-// Catàleg de parelles comarca/municipi amb esdeveniments disponibles.
+// Catalog of comarca/municipality pairs with available events.
 export async function listLocations(_req, res, next) {
   try {
     const { filter } = parseEventQuery({});

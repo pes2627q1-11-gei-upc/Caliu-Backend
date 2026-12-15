@@ -2,18 +2,18 @@ import { localizeEvent } from './eventTranslation.js';
 import { localParts } from './localTime.js';
 import { invalid, validateFields } from './userValidation.js';
 
-// Avís diari dels esdeveniments nous a prop de l'usuari (#401, HU 20). Lògica pura (no toca la base de dades).
+// Daily notification of new events near the user (#401, HU 20). Pure logic (does not touch the database).
 
-// La ubicació es desa arrodonida a 2 decimals (uns 1,1 km): prou per saber què hi ha a prop, sense guardar on és
-// exactament l'usuari.
+// The location is stored rounded to 2 decimals (about 1.1 km): enough to know what is nearby, without storing exactly
+// where the user is.
 export const LOCATION_DECIMALS = 2;
-// Una ubicació que l'app no ha renovat en aquest temps ja no diu on és l'usuari i no es fa servir.
+// A location the app has not renewed within this time no longer says where the user is and is not used.
 export const LOCATION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
-// «Nou» = arribat a l'agenda (createdAt) en aquests dies.
+// «New» = added to the agenda (createdAt) within these days.
 export const NEW_EVENT_DAYS = 7;
-// Franja (hora de Barcelona) en què s'envia l'avís: mai de nit, encara que el servidor es desperti llavors.
+// Time window (Barcelona time) in which the notification is sent: never at night, even if the server wakes up then.
 export const NEARBY_HOURS = Object.freeze({ from: 10, to: 21 });
-// Esdeveniments que s'anomenen a l'avís; la resta només es compten.
+// Events named in the notification; the rest are only counted.
 export const MAX_LISTED_EVENTS = 3;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -34,13 +34,13 @@ function readCoordinate(body, field, limit) {
   return Math.round(value * factor) / factor;
 }
 
-// Cos de PUT /users/me/location: { lat, lng }. Es retorna ja arrodonit.
+// PUT /users/me/location body: { lat, lng }. It is returned already rounded.
 export function parseLocationBody(body) {
   validateFields(body, ['lat', 'lng']);
   return { lat: readCoordinate(body, 'lat', 90), lng: readCoordinate(body, 'lng', 180) };
 }
 
-// Dia de Barcelona (AAAA-MM-DD): com a molt un avís per persona i dia.
+// Barcelona day (YYYY-MM-DD): at most one notification per person and day.
 export function nearbyDay(now) {
   const { year, month, day } = localParts(now);
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
@@ -51,7 +51,7 @@ export function isNearbyHour(now) {
   return hour >= NEARBY_HOURS.from && hour < NEARBY_HOURS.to;
 }
 
-// Usuaris a qui es pot avisar: amb ubicació recent, sense `nearbyEvents` desactivat i sense bloqueig.
+// Users who can be notified: with a recent location, without `nearbyEvents` disabled and not blocked.
 export function nearbyRecipientFilter(now) {
   return {
     'approxLocation.updatedAt': { $gte: new Date(now.getTime() - LOCATION_MAX_AGE_MS) },
@@ -60,7 +60,7 @@ export function nearbyRecipientFilter(now) {
   };
 }
 
-// Esdeveniments nous (arribats a l'agenda els últims NEW_EVENT_DAYS), no acabats ni arxivats i dins del radi.
+// New events (added to the agenda in the last NEW_EVENT_DAYS), not ended or archived and within the radius.
 export function nearbyEventFilter({ lat, lng }, radiusKm, now) {
   return {
     archivedAt: null,
@@ -75,8 +75,8 @@ function joinList(items, and) {
   return `${items.slice(0, -1).join(', ')} ${and} ${items.at(-1)}`;
 }
 
-// Text de l'avís en l'idioma de l'usuari (ca per defecte): els títols dels `events` anomenats (traduïts si la
-// traducció és vigent) i quants més n'hi ha fins a `total`.
+// Notification text in the user's language (ca by default): the titles of the named `events` (translated if the
+// translation is current) and how many more there are up to `total`.
 export function nearbyMessage(events, total, language = 'ca') {
   const lang = TEXTS[language] ? language : 'ca';
   const texts = TEXTS[lang];

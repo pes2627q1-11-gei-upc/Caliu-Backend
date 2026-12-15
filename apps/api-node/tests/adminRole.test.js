@@ -10,7 +10,7 @@ import { authRateLimitStore } from '../src/middlewares/authRateLimit.js';
 import { parseRoleArgs, runRoleCommand, setUserRole } from '../src/scripts/setUserRole.js';
 import app from '../src/app.js';
 
-// Rol d'usuari i middleware d'administrador (#321). Models simulats: cap connexió MongoDB.
+// User role and administrator middleware (#321). Mocked models: no MongoDB connection.
 const SECRET = 'caliu-test-only-secret-with-at-least-32-bytes';
 const PASSWORD = 'Contrasenya-de-prova-42';
 const ID = '64b7f0c2a1b2c3d4e5f60718';
@@ -69,7 +69,7 @@ describe('#321 model: rol de l\'usuari', () => {
   it.each([
     [{ role: 'admin' }, true],
     [{ role: 'user' }, false],
-    [{}, false], // compte antic, sense el camp
+    [{}, false], // old account, without the field
     [{ role: 'Admin' }, false],
     [{ role: ['admin'] }, false],
     [null, false],
@@ -203,7 +203,7 @@ describe('#321 script users:role', () => {
     expect(() => parseRoleArgs(args)).toThrow(expect.objectContaining({ status: 400 }));
   });
 
-  // findOneAndUpdate retorna el document d'abans del canvi.
+  // findOneAndUpdate returns the document from before the change.
   const previousRole = (doc) => jest.spyOn(User, 'findOneAndUpdate').mockReturnValue({ lean: async () => doc });
 
   it('desa el rol amb validació i diu si ha canviat', async () => {
@@ -217,7 +217,7 @@ describe('#321 script users:role', () => {
 
   it.each([
     [{ role: 'admin' }, 'admin', false],
-    [{}, 'user', false], // compte antic: ja era user
+    [{}, 'user', false], // old account: it was already user
     [{}, 'admin', true],
   ])('amb el rol anterior %p, posar %p és un canvi: %p', async (doc, role, changed) => {
     previousRole(doc);

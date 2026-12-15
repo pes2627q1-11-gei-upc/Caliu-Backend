@@ -9,7 +9,7 @@ import { CHAT_EVENT_FIELDS, historyEventIds, storedAnswer, toChatMessage } from 
 const MAX_MESSAGE_LENGTH = 500;
 const MAX_HISTORY_MESSAGES = 10;
 const MAX_HISTORY_MESSAGE_LENGTH = 1000;
-// Idiomes de l'app (#147): Python el fa servir quan no pot detectar l'idioma del missatge.
+// App languages (#147): Python uses it when it cannot detect the message language.
 const LOCALES = ['ca', 'es', 'en'];
 
 function validateMessage(body) {
@@ -34,8 +34,8 @@ function validateMessage(body) {
   return { message, sessionId: body.sessionId === undefined ? undefined : String(body.sessionId), locale: body.locale };
 }
 
-// "Nova conversa" (#161, HU #47): crea una sessió buida. Els missatges que s'hi enviïn no porten
-// cap context de les sessions anteriors, que es conserven per a l'historial (#48).
+// "New conversation" (#161, HU #47): creates an empty session. Messages sent to it carry
+// no context from previous sessions, which are kept for the history (#48).
 export async function createChatSession(req, res, next) {
   if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body) || Object.keys(req.body).length) {
     return res.status(400).json({ error: 'Cos de la petició no vàlid', code: 'INVALID_BODY' });
@@ -48,9 +48,9 @@ export async function createChatSession(req, res, next) {
   }
 }
 
-// Historial (#163): la sessió passa a ser la més recent i, si encara no en té, pren com a títol l'inici
-// del primer missatge. $literal evita que un missatge que comenci per "$" s'interpreti com un camp.
-// Si falla, la resposta no es perd: els missatges ja estan desats i només queda l'ordre desactualitzat.
+// History (#163): the session becomes the most recent one and, if it has none yet, takes the beginning
+// of the first message as its title. $literal prevents a message starting with "$" from being read as a field.
+// If it fails, the answer is not lost: the messages are already saved and only the order is out of date.
 async function touchSession(sessionId, message) {
   const title = Array.from(message).slice(0, SESSION_TITLE_LENGTH).join('').trim();
   try {
@@ -69,9 +69,9 @@ const toSession = ({ _id, title, createdAt, lastActivityAt, updatedAt }) => ({
   lastActivityAt: lastActivityAt ?? updatedAt ?? createdAt,
 });
 
-// GET /chat/sessions (#163, HU #48): sessions de l'usuari autenticat, de la més recent a la més antiga.
-// Inclou les sessions buides creades amb POST /chat/sessions (title null), perquè l'app pugui reobrir
-// la immediatament anterior encara que no tingui missatges.
+// GET /chat/sessions (#163, HU #48): sessions of the authenticated user, from most recent to oldest.
+// Includes empty sessions created with POST /chat/sessions (title null), so the app can reopen
+// the previous one even if it has no messages.
 export async function listChatSessions(req, res, next) {
   try {
     const sessions = await SessioXatbot.find({ userId: req.user._id })
@@ -84,10 +84,10 @@ export async function listChatSessions(req, res, next) {
   }
 }
 
-// GET /chat/sessions/:id/messages (#163): missatges en ordre cronològic. Una sessió d'una altra persona
-// respon igual que una inexistent (404), sense revelar que existeix. Les respostes de l'assistent porten
-// les targetes, els filtres i l'itinerari com a POST /chat/messages (#390), llegint els esdeveniments
-// de tota la sessió amb una sola consulta.
+// GET /chat/sessions/:id/messages (#163): messages in chronological order. Another person's session
+// responds the same as a nonexistent one (404), without revealing that it exists. Assistant answers carry
+// the cards, filters and itinerary like POST /chat/messages (#390), reading the events
+// of the whole session with a single query.
 export async function listChatMessages(req, res, next) {
   const { id } = req.params;
   if (typeof id !== 'string' || !mongoose.isObjectIdOrHexString(id)) {
@@ -150,16 +150,16 @@ export async function postChatMessage(req, res, next) {
       return next(httpError(502, 'Resposta del servei de xatbot no vàlida', 'CHATBOT_INVALID_RESPONSE'));
     }
     const events = Array.isArray(result.events) ? result.events : [];
-    // Filtres interpretats (#138): l'app els mostra sota la resposta. null si Python no n'envia.
+    // Interpreted filters (#138): the app shows them under the answer. null if Python sends none.
     const filters = result.filters && typeof result.filters === 'object' && !Array.isArray(result.filters)
       ? result.filters
       : null;
-    // "plan" (#140): itinerari de passos per al widget de l'app. Si no és vàlid, es respon com a text.
+    // "plan" (#140): itinerary of steps for the app widget. If it is not valid, the answer is sent as text.
     const isPlan = result.type === 'plan' && Array.isArray(result.plan?.steps) && result.plan.steps.length > 0;
 
-    // "fallback" (#142): Gemini no ha respost i Python dona una resposta alternativa. No es desa a
-    // l'historial: si l'usuari torna a enviar el missatge, no queda duplicat. Si era una conversa nova,
-    // tampoc es crea la sessió (no quedaria buida a l'historial de converses) i sessionId és null.
+    // "fallback" (#142): Gemini has not answered and Python gives an alternative answer. It is not saved to
+    // the history: if the user sends the message again, it is not duplicated. If it was a new conversation,
+    // the session is not created either (it would be left empty in the conversation history) and sessionId is null.
     const isFallback = result.type === 'fallback';
     if (!chatSession && !isFallback) {
       chatSession = await SessioXatbot.create({ userId: req.user._id });
@@ -174,7 +174,7 @@ export async function postChatMessage(req, res, next) {
         sessionId: chatSession._id,
         role: 'assistant',
         content: result.reply,
-        // #390: l'historial retorna la resposta amb les mateixes targetes, filtres i itinerari.
+        // #390: the history returns the answer with the same cards, filters and itinerary.
         ...storedAnswer({ events, filters, plan: isPlan ? result.plan : null }),
       });
       await touchSession(chatSession._id, validated.message);

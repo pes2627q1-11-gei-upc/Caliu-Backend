@@ -13,8 +13,8 @@ import { MAX_TEXT_LENGTH } from '../src/domain/eventMessage.js';
 import { EVENT_MESSAGE_LIMIT, consumeEventMessageQuota, eventMessageRateLimiter } from '../src/middlewares/chatRateLimit.js';
 import { mockEventMessageStore } from './eventMessageStore.js';
 
-// #256: POST /events/{id}/messages. Models simulats, cap MongoDB; la difusió pel WebSocket es prova amb un
-// `broadcastToRoom` fals (la difusió real ja es prova a tests/chatRooms.test.js).
+// #256: POST /events/{id}/messages. Mocked models, no MongoDB; the WebSocket broadcast is tested with a
+// fake `broadcastToRoom` (the real broadcast is already tested in tests/chatRooms.test.js).
 const TEST_ENV = { JWT_SECRET: 'caliu-event-messages-test-secret-32-bytes!', JWT_TTL_SECONDS: '3600' };
 const savedEnv = Object.fromEntries(Object.keys(TEST_ENV).map((name) => [name, process.env[name]]));
 
@@ -62,7 +62,7 @@ beforeEach(() => {
   }));
   jest.spyOn(Session, 'exists').mockResolvedValue({ _id: 'session' });
   jest.spyOn(Event, 'exists').mockImplementation(async ({ _id }) => (String(_id) === EVENT ? { _id } : null));
-  // Alice hi ha fet check-in i Bob ha marcat «Hi aniré» (#253); Carla només l'ha guardat com a preferit.
+  // Alice has checked in and Bob has marked «Hi aniré» (#253); Carla has only saved it as a favorite.
   interactions = [
     { userId: ALICE, eventId: EVENT, type: 'attended' },
     { userId: ALICE, eventId: EVENT, type: 'going' },
@@ -130,7 +130,7 @@ describe('#256 POST /events/{id}/messages', () => {
   it('si dues peticions creen la sala alhora, la que perd la cursa fa servir la que ja existeix', async () => {
     store.rooms = {};
     XatEsdeveniment.findOneAndUpdate.mockImplementationOnce(async () => {
-      store.rooms[EVENT] = ROOM; // l'ha creada l'altra petició
+      store.rooms[EVENT] = ROOM; // the other request created it
       throw Object.assign(new Error('E11000 duplicate key'), { code: 11000 });
     });
     expect((await post({ text: 'cursa' })).status).toBe(201);
@@ -224,7 +224,7 @@ describe('#256 POST /events/{id}/messages', () => {
     const res = await post({ text: 'un de més' });
     expect(res.status).toBe(429);
     expect(res.body.code).toBe('RATE_LIMITED');
-    expect((await post({ text: 'una altra persona' }, { as: CARLA })).status).toBe(403); // límit per usuari
+    expect((await post({ text: 'una altra persona' }, { as: CARLA })).status).toBe(403); // limit per user
   });
 
   it('el límit es comparteix amb el WebSocket: si ja n’ha enviat 30 per /ws, el POST respon 429', async () => {
@@ -244,7 +244,7 @@ describe('#253 GET /events/{id}/chat', () => {
     const res = await access({ as: BOB });
     expect(res.status).toBe(200);
     expect(res.headers['cache-control']).toBe('no-store');
-    expect(res.body).toEqual({ id: ROOM, eventId: EVENT, memberCount: 2 }); // Alice (going + attended) compta un cop
+    expect(res.body).toEqual({ id: ROOM, eventId: EVENT, memberCount: 2 }); // Alice (going + attended) counts once
     expect(Interaction.exists).toHaveBeenCalledWith({ userId: BOB, eventId: EVENT, type: MEMBER_TYPES });
   });
 
@@ -300,7 +300,7 @@ describe('#257 GET /events/{id}/messages', () => {
     return as ? req.set('Authorization', bearer(as)) : req;
   };
   const T0 = Date.parse('2026-12-01T10:00:00Z');
-  // n missatges a la sala, un per minut, alternant Alice i Bob.
+  // n messages in the room, one per minute, alternating Alice and Bob.
   const seed = (n, { room = ROOM, sameTime = false } = {}) => Array.from({ length: n }, (_, i) => store.add({
     xatId: room, senderId: i % 2 ? BOB : ALICE, text: `missatge ${i}`, createdAt: new Date(T0 + (sameTime ? 0 : i * 60_000)),
   }));
@@ -422,12 +422,12 @@ describe('#257 GET /events/{id}/messages', () => {
   });
 });
 
-// #258: tests d'API dels missatges, amb permisos i validació, comuns als tres endpoints del xat.
+// #258: message API tests, with permissions and validation, common to the three chat endpoints.
 describe('#258 permisos dels endpoints del xat', () => {
   const OTHER_EVENT = '6710f1c2a1b2c3d4e5f60819';
-  const DAVID = '64b7f0c2a1b2c3d4e5f60804'; // check-in sense «Hi aniré»
-  const ERIC = '64b7f0c2a1b2c3d4e5f60805'; // «Hi aniré» a un altre esdeveniment
-  const FRAN = '64b7f0c2a1b2c3d4e5f60806'; // cap interacció
+  const DAVID = '64b7f0c2a1b2c3d4e5f60804'; // check-in without «Hi aniré»
+  const ERIC = '64b7f0c2a1b2c3d4e5f60805'; // «Hi aniré» on another event
+  const FRAN = '64b7f0c2a1b2c3d4e5f60806'; // no interaction
   const ENDPOINTS = [
     ['GET /chat', (as) => request(app).get(`/events/${EVENT}/chat`).set('Authorization', as), 200],
     ['GET /messages', (as) => request(app).get(`/events/${EVENT}/messages`).set('Authorization', as), 200],
@@ -662,7 +662,8 @@ describe('#266 DELETE /events/{id}/messages/{messageId}', () => {
   });
 });
 
-// #267: difusió de l'esborrat pel WebSocket (amb un broadcastToRoom fals; la difusió real és a chatRooms.test.js).
+// #267: broadcast of the deletion over the WebSocket (with a fake broadcastToRoom; the real broadcast is in
+// chatRooms.test.js).
 describe('#267 difusió de l’esborrat', () => {
   const remove = (messageId, as = ALICE) => request(app).delete(`/events/${EVENT}/messages/${messageId}`).set('Authorization', bearer(as));
   let mine;

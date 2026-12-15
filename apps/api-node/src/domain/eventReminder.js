@@ -1,28 +1,28 @@
 import { localParts, localToUtc } from './localTime.js';
 import { localizeEvent } from './eventTranslation.js';
 
-// Recordatori dels esdeveniments marcats amb «Hi aniré» (#271, HU 20).
+// Reminder for events marked with «Hi aniré» (#271, HU 20).
 //
-// Hora d'inici, en hora de Barcelona: la de `startDate` si en porta; si no (la font dona gairebé sempre les 00:00),
-// l'hora i els minuts del text `schedule` que desa la ingesta ("A les 21.30 h"). Es llegeix del text desat perquè la
-// ingesta no guarda l'hora a part, i així val també per als documents que ja hi ha. Si no se'n sap l'hora, l'acte és
-// «de dia sencer».
-//   - Amb hora: el recordatori surt REMINDER_LEAD_MINUTES abans de començar.
-//   - De dia sencer: surt a les ALL_DAY_REMINDER_HOUR del mateix dia («és avui»).
-// Un recordatori es pot enviar des d'aquesta hora fins que comença l'acte (o s'acaba el dia, si no té hora): si el
-// servidor estava adormit, s'envia en despertar mentre encara sigui útil.
+// Start time, in Barcelona time: that of `startDate` if it has one; if not (the source almost always gives 00:00),
+// the hour and minutes of the `schedule` text saved by ingestion ("A les 21.30 h"). It is read from the saved text
+// because ingestion does not store the time separately, and this way it also works for existing documents. If the time
+// is unknown, the event is «all-day».
+//   - With a time: the reminder goes out REMINDER_LEAD_MINUTES before it starts.
+//   - All-day: it goes out at ALL_DAY_REMINDER_HOUR on the same day («it's today»).
+// A reminder can be sent from that time until the event starts (or the day ends, if it has no time): if the
+// server was asleep, it is sent on waking up while it is still useful.
 //
-// A més, el dia abans (#404) surt un segon avís a les DAY_BEFORE_REMINDER_HOUR («Demà: …»), fins a la mitjanit. Cada
-// tipus es recorda com a molt un cop per persona i acte (vegeu models/EventReminder.js).
+// Also, the day before (#404) a second notification goes out at DAY_BEFORE_REMINDER_HOUR («Demà: …»), until midnight.
+// Each type is sent at most once per person and event (see models/EventReminder.js).
 export const REMINDER_LEAD_MINUTES = 60;
 export const ALL_DAY_REMINDER_HOUR = 9;
 export const DAY_BEFORE_REMINDER_HOUR = 18;
 export const REMINDER_KINDS = Object.freeze(['same_day', 'day_before']);
 const MINUTE_MS = 60 * 1000;
 
-// La mateixa regla que la ingesta (hourFromSchedule a docs/atlas/daily_agenda_sync.js), però amb els minuts: l'horari
-// ha de COMENÇAR amb l'hora ("A les 21.30 h", "21:30 h", "A partir de les 18 h"); "De 10 a 14 h" és un horari
-// d'obertura i no compta.
+// The same rule as ingestion (hourFromSchedule in docs/atlas/daily_agenda_sync.js), but with minutes: the schedule
+// must START with the time ("A les 21.30 h", "21:30 h", "A partir de les 18 h"); "De 10 a 14 h" is an opening
+// schedule and does not count.
 const SCHEDULE_START = /^\s*(?:a\s+partir\s+de\s+(?:les|la)\s+|a\s+les\s+|a\s+la\s+|a\s+l['\u2019])?(\d{1,2})(?:[.:](\d{2}))?\s*h\b/i;
 
 export function scheduleStartTime(schedule) {
@@ -53,8 +53,8 @@ export function isReminderDue(event, now) {
   return remindAt <= now && now < deadline;
 }
 
-// Avís del dia abans (#404): des de les DAY_BEFORE_REMINDER_HOUR del dia anterior a l'inici (hora de Barcelona)
-// fins a la mitjanit, quan ja és el dia de l'acte i en toca el recordatori del mateix dia.
+// Day-before notification (#404): from DAY_BEFORE_REMINDER_HOUR on the day before the start (Barcelona time)
+// until midnight, when it is already the day of the event and the same-day reminder is due.
 export function dayBeforeSchedule(event) {
   const day = localParts(new Date(event.startDate));
   return {
@@ -63,7 +63,7 @@ export function dayBeforeSchedule(event) {
   };
 }
 
-// Tipus de recordatori que toquen ara: 'day_before', 'same_day', cap o (mai alhora) tots dos.
+// Reminder types due now: 'day_before', 'same_day', none or (never at once) both.
 export function dueReminderKinds(event, now) {
   const { remindAt, deadline } = dayBeforeSchedule(event);
   const dayBefore = remindAt <= now && now < deadline;
@@ -83,8 +83,8 @@ const TEXTS = {
   },
 };
 
-// Text de la notificació de cada tipus (`kind`) en l'idioma de l'usuari (ca per defecte), amb el títol traduït si la
-// traducció és vigent (la mateixa regla que l'API, vegeu domain/eventTranslation.js).
+// Notification text for each type (`kind`) in the user's language (ca by default), with the title translated if the
+// translation is current (the same rule as the API, see domain/eventTranslation.js).
 export function reminderMessage(event, language = 'ca', kind = 'same_day') {
   const byLanguage = TEXTS[kind] ?? TEXTS.same_day;
   const lang = byLanguage[language] ? language : 'ca';

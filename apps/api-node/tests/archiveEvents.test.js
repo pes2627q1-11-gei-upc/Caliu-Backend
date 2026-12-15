@@ -5,7 +5,7 @@ import {
   archiveFinishedEvents, DAILY_RUN_UTC, msUntilNextRun, scheduleDailyEventArchive,
 } from '../src/jobs/archiveEvents.js';
 
-// #285: tasca diària que arxiva els esdeveniments acabats. Models simulats, cap MongoDB.
+// #285: daily task that archives ended events. Mocked models, no MongoDB.
 const NOW = new Date('2026-12-01T10:00:00Z');
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -48,7 +48,7 @@ describe('#285 msUntilNextRun', () => {
   it('passa a l’endemà si ja és l’hora o més tard', () => {
     expect(at('2026-12-01T04:30:00Z')).toBe(24 * HOUR);
     expect(at('2026-12-01T10:00:00Z')).toBe(18 * HOUR + 30 * MINUTE);
-    expect(at('2026-12-31T23:00:00Z')).toBe(5 * HOUR + 30 * MINUTE); // canvi d'any
+    expect(at('2026-12-31T23:00:00Z')).toBe(5 * HOUR + 30 * MINUTE); // year change
   });
 });
 

@@ -15,7 +15,7 @@ export default [
       },
     },
     rules: {
-      // Permet `const { passwordHash, ...rest } = user` i noms `_q` / `__v`.
+      // Allows `const { passwordHash, ...rest } = user` and names `_q` / `__v`.
       'no-unused-vars': [
         'error',
         { ignoreRestSiblings: true, varsIgnorePattern: '^_' },

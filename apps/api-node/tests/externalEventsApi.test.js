@@ -3,7 +3,7 @@ import express from 'express';
 import request from 'supertest';
 import { parseExternalEventQuery } from '../src/domain/externalEvent.js';
 
-// Es simula el model Event perquè els tests no necessiten MongoDB.
+// The Event model is mocked so tests do not need MongoDB.
 const find = jest.fn();
 const countDocuments = jest.fn();
 const findById = jest.fn();
@@ -12,12 +12,12 @@ jest.unstable_mockModule('../src/models/Event.js', () => ({
   default: { find, countDocuments, findById, aggregate },
 }));
 
-// La clau s'ha de definir abans de carregar l'app: el middleware la llegeix en crear-se.
+// The key must be defined before loading the app: the middleware reads it when it is created.
 const KEY = 'clau-de-test-xematrip-amb-32-caracters';
 const originalKeys = process.env.EXTERNAL_API_KEYS;
 process.env.EXTERNAL_API_KEYS = `xematrip:${KEY}`;
 const { default: app } = await import('../src/app.js');
-// Després del mock: si s'importés abans, es carregaria el model Event real.
+// After the mock: if it were imported before, the real Event model would be loaded.
 const { externalApiAuth } = await import('../src/routes/external.routes.js');
 
 afterAll(() => {

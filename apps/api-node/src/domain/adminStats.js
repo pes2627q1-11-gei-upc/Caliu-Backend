@@ -1,7 +1,7 @@
-// Resum del panell d'administració (#334, HU #237). Lògica pura, sense base de dades.
+// Admin panel summary (#334, HU #237). Pure logic, no database.
 
-// Data ISO o null. Es valida abans de serialitzar: toISOString() llança amb una data invàlida (un estat antic o
-// escrit a mà), i el resum sencer, recomptes inclosos, acabaria en un 500.
+// ISO date or null. Validated before serializing: toISOString() throws with an invalid date (an old or
+// hand-written state), and the whole summary, counts included, would end in a 500.
 function iso(value) {
   if (!(value instanceof Date) && typeof value !== 'string' && typeof value !== 'number') return null;
   const date = new Date(value);
@@ -9,8 +9,8 @@ function iso(value) {
 }
 const count = (value) => (Number.isFinite(value) ? value : null);
 
-// Xifres del resum de l'última execució (#280, `ultimaExecucio`). Només comptadors i temps: el detall dels errors
-// es pot consultar a Atlas. null si el trigger encara no desa el resum.
+// Summary figures of the last run (#280, `ultimaExecucio`). Only counters and times: the error details
+// can be checked in Atlas. null if the trigger does not save the summary yet.
 function runSummary(summary) {
   if (!summary || typeof summary !== 'object') return null;
   return {
@@ -26,8 +26,8 @@ function runSummary(summary) {
   };
 }
 
-// Data i resultat de l'última sincronització. null si el trigger no s'ha executat mai.
-// `status`: success, retry_scheduled (es tornarà a provar a `nextRetryAt`), failed o gave_up.
+// Date and result of the last sync. null if the trigger has never run.
+// `status`: success, retry_scheduled (it will be retried at `nextRetryAt`), failed or gave_up.
 export function lastSyncView(state) {
   if (!state) return null;
   return {

@@ -5,14 +5,14 @@ import { authRateLimitStore } from '../../src/middlewares/authRateLimit.js';
 import { setUserRole } from '../../src/scripts/setUserRole.js';
 import app from '../../src/app.js';
 
-// Utilitats compartides pels tests d'integració amb API real + MongoDB real. No és un test: Jest només
-// executa *.test.js, i cada script `test:*:integration` tria el seu fitxer *.integration.js.
+// Utilities shared by the integration tests with real API + real MongoDB. It is not a test: Jest only
+// runs *.test.js, and each `test:*:integration` script picks its *.integration.js file.
 
 export const PASSWORD = 'Contrasenya-test-42';
 export const TERMS_VERSION = 'test-v1';
 const JWT_SECRET = 'caliu-integration-test-only-secret-32-bytes';
 
-// Opt-in explícit i destí restringit: mai es reutilitza MONGO_URI ni es llegeix .env.
+// Explicit opt-in and restricted target: MONGO_URI is never reused and .env is never read.
 export function requireTestMongoUri(database) {
   const uri = process.env.TEST_MONGO_URI;
   if (!uri) throw new Error('Cal TEST_MONGO_URI amb una instància MongoDB efímera de test');
@@ -26,14 +26,14 @@ export function requireTestMongoUri(database) {
 }
 
 /**
- * Registra els hooks de Jest d'una suite d'integració: JWT de test, connexió a la base de dades efímera
- * `database`, índexs d'usuaris i dels `models`, i les col·leccions buides abans de cada test. `models` es
- * buiden amb el model (`deleteMany`) i `collections` directament a la col·lecció, sense validar l'esquema.
- * En acabar, esborra la base de dades i restaura les variables d'entorn.
+ * Registers the Jest hooks of an integration suite: test JWT, connection to the ephemeral database
+ * `database`, user and `models` indexes, and empty collections before each test. `models` are
+ * emptied through the model (`deleteMany`) and `collections` directly on the collection, without validating the schema.
+ * At the end, it drops the database and restores the environment variables.
  */
 export function useIntegrationDatabase(database, { models = [], collections = [] } = {}) {
   const uri = requireTestMongoUri(database);
-  process.env.TERMS_VERSION = TERMS_VERSION; // el registre exigeix acceptar els termes vigents (#296)
+  process.env.TERMS_VERSION = TERMS_VERSION; // sign-up requires accepting the current terms (#296)
   const env = { secret: process.env.JWT_SECRET, ttl: process.env.JWT_TTL_SECONDS };
 
   beforeAll(async () => {
@@ -65,7 +65,7 @@ function restoreEnv(name, value) {
 
 export const auth = (req, token) => req.auth(token, { type: 'bearer' });
 
-// Registra un usuari per l'API i en retorna l'id, el correu i el token.
+// Registers a user through the API and returns their id, email and token.
 export async function register(name, email = `${name.toLowerCase()}@example.cat`) {
   const res = await request(app).post('/auth/register')
     .send({ email, username: name, password: PASSWORD, acceptedTermsVersion: TERMS_VERSION });

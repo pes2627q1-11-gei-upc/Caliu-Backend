@@ -1,9 +1,9 @@
 import User, { USERNAME_COLLATION } from '../models/User.js';
 import { parseUserSearch } from '../domain/userSearch.js';
 
-// Cerca d'usuaris per username (#355, HU #353). Només DTO públic (RNF-12): id, username i avatar, mai el
-// correu ni cap camp intern. L'usuari que cerca no surt als resultats. Ordre alfabètic, igual que el
-// perfil públic (col·lació catalana sense distingir majúscules), amb _id per desempatar i paginar estable.
+// User search by username (#355, HU #353). Only the public DTO (RNF-12): id, username and avatar, never the
+// email or any internal field. The searching user is not in the results. Alphabetical order, like the
+// public profile (Catalan collation, case-insensitive), with _id as tiebreaker for stable pagination.
 export async function searchUsers(req, res, next) {
   try {
     const { pattern, page, limit, skip } = parseUserSearch(req.query);

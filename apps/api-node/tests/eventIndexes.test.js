@@ -2,7 +2,7 @@ import { jest } from '@jest/globals';
 import Event from '../src/models/Event.js';
 import { auditEventCodes, initializeEventIndexes } from '../src/config/eventIndexes.js';
 
-// #284: l'índex únic del codi oficial es crea explícitament en arrencar, després de comprovar que no hi ha duplicats.
+// #284: the unique index on the official code is created explicitly on startup, after checking there are no duplicates.
 const aggregateReturning = (rows) => {
   const query = { allowDiskUse: jest.fn(() => Promise.resolve(rows)) };
   return jest.spyOn(Event, 'aggregate').mockReturnValue(query);

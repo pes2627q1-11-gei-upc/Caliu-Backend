@@ -6,7 +6,7 @@ import {
   createMissingEventChats, EVENT_CHATS_RUN_UTC, scheduleDailyEventChats,
 } from '../src/jobs/eventChats.js';
 
-// #252: model XatEsdeveniment i creació de la sala de cada esdeveniment. Models simulats, cap MongoDB.
+// #252: XatEsdeveniment model and creation of each event's room. Mocked models, no MongoDB.
 const NOW = new Date('2026-12-01T10:00:00Z');
 const HOUR = 60 * 60 * 1000;
 const eventA = new mongoose.Types.ObjectId();

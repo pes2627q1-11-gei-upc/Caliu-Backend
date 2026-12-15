@@ -1,4 +1,4 @@
-// Proposta inicial basada en el prototip Flutter (#177). Cap progrés de demostració.
+// Initial proposal based on the Flutter prototype (#177). No demo progress.
 import Achievement from '../models/Achievement.js';
 
 export const catalog = [

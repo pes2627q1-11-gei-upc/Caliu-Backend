@@ -1,20 +1,20 @@
 import Event from '../models/Event.js';
 import { msUntilNextDailyRun, scheduleDailyJob } from './dailySchedule.js';
 
-// Arxivat diari dels esdeveniments acabats (#285).
+// Daily archiving of ended events (#285).
 //
-// Arxivar = marcar `archivedAt`, no esborrar: els preferits, l'historial d'assistència i les assistències
-// comunes del perfil públic fan referència a l'esdeveniment pel seu _id. Un esdeveniment arxivat ja no surt
-// al catàleg (vegeu parseEventQuery), però es pot consultar pel seu id.
+// Archiving = setting `archivedAt`, not deleting: favorites, attendance history and common
+// attendances of the public profile refer to the event by its _id. An archived event no longer appears
+// in the catalog (see parseEventQuery), but it can be queried by its id.
 //
-// S'executa en arrencar api-node i cada dia a les 04:30 UTC, mitja hora després del trigger d'Atlas que
-// sincronitza l'agenda (docs/atlas/daily_agenda_sync.js). En arrencar també, perquè el pla gratuït de
-// Render adorm el servei i el temporitzador no sempre arriba a l'hora.
+// It runs when api-node starts and every day at 04:30 UTC, half an hour after the Atlas trigger that
+// syncs the agenda (docs/atlas/daily_agenda_sync.js). Also on startup, because Render's free
+// plan puts the service to sleep and the timer does not always fire on time.
 export const DAILY_RUN_UTC = Object.freeze({ hour: 4, minute: 30 });
 
 /**
- * Arxiva els esdeveniments amb data de fi anterior a `now` i desarxiva els que el trigger ha allargat
- * (data de fi posterior a `now`). És idempotent. No toca `updatedAt`: arxivar no canvia el contingut.
+ * Archives events with an end date before `now` and unarchives those the trigger has extended
+ * (end date after `now`). It is idempotent. Does not touch `updatedAt`: archiving does not change the content.
  */
 export async function archiveFinishedEvents(now = new Date()) {
   const [archived, restored] = await Promise.all([
@@ -32,14 +32,14 @@ export async function archiveFinishedEvents(now = new Date()) {
   return { archived: archived.modifiedCount, restored: restored.modifiedCount };
 }
 
-// Mil·lisegons fins a la propera execució diària (sempre en el futur, mai 0).
+// Milliseconds until the next daily run (always in the future, never 0).
 export function msUntilNextRun(now) {
   return msUntilNextDailyRun(now, DAILY_RUN_UTC);
 }
 
 /**
- * Programa l'arxivat: una execució immediata i després cada dia a DAILY_RUN_UTC.
- * Retorna `stop()` i `firstRun` (la promesa de l'execució immediata, útil per als tests).
+ * Schedules archiving: an immediate run and then every day at DAILY_RUN_UTC.
+ * Returns `stop()` and `firstRun` (the promise of the immediate run, useful for tests).
  */
 export function scheduleDailyEventArchive({ run = archiveFinishedEvents, clock = () => new Date() } = {}) {
   return scheduleDailyJob({

@@ -8,8 +8,8 @@ import SyncState, { SYNC_STATE_ID } from '../src/models/SyncState.js';
 import { lastSyncView } from '../src/domain/adminStats.js';
 import app from '../src/app.js';
 
-// Resum del panell d'administració (#334). Models simulats: cap connexió MongoDB.
-// El mateix amb MongoDB real és a tests/integration/admin.integration.js (#335).
+// Admin panel summary (#334). Mocked models: no MongoDB connection.
+// The same with real MongoDB is in tests/integration/admin.integration.js (#335).
 const SECRET = 'caliu-test-only-secret-with-at-least-32-bytes';
 const ADMIN_ID = '64b7f0c2a1b2c3d4e5f60718';
 const originalSecret = process.env.JWT_SECRET;
@@ -20,7 +20,7 @@ const stats = () => request(app).get('/admin/stats').auth(jwt.sign({ jti: 'a'.re
   algorithm: 'HS256', subject: ADMIN_ID, issuer: 'caliu-api', audience: 'caliu-android', expiresIn: 3600,
 }), { type: 'bearer' });
 
-// Estat que desa el trigger després d'una execució correcta, amb el resum de la #280.
+// State saved by the trigger after a successful run, with the #280 summary.
 const successState = () => ({
   _id: SYNC_STATE_ID, day: '2026-12-09', attempts: 1, status: 'success',
   lastAttemptAt: new Date('2026-12-09T04:00:00Z'), nextRetryAt: null, lastError: null,
@@ -125,7 +125,7 @@ describe('#334 GET /admin/stats', () => {
     expect(User.countDocuments.mock.calls.map(([filter]) => filter)).toEqual([
       {}, { role: 'admin' }, { block: { $exists: true } },
     ]);
-    // Catàleg = el que mostra GET /events: els no arxivats.
+    // Catalog = what GET /events shows: the non-archived ones.
     expect(Event.countDocuments.mock.calls.map(([filter]) => filter)).toEqual([
       { archivedAt: null }, { archivedAt: { $ne: null } },
     ]);

@@ -21,7 +21,7 @@ export async function runTranslationCommand(args = process.argv.slice(2), {
 } = {}) {
   const options = parseTranslationArgs(args);
   if (!env.MONGO_URI) throw new Error('Falta MONGO_URI');
-  // Sense llegir .env automàticament ni fer crides a Gemini durant un dry-run.
+  // Without automatically reading .env or calling Gemini during a dry run.
   const translator = options.dryRun ? null : makeTranslator();
   try {
     await database.connect(env.MONGO_URI, { serverSelectionTimeoutMS: 5000 });
@@ -35,7 +35,7 @@ export async function runTranslationCommand(args = process.argv.slice(2), {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   runTranslationCommand().catch((error) => {
-    // Els errors de xarxa/driver poden dur credencials: només exposem codis coneguts.
+    // Network/driver errors may carry credentials: we only expose known codes.
     console.error('Job de traduccions no completat:', error.code === 'MISSING_API_KEY' ? error.code : error.name);
     process.exitCode = 1;
   });

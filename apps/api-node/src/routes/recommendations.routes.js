@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { getRecommendations } from '../controllers/recommendations.controller.js';
 import { noStore, requireAuth } from '../middlewares/auth.js';
 
-// Recomanacions personalitzades (#120, HU #8): només per a usuaris autenticats.
+// Personalized recommendations (#120, HU #8): only for authenticated users.
 const router = Router();
 router.use(noStore, requireAuth);
 router.get('/', getRecommendations);

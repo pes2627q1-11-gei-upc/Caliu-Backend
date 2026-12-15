@@ -14,8 +14,8 @@ import { CLOSE, REALTIME_PATH } from '../src/sockets/realtime.js';
 import app from '../src/app.js';
 import { signTestToken, useRealtimeServer } from './realtimeTestServer.js';
 
-// Bloquejar i desbloquejar usuaris (#322). Models simulats: cap connexió MongoDB. El comportament de
-// l'actualització condicional amb MongoDB real es prova a tests/integration/moderation.integration.js.
+// Blocking and unblocking users (#322). Mocked models: no MongoDB connection. The behavior of
+// the conditional update with real MongoDB is tested in tests/integration/moderation.integration.js.
 const SECRET = 'caliu-test-only-secret-with-at-least-32-bytes';
 const PASSWORD = 'Contrasenya-de-prova-42';
 const ADMIN_ID = '64b7f0c2a1b2c3d4e5f60718';
@@ -48,12 +48,12 @@ beforeEach(() => {
     const found = () => (users[String(id)] ? structuredClone(users[String(id)]) : null);
     return { lean: async () => found(), select: () => ({ lean: async () => found() }) };
   });
-  // Per defecte l'actualització condicional no troba cap document; cada test diu què retorna.
+  // By default the conditional update finds no document; each test says what it returns.
   jest.spyOn(User, 'findOneAndUpdate').mockReturnValue({ lean: async () => null });
   jest.spyOn(Session, 'exists').mockResolvedValue({ _id: 'session' });
   jest.spyOn(Session, 'deleteMany').mockResolvedValue({ deletedCount: 2 });
   jest.spyOn(DeviceToken, 'deleteMany').mockResolvedValue({ deletedCount: 1 });
-  // Registre de moderació (#324): es prova a tests/moderationLog.test.js.
+  // Moderation log (#324): tested in tests/moderationLog.test.js.
   jest.spyOn(AccioModeracio, 'create').mockImplementation(async (data) => ({ _id: 'entrada', ...data }));
   jest.spyOn(AccioModeracio, 'deleteOne').mockResolvedValue({ deletedCount: 1 });
   jest.spyOn(console, 'error').mockImplementation(() => {});

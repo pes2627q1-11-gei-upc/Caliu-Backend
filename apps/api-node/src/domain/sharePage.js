@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { localParts } from './localTime.js';
 
-// Pàgina web pública d'un enllaç compartit (#344, HU 238). Lògica pura: dades de la consulta pública (#342) -> HTML.
-// No porta JavaScript ni cap recurs extern tret de les imatges dels esdeveniments, i tot el text s'escapa.
+// Public web page of a shared link (#344, HU 238). Pure logic: public query data (#342) -> HTML.
+// It has no JavaScript or any external resource except the event images, and all the text is escaped.
 
 export const DEFAULT_PAGE_LANGUAGE = 'ca';
 
@@ -48,7 +48,7 @@ const TEXTS = {
 const LOCALES = { ca: 'ca-ES', es: 'es-ES', en: 'en-GB' };
 export const PAGE_LANGUAGES = Object.freeze(Object.keys(LOCALES));
 
-// Colors de l'app (lib/theme/caliu_colors.dart del frontend).
+// App colors (lib/theme/caliu_colors.dart in the frontend).
 const STYLE = `
 *{box-sizing:border-box}
 body{margin:0;background:#f3ede3;color:#2a1515;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -72,7 +72,7 @@ a:focus-visible{outline:3px solid #f7c33c;outline-offset:2px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 `;
 
-// Cap script, formulari ni marc; només aquest full d'estils (pel seu hash) i imatges per HTTPS.
+// No script, form or frame; only this stylesheet (by its hash) and images over HTTPS.
 export const SHARE_PAGE_CSP = [
   "default-src 'none'",
   `style-src 'sha256-${createHash('sha256').update(STYLE).digest('base64')}'`,
@@ -85,15 +85,15 @@ export const SHARE_PAGE_CSP = [
 const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ENTITIES[char]);
 
-// URL normalitzada si és d'un dels protocols admesos; si no (p. ex. `javascript:`), null.
+// Normalized URL if it uses one of the allowed protocols; otherwise (e.g. `javascript:`), null.
 export function safeUrl(value, protocols = ['https:', 'http:']) {
   if (typeof value !== 'string' || !URL.canParse(value)) return null;
   const url = new URL(value);
   return protocols.includes(url.protocol) ? url.href : null;
 }
 
-// Data en hora de Barcelona. Un dia: «dissabte, 26 de desembre del 2026»; uns quants: primer i últim dia. L'hora
-// d'inici només surt si la font la dona (els actes sense hora es desen a les 00:00, vegeu localTime.js).
+// Date in Barcelona time. One day: «dissabte, 26 de desembre del 2026»; several: first and last day. The start
+// time only appears if the source provides it (events without a time are stored at 00:00, see localTime.js).
 export function formatEventDate({ startDate, endDate }, language = DEFAULT_PAGE_LANGUAGE) {
   const format = (date, options) => new Intl.DateTimeFormat(LOCALES[language], { timeZone: 'Europe/Madrid', ...options }).format(date);
   const day = { day: 'numeric', month: 'long', year: 'numeric' };
@@ -142,7 +142,7 @@ ${meta}<style>${STYLE}</style>
 `;
 }
 
-// Pàgina de l'enllaç. Les etiquetes Open Graph són les de la vista prèvia de WhatsApp i similars.
+// Link page. The Open Graph tags are those of the WhatsApp preview and similar.
 export function renderSharePage(link, language = DEFAULT_PAGE_LANGUAGE) {
   const texts = TEXTS[language];
   const title = texts.title(link.events.length);

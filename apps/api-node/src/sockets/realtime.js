@@ -6,13 +6,13 @@ import { ConnectionRegistry } from './connectionRegistry.js';
 import { createChatRooms } from './chatRooms.js';
 import { logRealtimeError as logError } from './logRealtimeError.js';
 
-// Servidor de temps real (#262): WebSocket a /ws amb el mateix JWT que l'API REST.
+// Real-time server (#262): WebSocket at /ws with the same JWT as the REST API.
 //
-// El client s'autentica d'una d'aquestes dues maneres (la primera que arribi):
-//   1. Capçalera `Authorization: Bearer <token>` a la petició d'upgrade (Android).
-//   2. Primer missatge `{"type":"auth","token":"<token>"}` (Flutter Web: el navegador no permet capçaleres).
-// Mai per query string: les URL acaben als logs dels proxies.
-// Fins que l'autenticació no acaba, cap altre missatge es processa. Si falla, es tanca amb un codi 4xxx.
+// The client authenticates in one of these two ways (whichever arrives first):
+//   1. `Authorization: Bearer <token>` header on the upgrade request (Android).
+//   2. First message `{"type":"auth","token":"<token>"}` (Flutter Web: the browser does not allow headers).
+// Never via query string: URLs end up in proxy logs.
+// Until authentication finishes, no other message is processed. If it fails, it is closed with a 4xxx code.
 export const REALTIME_PATH = '/ws';
 
 export const CLOSE = Object.freeze({
@@ -31,7 +31,7 @@ const DEFAULTS = Object.freeze({
   maxPayloadBytes: 64 * 1024,
 });
 
-// Tres segments base64url (capçalera.cos.signatura); la resta es rebutja abans de tocar jsonwebtoken.
+// Three base64url segments (header.payload.signature); anything else is rejected before touching jsonwebtoken.
 const JWT_SHAPE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const BEARER = /^Bearer ([^\s]+)$/i;
 
@@ -44,7 +44,7 @@ function classifyAuthError(err) {
   return err.cause instanceof jwt.TokenExpiredError ? CLOSE.TOKEN_EXPIRED : CLOSE.INVALID_SESSION;
 }
 
-// Retorna el token de l'auth inicial o null si el missatge no ho és.
+// Returns the token of the initial auth or null if the message is not one.
 function parseAuthMessage(data, isBinary) {
   if (isBinary) return null;
   try {
@@ -56,9 +56,9 @@ function parseAuthMessage(data, isBinary) {
 }
 
 /**
- * Enganxa el servidor WebSocket a un servidor HTTP ja creat (el d'Express a server.js).
- * Retorna el registre de connexions, `broadcastToRoom` (#263) per difondre a una sala des d'altres mòduls
- * i `close()` per aturar-lo.
+ * Attaches the WebSocket server to an already created HTTP server (Express's in server.js).
+ * Returns the connection registry, `broadcastToRoom` (#263) to broadcast to a room from other modules
+ * and `close()` to stop it.
  */
 export function attachRealtimeServer(httpServer, options = {}) {
   const { heartbeatIntervalMs, authTimeoutMs, maxPayloadBytes } = { ...DEFAULTS, ...options };
@@ -87,7 +87,7 @@ export function attachRealtimeServer(httpServer, options = {}) {
       if (close === CLOSE.INTERNAL_ERROR) logError('error en autenticar', err);
       return closeWith(ws, close);
     }
-    // El client pot haver marxat mentre consultàvem MongoDB.
+    // The client may have left while we were querying MongoDB.
     if (ws.readyState !== WebSocket.OPEN) return;
     if (!auth) return closeWith(ws, CLOSE.INVALID_SESSION);
 
@@ -95,10 +95,10 @@ export function attachRealtimeServer(httpServer, options = {}) {
     ws.authState = 'authenticated';
     ws.userId = String(auth.user._id);
     ws.sessionJti = auth.payload.jti;
-    // Perfil públic de l'emissor per als missatges del xat (#263); mai el correu.
+    // Public profile of the sender for chat messages (#263); never the email.
     ws.profile = senderProfile(auth.user);
     registry.add(ws.userId, ws);
-    // El socket no pot sobreviure al token: es tanca quan caduca i el client s'ha de reconnectar amb un de nou.
+    // The socket cannot outlive the token: it is closed when it expires and the client must reconnect with a new one.
     ws.expiryTimer = setTimeout(() => closeWith(ws, CLOSE.TOKEN_EXPIRED), Math.max(0, auth.payload.exp * 1000 - Date.now()));
     ws.send(JSON.stringify({ type: 'auth_ok', userId: ws.userId }));
   }
@@ -114,7 +114,8 @@ export function attachRealtimeServer(httpServer, options = {}) {
     ws.authState = 'pending';
     ws.isAlive = true;
     ws.on('pong', () => { ws.isAlive = true; });
-    // Un frame invàlid o massa gran emet 'error' i `ws` tanca el socket; sense listener tombaria el procés.
+    // An invalid or too large frame emits 'error' and `ws` closes the socket; without a listener it would crash the
+    // process.
     ws.on('error', (err) => logError('error de socket', err));
     ws.on('close', () => {
       clearTimeout(ws.authTimer);
@@ -131,7 +132,7 @@ export function attachRealtimeServer(httpServer, options = {}) {
       } else if (ws.authState === 'authenticated') {
         chatRooms.handleClientMessage(ws, data, isBinary);
       }
-      // 'authenticating': es descarta.
+      // 'authenticating': it is discarded.
     });
 
     const header = req.headers.authorization;
@@ -142,7 +143,7 @@ export function attachRealtimeServer(httpServer, options = {}) {
     }
   });
 
-  // Heartbeat: qui no respon el ping abans del següent cicle es considera mort i es talla.
+  // Heartbeat: whoever does not answer the ping before the next cycle is considered dead and cut off.
   const heartbeat = setInterval(() => {
     for (const ws of wss.clients) {
       if (!ws.isAlive) {
@@ -161,7 +162,7 @@ export function attachRealtimeServer(httpServer, options = {}) {
     registry,
     wss,
     broadcastToRoom: chatRooms.broadcastToRoom,
-    // Tanca totes les connexions d'un usuari (p. ex. en bloquejar-lo, #322). Retorna quantes n'ha tancat.
+    // Closes all the connections of a user (e.g. when blocking them, #322). Returns how many it closed.
     closeUserSockets(userId, close = CLOSE.INVALID_SESSION) {
       const sockets = registry.getSockets(userId);
       for (const ws of sockets) closeWith(ws, close);

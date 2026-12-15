@@ -1,13 +1,13 @@
-// Mobilitat sostenible a prop d'un esdeveniment (#226, HU #211, #347): lògica pura sobre les dades de WayGo.
-// Abast acordat amb WayGo: només Barcelona. El resum de la fitxa el calcula Caliu (WayGo no el dona).
+// Sustainable mobility near an event (#226, HU #211, #347): pure logic over the WayGo data.
+// Scope agreed with WayGo: Barcelona only. Caliu computes the detail summary (WayGo does not provide it).
 
 import { QueryError } from './eventQuery.js';
 
-// Radi que es demana a WayGo (el seu per defecte) i distància del resum («a menys de 500 m»).
+// Radius requested from WayGo (its default) and summary distance («a menys de 500 m»).
 export const MOBILITY_RADIUS_METERS = 1500;
 export const SUMMARY_WITHIN_METERS = 500;
 
-// Punts que es retornen per defecte i com a màxim (paràmetre "limit"). El resum compta tots els punts.
+// Points returned by default and at most ("limit" parameter). The summary counts all the points.
 export const MOBILITY_DEFAULT_LIMIT = 10;
 export const MOBILITY_MAX_LIMIT = 30;
 
@@ -16,10 +16,10 @@ export const UNAVAILABLE_MOBILITY = Object.freeze({ available: false, origin: nu
 const fold = (value) => String(value ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
 const number = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
 const text = (value) => (typeof value === 'string' ? value : '');
-// Només enllaços https: res de "javascript:" ni altres esquemes dins d'un botó de l'app.
+// Only https links: no "javascript:" or other schemes inside an app button.
 const httpsUrl = (value) => (typeof value === 'string' && value.startsWith('https://') ? value : '');
 
-// Paràmetre "limit" de GET /events/{id}/mobility: enter entre 1 i MOBILITY_MAX_LIMIT.
+// "limit" parameter of GET /events/{id}/mobility: integer between 1 and MOBILITY_MAX_LIMIT.
 export function parseMobilityLimit(value) {
   if (value === undefined) return MOBILITY_DEFAULT_LIMIT;
   const limit = Number(value);
@@ -32,8 +32,9 @@ export function parseMobilityLimit(value) {
 const isLatLng = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng)
   && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
 
-// Coordenades d'un punt de WayGo per al mini-mapa. WayGo no les envia a part: les deduïm de
-// "destination=lat,lon" del maps_url. Si algun dia envia "lat"/"lon", tenen prioritat. Sense coordenades: null.
+// Coordinates of a WayGo point for the mini-map. WayGo does not send them separately: we derive them from
+// "destination=lat,lon" of the maps_url. If some day it sends "lat"/"lon", they take priority. Without coordinates:
+// null.
 export function pointCoordinates(point) {
   if (isLatLng(point?.lat, point?.lon)) return { lat: point.lat, lng: point.lon };
   if (typeof point?.maps_url !== 'string') return null;
@@ -49,14 +50,14 @@ export function pointCoordinates(point) {
   return isLatLng(lat, lng) ? { lat, lng } : null;
 }
 
-// Punt on buscar la mobilitat, o null si l'esdeveniment no és de Barcelona o no té coordenades.
+// Point where to look for mobility, or null if the event is not in Barcelona or has no coordinates.
 export function mobilityOrigin(event) {
   const [lng, lat] = event?.location?.coordinates ?? [];
   if (fold(event?.municipality) !== 'barcelona' || !Number.isFinite(lng) || !Number.isFinite(lat)) return null;
   return { lat, lng };
 }
 
-// DTO: un punt de WayGo amb els noms de camp de l'API de Caliu. Els tipus desconeguts es descarten.
+// DTO: a WayGo point with the Caliu API field names. Unknown types are discarded.
 export function toMobilityPoint(point) {
   const coordinates = pointCoordinates(point);
   const base = {
@@ -91,7 +92,7 @@ export function toMobilityPoint(point) {
   return null;
 }
 
-// Resum per a la fitxa: «N estacions de bici a menys de 500 m · M ancoratges lliures · K carregadors».
+// Summary for the detail page: «N estacions de bici a menys de 500 m · M ancoratges lliures · K carregadors».
 export function summarizeMobility(points, withinMeters = SUMMARY_WITHIN_METERS) {
   const near = points.filter((point) => point.distanceMeters <= withinMeters);
   const bikes = near.filter((point) => point.type === 'bike_station');
@@ -103,9 +104,9 @@ export function summarizeMobility(points, withinMeters = SUMMARY_WITHIN_METERS) 
   };
 }
 
-// Resposta de GET /events/{id}/mobility a partir dels resultats de WayGo. Sense punts vàlids, no es mostra.
-// "origin" és l'esdeveniment (centre del mini-mapa); "total" i el resum compten tots els punts, i "points"
-// només els `limit` més propers.
+// GET /events/{id}/mobility response from the WayGo results. Without valid points, it is not shown.
+// "origin" is the event (center of the mini-map); "total" and the summary count all the points, and "points"
+// only the `limit` nearest ones.
 export function buildMobility(results, { origin = null, limit = MOBILITY_DEFAULT_LIMIT } = {}) {
   const points = results.map(toMobilityPoint).filter(Boolean)
     .sort((a, b) => a.distanceMeters - b.distanceMeters);

@@ -5,7 +5,7 @@ import jwt from 'jsonwebtoken';
 import app from '../src/app.js';
 import { attachRealtimeServer } from '../src/sockets/realtime.js';
 
-// Utilitats compartides pels tests de temps real (#262, #263). No és un test: Jest només executa *.test.js.
+// Utilities shared by the real-time tests (#262, #263). It is not a test: Jest only runs *.test.js.
 export const TEST_SECRET = 'caliu-test-only-secret-with-at-least-32-bytes';
 
 export function signTestToken({ subject, jti = randomBytes(32).toString('hex'), secret = TEST_SECRET, ...options }) {
@@ -15,9 +15,9 @@ export function signTestToken({ subject, jti = randomBytes(32).toString('hex'), 
 }
 
 /**
- * Registra els hooks de Jest: JWT de test durant la suite i un servidor HTTP + WebSocket nou en un port
- * efímer per a cada test. Retorna un objecte que s'omple a cada test (`server`, `realtime`, `url`) i on
- * cal afegir els clients (`clients`) perquè es tanquin en acabar. També restaura tots els mocks.
+ * Registers the Jest hooks: test JWT during the suite and a new HTTP + WebSocket server on an
+ * ephemeral port for each test. Returns an object filled in each test (`server`, `realtime`, `url`) where
+ * clients must be added (`clients`) so they are closed at the end. It also restores all mocks.
  */
 export function useRealtimeServer(options) {
   const env = { secret: process.env.JWT_SECRET, ttl: process.env.JWT_TTL_SECONDS };

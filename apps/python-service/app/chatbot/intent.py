@@ -1,5 +1,5 @@
-# Frase en llenguatge natural -> filtres d'esdeveniments. Gemini extreu els descriptors
-# (function calling) i normalize_filters els valida: mai s'apliquen filtres inventats.
+# Natural-language sentence -> event filters. Gemini extracts the descriptors
+# (function calling) and normalize_filters validates them: made-up filters are never applied.
 
 from __future__ import annotations
 
@@ -98,7 +98,7 @@ class IntentExtractionError(Exception):
     pass
 
 
-# Quota de Gemini esgotada en extreure els filtres (#361): la crida de la resposta també fallaria.
+# Gemini quota exhausted while extracting the filters (#361): the answer call would fail too.
 class IntentQuotaError(IntentExtractionError):
     pass
 
@@ -113,9 +113,9 @@ class EventFilters:
     time_of_day: str | None = None
     categories: list[str] = field(default_factory=list)
     audience: str | None = None
-    max_price: float | None = None  # 0 = només gratuïts
-    itinerary: bool = False  # l'usuari demana un pla de passos encadenats (#140), no un filtre
-    # La quota de Gemini s'ha esgotat en extreure els filtres (#361): no es torna a cridar per a la resposta.
+    max_price: float | None = None  # 0 = free only
+    itinerary: bool = False  # the user asks for a plan of chained steps (#140), not a filter
+    # The Gemini quota ran out while extracting the filters (#361): it is not called again for the answer.
     gemini_unavailable: bool = False
 
     def is_empty(self) -> bool:
@@ -186,7 +186,7 @@ def _resolve_dates(
     if not day_from:
         if not slot:
             return None, None, False
-        # Només franja ("a la tarda"): avui, o demà si ja s'ha acabat.
+        # Only a time slot ("a la tarda"): today, or tomorrow if it has already ended.
         day_from = day_to = today if _at(today, end_h) > now else today + timedelta(days=1)
 
     if day_to < today:
@@ -313,7 +313,8 @@ def extract_filters(message: str, now: datetime | None = None, client=None, mode
         },
         "temperature": 0,
     }
-    # Sense nivell explícit, un model Gemini 3 pensa tant com vol: extreure filtres no ho necessita (#361).
+    # Without an explicit level, a Gemini 3 model thinks as much as it wants: extracting filters does not need it
+    # (#361).
     thinking = thinking_config(model)
     if thinking:
         config["thinking_config"] = thinking

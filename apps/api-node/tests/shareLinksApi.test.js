@@ -13,9 +13,9 @@ import { MAX_SHARE_EVENTS, SHARE_CODE_PATTERN, generateShareCode } from '../src/
 import { SHARE_LINK_LIMIT, shareLinkRateLimiter } from '../src/middlewares/chatRateLimit.js';
 import { MAX_CODE_ATTEMPTS } from '../src/services/shareLinks.js';
 
-// #343: tests de l'API dels enllaços compartits (#341, #342) de punta a punta: es crea l'enllaç amb POST i es
-// consulta amb GET, sobre una base de dades simulada en memòria (sense MongoDB) que aplica l'índex únic del codi.
-// La versió amb MongoDB real és tests/integration/shareLinks.integration.js.
+// #343: shared links API tests (#341, #342) end to end: the link is created with POST and
+// queried with GET, over an in-memory mocked database (without MongoDB) that applies the unique code index.
+// The version with real MongoDB is tests/integration/shareLinks.integration.js.
 const TEST_ENV = { JWT_SECRET: 'caliu-share-links-api-test-secret-32b!!', JWT_TTL_SECONDS: '3600' };
 const URL_ENV = ['PUBLIC_SHARE_BASE_URL', 'PUBLIC_API_URL', 'RENDER_EXTERNAL_URL'];
 const savedEnv = Object.fromEntries([...Object.keys(TEST_ENV), ...URL_ENV].map((name) => [name, process.env[name]]));
@@ -71,7 +71,7 @@ beforeEach(() => {
   jest.spyOn(Event, 'find').mockImplementation(({ _id: { $in: ids } }) => ({
     select: (fields) => ({ lean: async () => ids.map(String).filter((id) => events.has(id)).map((id) => project(events.get(id), fields)) }),
   }));
-  // Persistència en memòria amb la validació del model i l'índex únic del codi (E11000 si es repeteix).
+  // In-memory persistence with the model validation and the unique code index (E11000 if repeated).
   jest.spyOn(ShareLink, 'create').mockImplementation(async (doc) => {
     const link = new ShareLink(doc);
     await link.validate();
@@ -112,7 +112,7 @@ describe('#343 crear i consultar un enllaç de punta a punta', () => {
   it('un esdeveniment esborrat després de compartir-lo surt com a missing, i un d’acabat com a past', async () => {
     const { body: { code } } = await create([oid(1), oid(2), oid(3)]);
     events.delete(oid(1));
-    events.get(oid(2)).archivedAt = new Date(); // arxivat però allargat per l'agenda: encara no ha acabat
+    events.get(oid(2)).archivedAt = new Date(); // archived but extended by the agenda: it has not ended yet
     Object.assign(events.get(oid(3)), { startDate: new Date(Date.now() - 2 * DAY), endDate: new Date(Date.now() - DAY) });
 
     const { body } = await resolve(code);
@@ -150,11 +150,11 @@ describe('#343 crear i consultar un enllaç de punta a punta', () => {
 describe('#343 privadesa de la consulta pública (RNF-12)', () => {
   it('no hi surt cap dada de qui l’ha creat ni de contacte de l’esdeveniment', async () => {
     const { body: { code } } = await create([oid(1)]);
-    expect(links[0].createdBy.toString()).toBe(ALICE); // es desa internament...
+    expect(links[0].createdBy.toString()).toBe(ALICE); // it is stored internally...
     const res = await resolve(code);
-    const text = JSON.stringify(res.body.events); // el codi és aleatori: no es mira
+    const text = JSON.stringify(res.body.events); // the code is random: it is not checked
     for (const leak of [ALICE, 'alicia', 'example.cat', 'cdn.example', '973000000', 'createdBy', 'Descripció', '"_id"']) {
-      expect(text).not.toContain(leak); // ...però no surt mai
+      expect(text).not.toContain(leak); // ...but it never comes out
     }
     expect(Object.keys(res.body.events[0]).sort()).toEqual(['endDate', 'id', 'municipality', 'startDate', 'status', 'title']);
   });

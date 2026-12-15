@@ -75,7 +75,7 @@ describe('#34 perfil propi', () => {
   it('retorna només camps públics del subject del token', async () => {
     const res = await auth(request(app).get(`/users/me?userId=${OTHER_ID}`));
     expect(res.status).toBe(200);
-    // El rol intern 'internal' no és admin: surt com a 'user' (#321).
+    // The 'internal' role is not admin: it comes out as 'user' (#321).
     expect(res.body).toEqual({ id: ID, email: users[ID].email, username: null, preferences: [], role: 'user' });
     expect(User.findById).toHaveBeenCalledWith(ID);
     expect(res.headers['cache-control']).toBe('no-store');
@@ -393,7 +393,7 @@ describe('#371 preferits d’un altre usuari', () => {
     jest.spyOn(User, 'exists').mockResolvedValue({ _id: OTHER_ID });
     lean = jest.fn().mockResolvedValue([
       { eventId: recent, notificacionsActives: false },
-      { eventId: null }, // esdeveniment esborrat
+      { eventId: null }, // deleted event
       { eventId: older, notificacionsActives: true },
     ]);
     populate = jest.fn().mockReturnValue({ lean });
@@ -465,7 +465,7 @@ describe('#287 les llistes personals conserven els esdeveniments arxivats', () =
     _id: '64b7f0c2a1b2c3d4e5f60724', title: 'Concert ja arxivat',
     endDate: new Date('2026-11-01T22:00:00Z'), archivedAt: new Date('2026-11-02T04:30:00Z'),
   };
-  // Cadena de consulta que admet qualsevol ordre de sort/populate abans de lean().
+  // Query chain that accepts any order of sort/populate before lean().
   const interactionsQuery = (rows) => {
     const query = { sort: () => query, populate: () => query, lean: async () => rows };
     return query;
@@ -650,7 +650,7 @@ describe('#183 seguidors i seguits', () => {
     expect(Follow.find).toHaveBeenCalledWith({ [by]: OTHER_ID });
     expect(chain.sort).toHaveBeenCalledWith({ _id: -1 });
     expect(chain.populate).toHaveBeenCalledWith({ path: other, select: 'username avatarUrl' });
-    // #370: avatarUrl com a GET /users/search, null si no en té; mai el correu.
+    // #370: avatarUrl like GET /users/search, null if none; never the email.
     expect(res.body).toEqual({
       items: [{ id: THIRD_ID, username: 'Núria', avatarUrl: AVATAR }, { id: ID, username: 'jordi', avatarUrl: null }],
       total: 2,
@@ -778,7 +778,7 @@ it('rebutja una sessió anterior al reset encara que el document de sessió exis
   expect((await auth(request(app).get('/users/me'))).status).toBe(401);
 });
 
-// #270: registre dels tokens FCM dels dispositius per a les notificacions push. Col·lecció simulada en memòria.
+// #270: registration of device FCM tokens for push notifications. In-memory mocked collection.
 describe('#270 dispositius per a les notificacions push', () => {
   const FCM_TOKEN = 'fA1b2C3d4E5:APA91bH-token_de_prova';
   let devices;

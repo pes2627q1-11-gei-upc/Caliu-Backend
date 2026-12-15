@@ -65,7 +65,7 @@ def test_generate_returns_model_text(monkeypatch):
         config={
             "temperature": 0.25,
             "max_output_tokens": 2048,
-            "thinking_config": types.ThinkingConfig(thinking_level="MINIMAL"),  # model per defecte: Flash (#361)
+            "thinking_config": types.ThinkingConfig(thinking_level="MINIMAL"),  # default model: Flash (#361)
         },
     )
 
@@ -102,7 +102,7 @@ def test_generate_omits_thinking_level_for_models_without_it(monkeypatch, model)
 @pytest.mark.parametrize("model,level", [
     ("gemini-3.1-flash-lite", "MINIMAL"),
     ("models/gemini-3.8-flash", "MINIMAL"),
-    ("gemini-3-pro", "LOW"),  # els Pro no admeten MINIMAL
+    ("gemini-3-pro", "LOW"),  # Pro models do not accept MINIMAL
 ])
 def test_thinking_level_is_minimal_for_flash_models(model, level):
     assert thinking_config(model) == types.ThinkingConfig(thinking_level=level)
@@ -141,7 +141,7 @@ def test_generate_reports_max_token_truncation(monkeypatch):
             client.generate("Bon dia")
 
 
-# --- #142: temps màxim i reintents -----------------------------------------------------------------
+# --- #142: timeout and retries -----------------------------------------------------------------
 
 import httpx  # noqa: E402
 from google.genai.errors import ClientError, ServerError  # noqa: E402
@@ -188,14 +188,14 @@ def test_gives_up_after_the_retries_with_a_specific_error(monkeypatch, error):
 
 
 def test_does_not_retry_when_the_quota_is_exhausted(monkeypatch):
-    # #361: reintentar un 429 no recupera la quota, només fa esperar i gasta una altra petició.
+    # #361: retrying a 429 does not recover the quota, it only makes you wait and uses another request.
     quota = ClientError(429, {"error": {"code": 429, "message": "quota", "status": "RESOURCE_EXHAUSTED"}}, None)
     client, mock = _client_with(monkeypatch, [quota, SimpleNamespace(text="no s'hi arriba")], retries=2)
     with pytest.raises(GeminiQuotaError):
         client.generate("Bon dia")
     assert mock.models.generate_content.call_count == 1
     assert client.waits == []
-    assert issubclass(GeminiQuotaError, GeminiUnavailableError)  # el xat hi dona la resposta alternativa
+    assert issubclass(GeminiQuotaError, GeminiUnavailableError)  # the chat gives the alternative answer to it
 
 
 def test_does_not_retry_permanent_errors(monkeypatch):

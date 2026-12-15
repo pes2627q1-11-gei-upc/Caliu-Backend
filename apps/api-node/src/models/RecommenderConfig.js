@@ -1,8 +1,8 @@
 import mongoose from 'mongoose';
 import { DEFAULT_WEIGHTS, WEIGHT_KEYS, hasPositiveWeight, validateWeights } from '../domain/recommenderWeights.js';
 
-// Configuració del recomanador (#126): un sol document amb els pesos, perquè es puguin
-// ajustar sense modificar el codi ni redesplegar (HU #10).
+// Recommender configuration (#126): a single document with the weights, so they can be
+// adjusted without modifying the code or redeploying (HU #10).
 export const RECOMMENDER_CONFIG_ID = 'default';
 
 const weight = { type: Number, min: 0 };
@@ -22,19 +22,19 @@ const recommenderConfigSchema = new mongoose.Schema(
 
 const RecommenderConfig = mongoose.model('RecommenderConfig', recommenderConfigSchema);
 
-// Pesos vigents: els desats a la BD que siguin vàlids, i els per defecte per a la resta.
-// Sense document (o amb valors editats a mà incorrectament) el recomanador funciona igual.
+// Current weights: the valid ones stored in the DB, and the defaults for the rest.
+// Without a document (or with wrongly hand-edited values) the recommender works the same.
 export async function loadRecommenderWeights() {
   const config = await RecommenderConfig.findById(RECOMMENDER_CONFIG_ID).lean();
   const stored = Object.entries(config?.weights ?? {}).filter(([key, value]) =>
     WEIGHT_KEYS.includes(key) && typeof value === 'number' && Number.isFinite(value) && value >= 0);
   const weights = { ...DEFAULT_WEIGHTS, ...Object.fromEntries(stored) };
-  // Mateixa regla que validateWeights: amb tots els pesos a 0 es fan servir els per defecte.
+  // Same rule as validateWeights: with all weights at 0 the defaults are used.
   return hasPositiveWeight(weights) ? weights : { ...DEFAULT_WEIGHTS };
 }
 
-// Script d'administració (#127): aplica un canvi (total o parcial) sobre els pesos vigents,
-// el valida i el desa. Si no és vàlid, llança un error i no es desa res.
+// Admin script (#127): applies a change (full or partial) over the current weights,
+// validates it and saves it. If it is not valid, it throws an error and nothing is saved.
 export async function saveRecommenderWeights(changes) {
   const weights = validateWeights(changes, await loadRecommenderWeights());
   await RecommenderConfig.findByIdAndUpdate(
@@ -45,7 +45,7 @@ export async function saveRecommenderWeights(changes) {
   return weights;
 }
 
-// Torna als pesos per defecte esborrant la configuració desada.
+// Goes back to the default weights by deleting the stored configuration.
 export async function resetRecommenderWeights() {
   await RecommenderConfig.deleteOne({ _id: RECOMMENDER_CONFIG_ID });
   return { ...DEFAULT_WEIGHTS };

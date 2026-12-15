@@ -18,7 +18,7 @@ from app.chatbot.rag import answer_with_events, select_events
 from app.main import app
 from tests.test_chatbot_rag import NOW, TZ, FakeCollection, event
 
-# Dimecres 18/11/2026 a les 10:00 (NOW de test_chatbot_rag).
+# Wednesday 18/11/2026 at 10:00 (NOW of test_chatbot_rag).
 TEATRE = event("Teatre avui", NOW + timedelta(hours=6), NOW + timedelta(hours=7), categories=["Teatre"],
                municipality="Girona")
 CONCERT_DEMA = event("Concert demà", NOW + timedelta(days=1, hours=2), NOW + timedelta(days=1, hours=3),
@@ -35,7 +35,7 @@ def titles(events):
     return [e["title"] for e in events]
 
 
-# --- select_events: suggeriment més general ----------------------------------------------------------
+# --- select_events: more general suggestion ----------------------------------------------------------
 
 def test_matching_events_are_not_alternatives():
     events, total, alternatives = select_events(NOW, EventFilters(categories=["Teatre"]), FakeCollection([TEATRE]))
@@ -46,7 +46,7 @@ def test_no_match_widens_to_the_same_dates_without_other_criteria():
     today = normalize_filters({"date_from": "2026-11-18", "categories": ["Comèdia"]}, NOW)
     events, _, alternatives = select_events(NOW, today, FakeCollection([TEATRE, CONCERT_DEMA]))
     assert alternatives is True
-    assert titles(events) == ["Teatre avui"]  # mateix dia, sense la categoria; demà queda fora
+    assert titles(events) == ["Teatre avui"]  # same day, without the category; tomorrow is left out
 
 
 def test_no_match_on_those_dates_widens_to_the_coming_days():
@@ -63,12 +63,12 @@ def test_no_events_at_all_returns_empty_without_alternatives():
 def test_without_criteria_or_with_a_past_date_the_search_is_not_widened():
     collection = FakeCollection([])
     assert select_events(NOW, EventFilters(), collection) == ([], 0, False)
-    assert len(collection.queries) == 1  # cap cerca addicional
+    assert len(collection.queries) == 1  # no additional search
     past = normalize_filters({"date_from": "2026-11-10"}, NOW)
     assert select_events(NOW, past, FakeCollection([TEATRE])) == ([], 0, False)
 
 
-# --- answer_with_events: el que rep Gemini ---------------------------------------------------------
+# --- answer_with_events: what Gemini receives ---------------------------------------------------------
 
 def _prompt_for(filters, documents):
     captured = {}
@@ -102,7 +102,7 @@ def test_place_note_is_kept_with_alternatives():
     assert "Teatre avui" in prompt
 
 
-# --- answer_chat: resposta alternativa quan Gemini no respon ----------------------------------------
+# --- answer_chat: alternative answer when Gemini does not respond ----------------------------------------
 
 class FailingGemini:
     def __init__(self, error):
@@ -133,8 +133,8 @@ def test_gemini_failure_returns_a_fallback_with_events(error):
 
 
 def test_connection_errors_end_in_a_fallback_once_the_attempts_are_exhausted(monkeypatch):
-    # Revisió del #49: un httpx.ConnectError (connexió refusada) es reintenta i, esgotats els intents,
-    # el xat dona la resposta alternativa en lloc d'un 500.
+    # Review of #49: an httpx.ConnectError (connection refused) is retried and, once the attempts are used up,
+    # the chat gives the alternative answer instead of a 500.
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setenv("GEMINI_RETRIES", "2")
     sdk = MagicMock()
@@ -148,11 +148,11 @@ def test_connection_errors_end_in_a_fallback_once_the_attempts_are_exhausted(mon
 
     assert answer["type"] == "fallback"
     assert "- Teatre avui · 18/11 16:00 · Girona" in answer["reply"]
-    assert sdk.models.generate_content.call_count == 3  # 1 intent + 2 reintents
+    assert sdk.models.generate_content.call_count == 3  # 1 attempt + 2 retries
 
 
 def test_configuration_errors_are_not_hidden_behind_a_fallback(monkeypatch):
-    # Sense GEMINI_API_KEY el servidor està mal configurat: ha de donar un 503 visible, no un 200.
+    # Without GEMINI_API_KEY the server is misconfigured: it must give a visible 503, not a 200.
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     with pytest.raises(RuntimeError, match="GEMINI_API_KEY"):
         answer_chat("x", now=NOW, collection=FakeCollection([TEATRE]),
@@ -194,7 +194,7 @@ def test_fallback_reply_lists_at_most_three_events_with_local_times():
         "- Pas 1 · 18/11 11:00", "- Pas 2 · 18/11 12:00", "- Pas 3 · 18/11 13:00",
     ]
     assert MAX_FALLBACK_EVENTS == 3
-    # Dates de Mongo sense zona horària (UTC): 15:00 UTC són les 16:00 a Catalunya.
+    # Mongo dates without a time zone (UTC): 15:00 UTC is 16:00 in Catalonia.
     naive = {"title": "Data de Mongo", "startDate": datetime(2026, 11, 18, 15)}
     assert "- Data de Mongo · 18/11 16:00" in fallback_reply([naive], False, NOW, "fr")
 
@@ -205,6 +205,6 @@ def test_messages_endpoint_returns_the_fallback(monkeypatch):
                                                                   "events": []})
     res = TestClient(app).post("/chat/messages", json={"message": "què fer avui?"})
     assert res.status_code == 200
-    # Sense filtres interpretats (#138): l'extracció no s'ha fet en aquest doble.
+    # Without interpreted filters (#138): the extraction has not been done in this double.
     assert res.json() == {"type": "fallback", "reply": "Ara mateix no puc…", "events": [], "filters": None,
                           "language": "ca"}

@@ -1,27 +1,27 @@
 import { DEFAULT_NEARBY_RADIUS_KM } from './eventQuery.js';
 import { DEFAULT_WEIGHTS } from './recommenderWeights.js';
 
-// Algorisme de recomanació (#119, HU #8): puntua els esdeveniments candidats segons els favorits,
-// les preferències i la proximitat de l'usuari, amb els pesos configurables (#126):
+// Recommendation algorithm (#119, HU #8): scores the candidate events according to the user's favorites,
+// preferences and proximity, with configurable weights (#126):
 //
-//   puntuació = favoriteCategories × part dels favorits que comparteixen alguna categoria
-//             + favoriteTags       × part dels favorits que comparteixen alguna etiqueta
-//             + preferences        × (1 si alguna categoria és de les preferències, 0 si no)
-//             + proximity          × (1 − distància / radi; 0 fora del radi o sense distància)
+//   score = favoriteCategories × share of favorites sharing some category
+//         + favoriteTags       × share of favorites sharing some tag
+//         + preferences        × (1 if some category is among the preferences, 0 otherwise)
+//         + proximity          × (1 − distance / radius; 0 outside the radius or without distance)
 //
-// Cada terme va de 0 a 1. És lògica pura (no toca la base de dades): rep les dades ja carregades.
+// Each term goes from 0 to 1. It is pure logic (does not touch the database): it receives the already loaded data.
 
-// Sense accents, espais ni majúscules: "Música" i "musica" compten igual (com la cerca).
+// Without accents, spaces or capitals: "Música" and "musica" count the same (like the search).
 const normalize = (value) => String(value).normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
 const toSet = (values) => new Set((values ?? []).map(normalize).filter(Boolean));
 
-// Radi d'activitat de l'usuari (#123). Si proximitatKm és null o no existeix, el mateix radi per
-// defecte que GET /events/nearby.
+// User's activity radius (#123). If proximitatKm is null or missing, the same default radius
+// as GET /events/nearby.
 export function activityRadiusKm(proximitatKm) {
   return typeof proximitatKm === 'number' && proximitatKm > 0 ? proximitatKm : DEFAULT_NEARBY_RADIUS_KM;
 }
 
-// Perfil de gustos: categories i etiquetes de cada esdeveniment preferit, i les preferències.
+// Taste profile: categories and tags of each favorite event, and the preferences.
 export function buildProfile(favorites = [], preferences = []) {
   return {
     favorites: favorites.map((event) => ({ categories: toSet(event.categories), tags: toSet(event.tags) })),
@@ -29,7 +29,7 @@ export function buildProfile(favorites = [], preferences = []) {
   };
 }
 
-// Part dels favorits (de 0 a 1) que comparteixen alguna categoria o etiqueta (`key`) amb l'esdeveniment.
+// Share of favorites (from 0 to 1) that share some category or tag (`key`) with the event.
 function favoriteShare(profile, values, key) {
   const own = toSet(values);
   if (!profile.favorites.length || !own.size) return 0;
@@ -37,7 +37,7 @@ function favoriteShare(profile, values, key) {
   return matches.length / profile.favorites.length;
 }
 
-// 1 a la mateixa ubicació, 0 a la vora del radi o més enllà. distanceMeters el calcula $geoNear.
+// 1 at the same location, 0 at the edge of the radius or beyond. distanceMeters is computed by $geoNear.
 function proximityScore(distanceMeters, radiusKm) {
   if (typeof distanceMeters !== 'number' || !Number.isFinite(distanceMeters)) return 0;
   return Math.max(0, 1 - distanceMeters / (radiusKm * 1000));
@@ -55,8 +55,8 @@ export function scoreEvent(event, profile, weights = DEFAULT_WEIGHTS, radiusKm =
 
 const startTime = (event) => new Date(event.startDate).getTime() || 0;
 
-// Recomanacions: exclou els esdeveniments que ja són preferits, puntua la resta i els ordena per
-// puntuació. A igualtat, primer el que comença abans i després per identificador (ordre estable).
+// Recommendations: excludes events that are already favorites, scores the rest and sorts them by
+// score. On ties, first the one that starts earlier and then by identifier (stable order).
 export function rankEvents(events, { favorites = [], preferences = [], weights = DEFAULT_WEIGHTS, proximitatKm } = {}) {
   const profile = buildProfile(favorites, preferences);
   const radiusKm = activityRadiusKm(proximitatKm);

@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { publicUser } from '../models/User.js';
 
-// Es prepara i signa abans d'escriure; mai es desa el JWT complet.
+// It is prepared and signed before writing; the full JWT is never stored.
 export function prepareSession(userId, config, sessionVersion = 0) {
   const jti = randomBytes(32).toString('hex');
   const iat = Math.floor(Date.now() / 1000);

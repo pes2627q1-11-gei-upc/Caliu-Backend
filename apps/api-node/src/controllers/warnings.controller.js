@@ -12,7 +12,7 @@ export async function createWarning(req, res, next) {
     if (typeof text !== 'string' || !text.trim() || text.trim().length > 1000) throw invalid('Text de l’avís no vàlid');
     const recipient = req.params.id;
     if (!mongoose.isObjectIdOrHexString(recipient) || !await User.exists({ _id: recipient })) return res.sendStatus(404);
-    // Enviar un avís és una acció de moderació: queda al registre (#324), amb el text com a motiu.
+    // Sending a warning is a moderation action: it is recorded in the log (#324), with the text as the reason.
     const warning = await withModerationLog(
       { action: 'warning', admin: req.user._id, user: recipient, reason: text.trim() },
       () => Warning.create({ recipient, sender: req.user._id, text: text.trim() }),

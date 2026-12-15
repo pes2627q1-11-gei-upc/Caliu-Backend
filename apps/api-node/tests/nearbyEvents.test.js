@@ -1,7 +1,7 @@
 import { jest } from '@jest/globals';
 import request from 'supertest';
 
-// Es simula el model Event perquè els tests no necessiten MongoDB.
+// The Event model is mocked so tests do not need MongoDB.
 const find = jest.fn();
 const countDocuments = jest.fn();
 const findById = jest.fn();
@@ -89,7 +89,7 @@ describe('GET /events/nearby', () => {
   });
 
   describe('zona densa (#116)', () => {
-    // 300 esdeveniments a la mateixa zona: més que el màxim general de 100.
+    // 300 events in the same area: more than the general maximum of 100.
     const dense = Array.from({ length: 300 }, (_, i) => ({
       ...DOC,
       _id: `64b7f0c2a1b2c3d4e5f6${String(i).padStart(4, '0')}`,
@@ -132,7 +132,7 @@ describe('GET /events/nearby', () => {
   it('no el confon amb /events/:id', async () => {
     const res = await request(app).get('/events/nearby');
 
-    expect(res.status).toBe(400); // és l'endpoint "nearby" (falten lat/lng), no un 404 d'id
+    expect(res.status).toBe(400); // it is the "nearby" endpoint (lat/lng missing), not an id 404
     expect(findById).not.toHaveBeenCalled();
   });
 });

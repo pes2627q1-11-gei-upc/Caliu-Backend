@@ -3,24 +3,24 @@ import mongoose from 'mongoose';
 import MissatgeEsdeveniment from '../src/models/MissatgeEsdeveniment.js';
 import XatEsdeveniment from '../src/models/XatEsdeveniment.js';
 
-// Persistència simulada dels missatges del xat d'un esdeveniment (#256, #257, #266) per als tests, sense MongoDB.
-// No és un test: Jest només executa *.test.js. Cal cridar-la a cada beforeEach (els mocks es restauren).
-// `rooms` són les sales existents per eventId; una sala que no hi és es crea amb l'upsert.
-// Les consultes només entenen els filtres que fa servir services/eventMessages.js.
+// Mocked persistence of event chat messages (#256, #257, #266) for tests, without MongoDB.
+// It is not a test: Jest only runs *.test.js. It must be called in every beforeEach (mocks are restored).
+// `rooms` are the existing rooms by eventId; a missing room is created with the upsert.
+// Queries only understand the filters used by services/eventMessages.js.
 export function mockEventMessageStore({ rooms = {} } = {}) {
   const store = { rooms: { ...rooms }, saved: [] };
   const roomOf = (eventId) => (store.rooms[String(eventId)] ? { _id: store.rooms[String(eventId)] } : null);
   const same = (a, b) => String(a) === String(b);
-  // Ordre de (createdAt, _id): els ObjectId tenen tots 24 xifres hexadecimals i es poden comparar com a text.
+  // (createdAt, _id) order: ObjectIds all have 24 hexadecimal digits and can be compared as text.
   const compare = (a, b) => a.createdAt - b.createdAt || String(a._id).localeCompare(String(b._id));
-  // El filtre de `before` és { $or: [{ createdAt < c }, { createdAt = c, _id < id }] }: anterior al cursor (c, id).
+  // The `before` filter is { $or: [{ createdAt < c }, { createdAt = c, _id < id }] }: before the cursor (c, id).
   const beforeCursor = (doc, [, { createdAt, _id }]) => compare(doc, { createdAt, _id: _id.$lt }) < 0;
   const matches = (doc, filter) => same(doc.xatId, filter.xatId)
     && (filter._id === undefined || same(doc._id, filter._id))
     && (filter.$or === undefined || beforeCursor(doc, filter.$or));
   const chain = (result) => ({ select: () => chain(result), sort: () => chain(result), limit: (n) => chain(result.slice(0, n)), lean: async () => result });
 
-  // Afegeix un missatge directament (per preparar l'historial), amb l'hora que es vulgui.
+  // Adds a message directly (to prepare the history), with any desired time.
   store.add = (doc) => {
     const saved = { _id: new mongoose.Types.ObjectId(), createdAt: new Date(), ...doc };
     store.saved.push(saved);
@@ -34,7 +34,7 @@ export function mockEventMessageStore({ rooms = {} } = {}) {
   jest.spyOn(MissatgeEsdeveniment, 'create').mockImplementation(async (doc) => store.add({ ...doc, createdAt: new Date() }));
   jest.spyOn(MissatgeEsdeveniment, 'findOne').mockImplementation((filter) =>
     chain(store.saved.find((doc) => matches(doc, filter)) ?? null));
-  // Esborrat lògic (#266): { _id, deletedAt: null } → $set deletedAt i $unset text.
+  // Soft delete (#266): { _id, deletedAt: null } → $set deletedAt and $unset text.
   jest.spyOn(MissatgeEsdeveniment, 'updateOne').mockImplementation(async (filter, update) => {
     const doc = store.saved.find((row) => same(row._id, filter._id) && (filter.deletedAt !== null || !row.deletedAt));
     if (!doc) return { matchedCount: 0, modifiedCount: 0 };
@@ -42,7 +42,7 @@ export function mockEventMessageStore({ rooms = {} } = {}) {
     for (const field of Object.keys(update.$unset ?? {})) delete doc[field];
     return { matchedCount: 1, modifiedCount: 1 };
   });
-  // Del més nou al més antic, com `sort({ createdAt: -1, _id: -1 })`.
+  // From newest to oldest, like `sort({ createdAt: -1, _id: -1 })`.
   jest.spyOn(MissatgeEsdeveniment, 'find').mockImplementation((filter) =>
     chain(store.saved.filter((doc) => matches(doc, filter)).sort((a, b) => compare(b, a))));
   return store;

@@ -1,12 +1,12 @@
-// Converteix els paràmetres de GET /events (query string) en un filtre de MongoDB.
-// És lògica pura (no toca la base de dades), així es pot testejar fàcilment.
+// Converts the GET /events parameters (query string) into a MongoDB filter.
+// It is pure logic (does not touch the database), so it can be tested easily.
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
 export const DEFAULT_NEARBY_RADIUS_KM = 10;
-// Mapa (#116, HU #6): en una zona densa, l'app demana tots els esdeveniments de la regió visible
-// d'un sol cop (ara amb limit=250) i els agrupa en clústers. Amb el màxim general de 100 en quedaven
-// fora. Només /events/nearby admet aquest màxim: és una consulta acotada pel radi.
+// Map (#116, HU #6): in a dense area, the app requests all the events of the visible region
+// at once (now with limit=250) and groups them into clusters. With the general maximum of 100 some were left
+// out. Only /events/nearby accepts this maximum: it is a query bounded by the radius.
 export const MAX_NEARBY_LIMIT = 500;
 
 export class QueryError extends Error {
@@ -19,7 +19,7 @@ export class QueryError extends Error {
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// Accepta "a,b" i també ?x=a&x=b
+// Accepts "a,b" and also ?x=a&x=b
 function toList(value) {
   if (value === undefined) return [];
   const arr = Array.isArray(value) ? value : String(value).split(',');
@@ -63,31 +63,31 @@ function parsePriceFilter(value) {
 export function parseEventQuery(query = {}, now = new Date(), { maxLimit = MAX_LIMIT, language = null } = {}) {
   const filter = {};
 
-  // --- Dates: un esdeveniment coincideix si el seu interval se solapa amb [from, to].
-  // Per defecte (sense "from") només es mostren els que encara no han acabat.
+  // --- Dates: an event matches if its interval overlaps [from, to].
+  // By default (without "from") only events that have not ended yet are shown.
   const from = query.from !== undefined ? parseDate(query.from, 'from') : now;
   const to = query.to !== undefined ? parseDate(query.to, 'to') : null;
   if (to && to < from) throw new QueryError('"to" ha de ser posterior a "from"');
   filter.endDate = { $gte: from };
   if (to) filter.startDate = { $lte: to };
-  // Els arxivats (#285) no surten al catàleg, ni amb un "from" passat; es poden consultar pel seu id.
+  // Archived ones (#285) do not appear in the catalog, not even with a past "from"; they can be queried by id.
   filter.archivedAt = null;
 
-  // --- Categories i etiquetes (coincidència exacta)
+  // --- Categories and tags (exact match)
   const categories = toList(query.category);
   if (categories.length) filter.categories = { $in: categories };
   const tags = toList(query.tag);
   if (tags.length) filter.tags = { $in: tags };
 
-  // --- Preu: "free" (gratuït, price = 0) o "paid" (de pagament, price > 0)
+  // --- Price: "free" (price = 0) or "paid" (price > 0)
   if (query.price !== undefined) {
     const price = parsePriceFilter(query.price);
     filter.price = price === 'free' ? 0 : { $gt: 0 };
   }
 
-  // --- Comarca / municipi: nom complet, sense distingir majúscules ni accents.
-  // Accepten diversos valors ("a,b" o ?x=a&x=b): l'esdeveniment ha de coincidir amb algun.
-  // "municipi" és el nom oficial del paràmetre; "municipality" es manté com a àlies.
+  // --- Comarca / municipality: full name, case- and accent-insensitive.
+  // They accept several values ("a,b" or ?x=a&x=b): the event must match one of them.
+  // "municipi" is the official parameter name; "municipality" is kept as an alias.
   const comarques = toList(query.comarca);
   if (comarques.length) {
     filter.comarca = { $in: comarques.map((v) => accentInsensitiveRegex(v, { exact: true })) };
@@ -97,7 +97,7 @@ export function parseEventQuery(query = {}, now = new Date(), { maxLimit = MAX_L
     filter.municipality = { $in: municipis.map((v) => accentInsensitiveRegex(v, { exact: true })) };
   }
 
-  // --- Cerca de text lliure: títol, lloc, municipi o etiquetes
+  // --- Free-text search: title, venue, municipality or tags
   const q = query.q !== undefined ? String(query.q).trim() : '';
   if (q) {
     const rx = new RegExp(escapeRegex(q), 'i');
@@ -107,7 +107,7 @@ export function parseEventQuery(query = {}, now = new Date(), { maxLimit = MAX_L
     }
   }
 
-  // --- Proximitat
+  // --- Proximity
   const hasLat = query.lat !== undefined;
   const hasLng = query.lng !== undefined;
   const hasRadius = query.radiusKm !== undefined;
@@ -119,12 +119,12 @@ export function parseEventQuery(query = {}, now = new Date(), { maxLimit = MAX_L
     geo = {
       lat: parseNumber(query.lat, 'lat', -90, 90),
       lng: parseNumber(query.lng, 'lng', -180, 180),
-      maxDistance: null, // en metres; null = sense límit (només ordena per distància)
+      maxDistance: null, // in meters; null = no limit (only sorts by distance)
     };
     if (hasRadius) geo.maxDistance = parseNumber(query.radiusKm, 'radiusKm', 0.1, 500) * 1000;
   }
 
-  // --- Paginació
+  // --- Pagination
   const page = query.page !== undefined ? parsePositiveInt(query.page, 'page') : 1;
   const limit = Math.min(
     query.limit !== undefined ? parsePositiveInt(query.limit, 'limit') : DEFAULT_LIMIT,
@@ -134,11 +134,11 @@ export function parseEventQuery(query = {}, now = new Date(), { maxLimit = MAX_L
   return { filter, geo, page, limit, skip: (page - 1) * limit };
 }
 
-// --- Cerca per text (GET /events/search) -------------------------------------------------
+// --- Text search (GET /events/search) -------------------------------------------------
 const MAX_SEARCH_LENGTH = 100;
 const MAX_SEARCH_TERMS = 8;
 
-// Lletres que es consideren equivalents amb/sense accent: "musica" troba "Música", "classica" troba "clàssica".
+// Letters considered equivalent with/without accent: "musica" finds "Música", "classica" finds "clàssica".
 const ACCENT_CLASSES = {
   a: 'aàáâäAÀÁÂÄ',
   e: 'eèéêëEÈÉÊË',
@@ -151,17 +151,17 @@ const ACCENT_CLASSES = {
 
 const stripAccents = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
-// Regex que ignora majúscules i accents. El text de l'usuari s'escapa: mai s'interpreta com a regex.
-// Per defecte busca el text com a fragment; amb { exact: true } ha de coincidir amb tot el camp.
+// Regex that ignores case and accents. The user's text is escaped: it is never interpreted as a regex.
+// By default it searches the text as a fragment; with { exact: true } it must match the whole field.
 export function accentInsensitiveRegex(text, { exact = false } = {}) {
   const escaped = escapeRegex(stripAccents(text));
   const pattern = escaped.replace(/[aeioucn]/gi, (ch) => `[${ACCENT_CLASSES[ch.toLowerCase()]}]`);
   return new RegExp(exact ? `^${pattern}$` : pattern, 'i');
 }
 
-// Mateixos filtres, paginació i ordre que GET /events, però amb "q" obligatori i avaluat NOMÉS
-// contra el títol i les etiquetes. Cada paraula de "q" ha de coincidir amb el títol O amb alguna
-// etiqueta (així "teatre infantil" troba un esdeveniment amb aquestes dues etiquetes).
+// Same filters, pagination and order as GET /events, but with "q" required and evaluated ONLY
+// against the title and tags. Each word of "q" must match the title OR some
+// tag (so "teatre infantil" finds an event with both those tags).
 export function parseSearchQuery(query = {}, now = new Date(), { language = null } = {}) {
   const raw = Array.isArray(query.q) ? query.q.join(' ') : query.q;
   if (typeof raw !== 'string' || !raw.trim()) {
@@ -172,7 +172,7 @@ export function parseSearchQuery(query = {}, now = new Date(), { language = null
     throw new QueryError(`Paràmetre "q" massa llarg (màxim ${MAX_SEARCH_LENGTH} caràcters)`);
   }
 
-  // "q" no es passa a parseEventQuery: allà també cerca a lloc i municipi, i aquí no volem això.
+  // "q" is not passed to parseEventQuery: there it also searches venue and municipality, and we do not want that here.
   const { q: _q, ...rest } = query;
   const parsed = parseEventQuery(rest, now);
 
@@ -189,11 +189,11 @@ export function parseSearchQuery(query = {}, now = new Date(), { language = null
   return { ...parsed, q };
 }
 
-// --- Esdeveniments propers (GET /events/nearby) --------------------------------------------
-// Mateixos filtres, paginació i resposta que GET /events, però "lat" i "lng" són obligatoris i,
-// si no s'envia "radiusKm", s'usa un radi per defecte (així sempre hi ha un límit de distància).
-// El resultat sempre va ordenat per distància i cada element inclou "distanceMeters".
-// "limit" admet fins a MAX_NEARBY_LIMIT (per defecte, 20 com a GET /events).
+// --- Nearby events (GET /events/nearby) --------------------------------------------
+// Same filters, pagination and response as GET /events, but "lat" and "lng" are required and,
+// if "radiusKm" is not sent, a default radius is used (so there is always a distance limit).
+// The result is always sorted by distance and each item includes "distanceMeters".
+// "limit" accepts up to MAX_NEARBY_LIMIT (by default, 20 like GET /events).
 export function parseNearbyQuery(query = {}, now = new Date()) {
   if (query.lat === undefined || query.lng === undefined) {
     throw new QueryError('Paràmetres "lat" i "lng" obligatoris');

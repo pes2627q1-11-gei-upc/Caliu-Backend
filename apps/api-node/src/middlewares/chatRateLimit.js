@@ -3,7 +3,7 @@ import { rateLimit, MemoryStore } from 'express-rate-limit';
 export const EVENT_MESSAGE_LIMIT = 30;
 export const RATE_LIMITED_MESSAGE = 'Has arribat al límit de missatges; torna-ho a provar més tard';
 
-// Límit de peticions per usuari i minut. Va després de requireAuth: la clau és l'usuari, no la IP.
+// Request limit per user and minute. Goes after requireAuth: the key is the user, not the IP.
 function messageRateLimiter(limit, store, error = RATE_LIMITED_MESSAGE) {
   return rateLimit({
     windowMs: 60 * 1000,
@@ -16,24 +16,24 @@ function messageRateLimiter(limit, store, error = RATE_LIMITED_MESSAGE) {
   });
 }
 
-// Xatbot: cada missatge és una crida al model de llenguatge.
+// Chatbot: each message is a call to the language model.
 export const chatRateLimiter = messageRateLimiter(10);
-// «Nova conversa» té el seu propi comptador (#361): abans compartia el dels missatges i crear converses en
-// gastava, de manera que l'usuari es quedava sense poder preguntar abans d'hora.
+// «New conversation» has its own counter (#361): before, it shared the messages one and creating conversations
+// used it up, so the user ran out of questions too early.
 export const chatSessionRateLimiter = messageRateLimiter(10, undefined, 'Has creat massa converses; torna-ho a provar més tard');
 
-// Xat d'un esdeveniment (#256): conversa entre persones, amb més marge. El comptador és compartit entre
-// POST /events/{id}/messages i el WebSocket, perquè no es pugui esquivar el límit canviant de canal.
+// Event chat (#256): conversation between people, with more headroom. The counter is shared between
+// POST /events/{id}/messages and the WebSocket, so the limit cannot be dodged by switching channel.
 const eventMessageStore = new MemoryStore();
 export const eventMessageRateLimiter = messageRateLimiter(EVENT_MESSAGE_LIMIT, eventMessageStore);
 
-// Per al WebSocket: compta un missatge de l'usuari i diu si encara és dins del límit.
+// For the WebSocket: counts a user message and says whether it is still within the limit.
 export async function consumeEventMessageQuota(userId) {
   const { totalHits } = await eventMessageStore.increment(String(userId));
   return totalHits <= EVENT_MESSAGE_LIMIT;
 }
 
-// Enllaços compartits (#341): crear-ne un és barat, però cada un ocupa un document per sempre.
+// Shared links (#341): creating one is cheap, but each one takes a document forever.
 export const SHARE_LINK_LIMIT = 10;
 export const SHARE_LINK_RATE_LIMITED_MESSAGE = 'Has creat massa enllaços en poc temps; torna-ho a provar més tard';
 export const shareLinkRateLimiter = messageRateLimiter(SHARE_LINK_LIMIT, undefined, SHARE_LINK_RATE_LIMITED_MESSAGE);

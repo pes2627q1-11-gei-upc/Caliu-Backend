@@ -15,7 +15,7 @@ export function needsTranslation(event) {
     }));
 }
 
-// Substitució per camp; una traducció d'una versió anterior mai no es mostra.
+// Per-field substitution; a translation of an earlier version is never shown.
 export function localizeEvent(event, language) {
   const result = { ...event };
   if (!language || language === event.sourceLanguage) return result;

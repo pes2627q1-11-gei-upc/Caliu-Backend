@@ -1,14 +1,15 @@
 import Event from '../models/Event.js';
 
-// Garantia de no duplicats del catàleg (#284, HU #26).
+// Catalog no-duplicates guarantee (#284, HU #26).
 //
-// El trigger d'Atlas (docs/atlas/daily_agenda_sync.js) desa cada esdeveniment amb un upsert per `code`, el codi
-// oficial de l'agenda. L'upsert evita els duplicats d'una execució, però si dues execucions coincideixen (p. ex. una
-// manual amb `force` mentre corre la programada), només l'índex únic de `code` impedeix que es creïn dos documents
-// amb el mateix codi. Per això aquí no es confia en l'autoIndex de Mongoose, que crea els índexs en segon pla i
-// només avisa si fallen: es comprova que no hi hagi duplicats i es crea l'índex abans d'obrir el port.
+// The Atlas trigger (docs/atlas/daily_agenda_sync.js) saves each event with an upsert by `code`, the agenda's
+// official code. The upsert avoids duplicates within one run, but if two runs overlap (e.g. a manual
+// one with `force` while the scheduled one is running), only the unique index on `code` prevents two documents
+// with the same code from being created. That is why Mongoose autoIndex is not trusted here, since it builds indexes in
+// the background and only warns if they fail: we check there are no duplicates and create the index before opening the
+// port.
 
-// Auditoria de només lectura: grups de documents que comparteixen `code`. Els codis són públics (dades obertes).
+// Read-only audit: groups of documents that share a `code`. The codes are public (open data).
 export async function auditEventCodes() {
   const duplicateGroups = await Event.aggregate([
     { $group: { _id: '$code', count: { $sum: 1 } } },
@@ -28,7 +29,7 @@ export async function initializeEventIndexes() {
     error.name = 'EventDuplicatesFound';
     throw error;
   }
-  // createIndexes no elimina ni modifica índexs existents (mai syncIndexes).
+  // createIndexes neither removes nor modifies existing indexes (never syncIndexes).
   await Event.createIndexes();
   return report;
 }

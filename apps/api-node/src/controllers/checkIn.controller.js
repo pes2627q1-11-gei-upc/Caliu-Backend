@@ -3,7 +3,7 @@ import Event from '../models/Event.js';
 import Interaction from '../models/Interaction.js';
 import { parseCheckInBody, verifyCheckIn } from '../domain/checkIn.js';
 
-// Desa l'assistència verificada. Retorna { checkedInAt, created }; és idempotent.
+// Saves the verified attendance. Returns { checkedInAt, created }; it is idempotent.
 async function recordAttendance(userId, eventId, now) {
   const attendance = { userId, eventId, type: 'attended' };
   try {
@@ -14,7 +14,7 @@ async function recordAttendance(userId, eventId, now) {
     );
     return { checkedInAt: result.value.createdAt, created: !result.lastErrorObject?.updatedExisting };
   } catch (err) {
-    // Dos check-ins simultanis: el segon xoca amb l'índex únic, però l'assistència ja existeix.
+    // Two simultaneous check-ins: the second one hits the unique index, but the attendance already exists.
     const key = err.keyPattern;
     if (err.code !== 11000 || key?.userId !== 1 || key?.type !== 1 || key?.eventId !== 1) throw err;
     const existing = await Interaction.findOne(attendance).lean();
@@ -22,8 +22,8 @@ async function recordAttendance(userId, eventId, now) {
   }
 }
 
-// POST /events/{id}/check-in (#244, HU #42): verifica amb la ubicació del dispositiu que l'usuari és a
-// l'esdeveniment durant la seva franja horària i en desa l'assistència.
+// POST /events/{id}/check-in (#244, HU #42): checks with the device location that the user is at
+// the event during its time window and saves the attendance.
 export async function checkIn(req, res, next) {
   try {
     const { id } = req.params;
@@ -45,9 +45,9 @@ export async function checkIn(req, res, next) {
   }
 }
 
-// GET /events/{id}/check-in (seguiment de #434): si l'usuari autenticat ja hi ha fet check-in, per mostrar-ho al botó de la fitxa
-// (#434) sense baixar tot l'historial d'assistències. Una sola consulta a l'índex (userId, type, eventId); no retorna
-// cap dada de l'esdeveniment. 404 si l'esdeveniment no existeix, com el POST.
+// GET /events/{id}/check-in (follow-up of #434): whether the authenticated user has already checked in, to show it on the detail
+// button (#434) without downloading the whole attendance history. A single query on the (userId, type, eventId) index; returns
+// no event data. 404 if the event does not exist, like the POST.
 export async function getCheckInStatus(req, res, next) {
   try {
     const { id } = req.params;

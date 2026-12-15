@@ -1,9 +1,9 @@
 import AccioModeracio from '../models/AccioModeracio.js';
 
-// Cada acció de moderació queda registrada (#324): bloquejar, desbloquejar i enviar avisos (#323).
-// Sense transaccions (MongoDB pot ser standalone), l'ordre és: primer el registre i després l'acció. Si l'acció no
-// s'aplica (`apply` retorna null o llança), l'entrada s'esborra. Així no hi pot haver mai una acció sense registrar;
-// com a molt, si també fallés aquest esborrat, una entrada de més.
+// Every moderation action is logged (#324): blocking, unblocking and sending warnings (#323).
+// Without transactions (MongoDB may be standalone), the order is: first the log and then the action. If the action is
+// not applied (`apply` returns null or throws), the entry is deleted. This way there can never be an unlogged action;
+// at most, if that deletion also failed, one extra entry.
 async function discard(entry) {
   try {
     await AccioModeracio.deleteOne({ _id: entry._id });

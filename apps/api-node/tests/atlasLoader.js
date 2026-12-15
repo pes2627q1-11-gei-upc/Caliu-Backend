@@ -1,6 +1,6 @@
-// Carrega docs/atlas/daily_agenda_sync.js tal com és (és el codi que s'enganxa a Atlas, no un mòdul).
-// El fitxer fa `exports = async function () {...}` i espera `context` com a global d'Atlas; aquí
-// s'avalua dins d'una funció que els rep per paràmetre i en retornem les peces que es proven.
+// Loads docs/atlas/daily_agenda_sync.js as it is (it is the code pasted into Atlas, not a module).
+// The file does `exports = async function () {...}` and expects `context` as an Atlas global; here
+// it is evaluated inside a function that receives them as parameters and we return the pieces under test.
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -20,10 +20,10 @@ export function loadTrigger(context) {
   );
 }
 
-// Context d'Atlas simulat: registra les URLs demanades i les col·leccions/escriptures fetes.
-//   statuses : codi HTTP de cada petició (200 per defecte); 'throw' simula una connexió tallada.
-//   headers  : capçaleres de cada resposta.
-//   state    : document inicial de `estatSincronitzacio` (es pot llegir després a `calls.state`).
+// Mocked Atlas context: records the requested URLs and the collections/writes made.
+//   statuses : HTTP code of each request (200 by default); 'throw' simulates a reset connection.
+//   headers  : headers of each response.
+//   state    : initial `estatSincronitzacio` document (can be read afterwards in `calls.state`).
 export function fakeContext(pages, { statuses = [], headers = [], state = null } = {}) {
   const calls = { urls: [], dbs: [], collections: [], bulk: [], stateWrites: [], state };
   const eventsCol = {
@@ -64,7 +64,7 @@ export function fakeContext(pages, { statuses = [], headers = [], state = null }
         const n = calls.urls.length - 1;
         const statusCode = statuses[n] ?? 200;
         if (statusCode === 'throw') throw new Error('timeout');
-        // Una resposta d'error no consumeix cap pàgina: el reintent rep la mateixa.
+        // An error response consumes no page: the retry gets the same one.
         const body = statusCode === 200 ? (queue.shift() ?? []) : { error: statusCode };
         return { statusCode, headers: headers[n] ?? {}, body: { text: () => JSON.stringify(body) } };
       },

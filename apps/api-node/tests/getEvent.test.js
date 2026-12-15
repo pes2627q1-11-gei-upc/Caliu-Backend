@@ -6,7 +6,7 @@ import Interaction from '../src/models/Interaction.js';
 import Session from '../src/models/Session.js';
 import User from '../src/models/User.js';
 
-// Es simula el model Event perquè els tests no necessiten MongoDB.
+// The Event model is mocked so tests do not need MongoDB.
 const findById = jest.fn();
 const find = jest.fn();
 jest.unstable_mockModule('../src/models/Event.js', () => ({
@@ -17,7 +17,7 @@ const { default: app } = await import('../src/app.js');
 
 const ID = '64b7f0c2a1b2c3d4e5f60718';
 
-// Document tal com el retorna Mongoose amb .lean(): inclou camps interns que l'API amaga.
+// Document as Mongoose returns it with .lean(): it includes internal fields that the API hides.
 const DOC = {
   _id: ID,
   __v: 0,
