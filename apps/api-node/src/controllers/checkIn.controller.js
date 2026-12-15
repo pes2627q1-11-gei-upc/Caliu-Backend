@@ -44,3 +44,21 @@ export async function checkIn(req, res, next) {
     return next(err);
   }
 }
+
+// GET /events/{id}/check-in (seguiment de #434): si l'usuari autenticat ja hi ha fet check-in, per mostrar-ho al botó de la fitxa
+// (#434) sense baixar tot l'historial d'assistències. Una sola consulta a l'índex (userId, type, eventId); no retorna
+// cap dada de l'esdeveniment. 404 si l'esdeveniment no existeix, com el POST.
+export async function getCheckInStatus(req, res, next) {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id) || !await Event.exists({ _id: String(id) })) {
+      return res.status(404).json({ error: 'Esdeveniment no trobat' });
+    }
+    const eventId = String(id).toLowerCase();
+    const attendance = await Interaction.findOne({ userId: req.user._id, eventId, type: 'attended' })
+      .select('createdAt').lean();
+    return res.json({ eventId, checkedIn: Boolean(attendance), checkedInAt: attendance?.createdAt ?? null });
+  } catch (err) {
+    return next(err);
+  }
+}

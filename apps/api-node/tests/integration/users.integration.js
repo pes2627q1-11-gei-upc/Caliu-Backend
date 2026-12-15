@@ -632,3 +632,23 @@ it('redacts both moderation roles on deletion without unblocking users or touchi
   expect(await Log.findById(unrelated._id).lean()).toMatchObject(unrelated.toObject());
   expect((await User.findById(other).lean()).block).toMatchObject({ at, by: marker, reason: 'Motiu retirat' });
 });
+
+it('GET /events/{id}/check-in diu si l’usuari ja hi ha fet check-in, i només el seu', async () => {
+  const anna = (await register('estat-checkin@example.cat')).body;
+  const ben = (await register('altre-checkin@example.cat')).body;
+  const event = await Event.create({ code: 'ESTAT-CHECKIN', title: 'Concert', startDate: new Date(Date.now() - 60000),
+    endDate: new Date(Date.now() + 60000), location: { type: 'Point', coordinates: [2, 41] } });
+  const path = '/events/' + event._id + '/check-in';
+  const status = (token) => auth(request(app).get(path), token);
+
+  expect((await status(anna.token)).body).toEqual({ eventId: String(event._id), checkedIn: false, checkedInAt: null });
+
+  const done = await auth(request(app).post(path), anna.token).send({ lat: 41, lng: 2 });
+  expect(done.status).toBe(201);
+
+  expect((await status(anna.token)).body)
+    .toEqual({ eventId: String(event._id), checkedIn: true, checkedInAt: done.body.checkedInAt });
+  expect((await status(ben.token)).body.checkedIn).toBe(false);
+  expect((await auth(request(app).get('/events/' + new mongoose.Types.ObjectId() + '/check-in'), anna.token)).status)
+    .toBe(404);
+});
