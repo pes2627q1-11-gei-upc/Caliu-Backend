@@ -232,3 +232,53 @@ describe('#245 POST /events/{id}/check-in: dins i fora del radi i de l’horari'
     expect(attendance).toMatchObject({ userId: USER_ID, eventId: EVENT_ID, type: 'attended' });
   });
 });
+
+describe('GET /events/{id}/check-in (seguiment de #434)', () => {
+  const status = ({ id = EVENT_ID, auth = true } = {}) => {
+    const req = request(app).get(`/events/${id}/check-in`);
+    return auth ? req.set('Authorization', bearer()) : req;
+  };
+  let exists;
+
+  beforeEach(() => {
+    exists = jest.spyOn(Event, 'exists').mockResolvedValue({ _id: EVENT_ID });
+    jest.spyOn(Interaction, 'findOne').mockImplementation(() => ({ select: () => ({ lean: async () => attendance }) }));
+  });
+
+  it('sense check-in, respon checkedIn false', async () => {
+    const res = await status();
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body).toEqual({ eventId: EVENT_ID, checkedIn: false, checkedInAt: null });
+    expect(Interaction.findOne).toHaveBeenCalledWith({ userId: USER_ID, eventId: EVENT_ID, type: 'attended' });
+  });
+
+  it('amb check-in, respon checkedIn true i l’hora, sense cap dada de l’esdeveniment', async () => {
+    attendance = { _id: 'a1', createdAt: new Date('2026-12-15T18:05:00.000Z') };
+    const res = await status({ id: EVENT_ID.toUpperCase() });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ eventId: EVENT_ID, checkedIn: true, checkedInAt: '2026-12-15T18:05:00.000Z' });
+    expect(Event.findById).not.toHaveBeenCalled();
+  });
+
+  it.each(['no-es-un-id', '6710f1c2a1b2c3d4e5f60799'])('respon 404 si l’esdeveniment no existeix (%s)', async (id) => {
+    exists.mockResolvedValue(null);
+    const res = await status({ id });
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: 'Esdeveniment no trobat' });
+    expect(Interaction.findOne).not.toHaveBeenCalled();
+  });
+
+  it('exigeix una sessió vàlida', async () => {
+    const res = await status({ auth: false });
+    expect(res.status).toBe(401);
+    expect(Interaction.findOne).not.toHaveBeenCalled();
+  });
+
+  it('un error de MongoDB respon 500 sense detalls', async () => {
+    exists.mockRejectedValue(new Error('mongodb://user:secret@host'));
+    const res = await status();
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: 'Error intern del servidor' });
+  });
+});
