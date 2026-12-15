@@ -8,9 +8,9 @@ import Session from '../../src/models/Session.js';
 import ShareLink from '../../src/models/ShareLink.js';
 import User from '../../src/models/User.js';
 
-// #343: enllaços compartits (#341, #342) amb MongoDB real, de punta a punta: registre, creació de l'enllaç,
-// consulta pública, canvis dels esdeveniments i índex únic del codi.
-// Opt-in: npm run test:share-links:integration amb TEST_MONGO_URI apuntant a una base de dades efímera local.
+// #343: shared links (#341, #342) with real MongoDB, end to end: sign-up, link creation,
+// public query, event changes and the unique code index.
+// Opt-in: npm run test:share-links:integration with TEST_MONGO_URI pointing to a local ephemeral database.
 const uri = process.env.TEST_MONGO_URI;
 const target = uri ? new URL(uri) : null;
 if (target?.protocol !== 'mongodb:' || !['localhost', '127.0.0.1'].includes(target.hostname)
@@ -83,7 +83,7 @@ describe('#343 enllaços compartits amb MongoDB real', () => {
       id: String(concert._id), title: 'Concert', startDate: concert.startDate.toISOString(), endDate: concert.endDate.toISOString(),
       municipality: 'Girona', address: 'Plaça del Vi', officialUrl: 'https://agenda.example/1', imageUrl: 'https://img.example/1.jpg', status: 'upcoming',
     });
-    const text = JSON.stringify(res.body.events); // el codi és aleatori: no es mira
+    const text = JSON.stringify(res.body.events); // the code is random: it is not checked
     for (const leak of [anna.id, 'anna', 'example.cat', '972000000', 'createdBy']) expect(text).not.toContain(leak);
   });
 

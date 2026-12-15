@@ -2,10 +2,10 @@ import mongoose from 'mongoose';
 
 const { Schema } = mongoose;
 
-// Avisos d'esdeveniments propers ja enviats (#401). Es reserven abans d'enviar-los.
+// Nearby event notifications already sent (#401). They are reserved before sending them.
 //
-// NearbyDigest: un per persona i dia de Barcelona. L'índex únic garanteix com a molt un avís al dia, encara que la
-// tasca s'executi diverses vegades o en dues instàncies alhora. S'esborra sol al cap de 2 dies.
+// NearbyDigest: one per person and Barcelona day. The unique index guarantees at most one notification per day, even if
+// the task runs several times or in two instances at once. It deletes itself after 2 days.
 const nearbyDigestSchema = new Schema({
   userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   day: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
@@ -14,8 +14,8 @@ const nearbyDigestSchema = new Schema({
 nearbyDigestSchema.index({ userId: 1, day: 1 }, { unique: true });
 nearbyDigestSchema.index({ sentAt: 1 }, { expireAfterSeconds: 2 * 24 * 60 * 60 });
 
-// NearbyEventNotice: cada esdeveniment anomenat en un avís, perquè no es repeteixi a la mateixa persona. S'esborra
-// al cap de 60 dies: l'esdeveniment ja ha deixat de ser nou.
+// NearbyEventNotice: each event named in a notification, so it is not repeated to the same person. It deletes itself
+// after 60 days: the event is no longer new.
 const nearbyEventNoticeSchema = new Schema({
   userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   eventId: { type: Schema.Types.ObjectId, ref: 'Event', required: true },

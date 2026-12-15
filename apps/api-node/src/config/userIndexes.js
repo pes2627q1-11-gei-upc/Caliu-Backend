@@ -1,7 +1,7 @@
 import User, { USERNAME_COLLATION } from '../models/User.js';
 import { isReservedUsername, normalizeUsername, validatePreferences } from '../domain/userValidation.js';
 
-// Auditoria de només lectura. No imprimeix noms, correus, hashes ni documents.
+// Read-only audit. Does not print names, emails, hashes or documents.
 export async function auditUsers() {
   const duplicateGroups = await User.aggregate([
     { $match: { username: { $type: 'string' } } },
@@ -11,7 +11,7 @@ export async function auditUsers() {
   ]).collation(USERNAME_COLLATION);
   const report = {
     duplicateGroups, invalidUserIds: [], nonCanonicalPreferencesIds: [], legacyUsernameIds: [],
-    // Informatiu: no bloqueja l'arrencada. Aquests comptes no poden obrir el seu perfil públic (#355).
+    // Informational: does not block startup. These accounts cannot open their public profile (#355).
     reservedUsernameIds: [],
   };
   for await (const user of User.find().select('username preferences').lean().cursor()) {
@@ -39,7 +39,7 @@ export async function initializeUserIndexes() {
     error.name = 'UserMigrationRequired';
     throw error;
   }
-  // createIndexes no elimina ni modifica índexs existents (mai syncIndexes).
+  // createIndexes neither removes nor modifies existing indexes (never syncIndexes).
   await User.createIndexes();
   return report;
 }

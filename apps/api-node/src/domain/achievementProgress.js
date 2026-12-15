@@ -2,8 +2,8 @@ import Interaction from '../models/Interaction.js';
 import Follow from '../models/Follow.js';
 import Event from '../models/Event.js';
 
-// Els assoliments compten des del check-in. El perfil públic només mostra actes ja acabats.
-// Un únic recompte per mètrica i usuari. Els favorits i els seguiments són els vigents.
+// Achievements count from the check-in. The public profile only shows events that have already ended.
+// A single count per metric and user. Favorites and follows are the current ones.
 export async function achievementProgress(userId) {
   const [attended, favorites, following] = await Promise.all([
     Interaction.distinct('eventId', { userId, type: 'attended' }),

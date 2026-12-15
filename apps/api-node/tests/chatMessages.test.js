@@ -112,7 +112,7 @@ describe('POST /chat/messages', () => {
       token: token,
       body: { message: 'plans per avui?', history: [] },
     });
-    // 'event-1' no és un id d'esdeveniment vàlid: no es desa (#390).
+    // 'event-1' is not a valid event id: it is not saved (#390).
     expect(MissatgeXatbot.create).toHaveBeenNthCalledWith(2, {
       sessionId: CHAT_SESSION_ID,
       role: 'assistant',
@@ -217,7 +217,7 @@ describe('POST /chat/messages', () => {
     const res = await auth(request(app).post('/chat/messages').send({ message: 'plans per avui?' }));
 
     expect(res.status).toBe(200);
-    // Conversa nova: no es crea cap sessió buida.
+    // New conversation: no empty session is created.
     expect(res.body).toEqual({
       sessionId: null, type: 'fallback', reply: 'Ara mateix no puc respondre…', events: [], filters: null,
     });
@@ -426,7 +426,7 @@ describe('POST /chat/messages', () => {
     const res = await auth(request(app).post('/chat/messages').send({ message: 'teatre' }));
 
     expect(res.status).toBe(502);
-    // #143: l'error porta el seu codi i un missatge propi en lloc del genèric.
+    // #143: the error carries its code and its own message instead of the generic one.
     expect(res.body).toEqual({ error: 'Resposta del servei de xatbot no vàlida', code: 'CHATBOT_INVALID_RESPONSE' });
     expect(SessioXatbot.create).not.toHaveBeenCalled();
     expect(MissatgeXatbot.create).not.toHaveBeenCalled();
@@ -569,7 +569,7 @@ describe('historial del xat (#163)', () => {
             createdAt: '2026-11-23T09:00:00.000Z',
             lastActivityAt: '2026-11-23T10:00:00.000Z',
           },
-          // Sessió buida o antiga, sense títol ni lastActivityAt: l'app pot mostrar-la com a "Nova conversa".
+          // Empty or old session, without title or lastActivityAt: the app can show it as "Nova conversa".
           {
             id: OLDER_SESSION_ID,
             title: null,
@@ -605,7 +605,7 @@ describe('historial del xat (#163)', () => {
       const res = await auth(request(app).get(path));
 
       expect(res.status).toBe(200);
-      // Cap missatge té esdeveniments: no cal llegir-ne cap.
+      // No message has events: none needs to be read.
       expect(findEvents).not.toHaveBeenCalled();
       expect(exists).toHaveBeenCalledWith({ _id: CHAT_SESSION_ID, userId: USER_ID });
       expect(find).toHaveBeenCalledWith({ sessionId: CHAT_SESSION_ID });
@@ -613,7 +613,7 @@ describe('historial del xat (#163)', () => {
       expect(res.body).toEqual({
         items: [
           { id: 'm1', role: 'user', content: 'plans per avui?', createdAt: '2026-11-23T10:00:00.000Z' },
-          // Missatge anterior al #390: text, sense esdeveniments ni filtres.
+          // Message older than #390: text, without events or filters.
           {
             id: 'm2',
             role: 'assistant',
@@ -665,7 +665,7 @@ describe('historial del xat (#163)', () => {
         jest.spyOn(SessioXatbot, 'exists').mockResolvedValue({ _id: CHAT_SESSION_ID });
         const messages = query(stored);
         jest.spyOn(MissatgeXatbot, 'find').mockReturnValue(messages);
-        // MongoDB no garanteix l'ordre de $in: l'ordre ha de sortir dels ids desats.
+        // MongoDB does not guarantee the order of $in: the order must come from the saved ids.
         const events = query([eventDoc(EVENT_A, 'Concert A', { price: 0 }), eventDoc(EVENT_B, 'Concert B')]);
         const findEvents = jest.spyOn(Event, 'find').mockReturnValue(events);
 
@@ -710,7 +710,7 @@ describe('historial del xat (#163)', () => {
         expect(textAnswer.events.map(({ id }) => id)).toEqual(text.body.events.map(({ id }) => id));
         expect(planAnswer).toMatchObject({ role: 'assistant', type: 'plan', events: [], filters: null, plan });
         expect(planAnswer.plan).toEqual(itinerary.body.plan);
-        // Els missatges de l'usuari no canvien.
+        // User messages do not change.
         expect(res.body.items[0]).toEqual({
           id: 'm1', role: 'user', content: 'concerts a Girona', createdAt: '2026-11-23T10:00:00.000Z',
         });
@@ -741,7 +741,7 @@ describe('historial del xat (#163)', () => {
         const res = await auth(request(app).get(path));
 
         expect(res.status).toBe(200);
-        // Una sola consulta i cap id repetit, encara que surti a diversos missatges.
+        // A single query and no repeated id, even if it appears in several messages.
         expect(findEvents).toHaveBeenCalledTimes(1);
         expect(findEvents).toHaveBeenCalledWith({ _id: { $in: [EVENT_GONE, EVENT_A] } });
         expect(res.body.items.map(({ events }) => events.map(({ id }) => id))).toEqual([[EVENT_A], []]);

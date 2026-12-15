@@ -9,7 +9,7 @@ import { authRateLimitStore } from '../src/middlewares/authRateLimit.js';
 import app from '../src/app.js';
 import { getAuthConfig } from '../src/config/auth.js';
 
-// Només dades sintètiques i models simulats: cap connexió MongoDB.
+// Only synthetic data and mocked models: no MongoDB connection.
 const SECRET = 'caliu-test-only-secret-with-at-least-32-bytes';
 const PASSWORD = 'Contrasenya-de-prova-42';
 const ID = '64b7f0c2a1b2c3d4e5f60718';
@@ -134,7 +134,7 @@ describe('#39 registre', () => {
     expect(data.passwordHash).not.toBe(PASSWORD);
     expect(bcrypt.getRounds(data.passwordHash)).toBe(12);
     expect(await bcrypt.compare(PASSWORD, data.passwordHash)).toBe(true);
-    expect(data.passwordHash).not.toBe(storedHash); // salt diferent per al mateix password
+    expect(data.passwordHash).not.toBe(storedHash); // different salt for the same password
   });
 
   it.each([
@@ -304,7 +304,7 @@ describe('#40 login', () => {
 
   it('reutilitza el hash de farciment de cost 12 i no autentica un usuari inexistent', async () => {
     User.findOne.mockReturnValue({ select: async () => null, collation: jest.fn().mockReturnThis() });
-    // Fins i tot una comparació positiva no pot crear una sessió sense usuari.
+    // Even a positive comparison cannot create a session without a user.
     const compare = jest.spyOn(bcrypt, 'compare').mockResolvedValue(true);
     const hash = jest.spyOn(bcrypt, 'hashSync');
     for (const identity of [{ email: credentials.email }, { identifier: 'inexistent' }]) {
@@ -431,7 +431,7 @@ describe('JSON malformat', () => {
 it.each([undefined, 'antiga'])('exigeix acceptació de la versió vigent', async version => {
   const res = await request(app).post('/auth/register').send({ ...registration, acceptedTermsVersion: version });
   expect(res.status).toBe(400);
-  // Codi propi: l'app el distingeix d'una dada no vàlida i torna a mostrar els termes vigents.
+  // Own code: the app tells it apart from invalid data and shows the current terms again.
   expect(res.body).toEqual({ error: 'Cal acceptar la versió vigent dels termes', code: 'TERMS_VERSION_MISMATCH' });
   expect(User.create).not.toHaveBeenCalled();
 });
@@ -444,7 +444,7 @@ it('una dada no vàlida no es confon amb una versió dels termes antiga', async 
 
 it('un compte només Google no pot entrar amb el login local', async () => {
   delete user.passwordHash;
-  jest.spyOn(bcrypt, 'compare').mockResolvedValue(true); // fins i tot si coincideix amb el hash de farciment
+  jest.spyOn(bcrypt, 'compare').mockResolvedValue(true); // even if it matches the padding hash
   expect((await request(app).post('/auth/login').send(credentials)).status).toBe(401);
   expect(Session.create).not.toHaveBeenCalled();
 });

@@ -35,26 +35,26 @@ jobs:
       - run: npm run test:translations:integration
         env:
           TEST_MONGO_URI: mongodb://127.0.0.1:27017/caliu_event_translations_test
-      # Panell d'administració (HU #237): llistat d'usuaris, historial, resum i permisos amb MongoDB real.
+      # Admin panel (HU #237): user list, history, summary and permissions with real MongoDB.
       - run: npm run test:admin:integration
         env:
           TEST_MONGO_URI: mongodb://127.0.0.1:27017/caliu_admin_integration_test
-      # Recordatoris «Hi aniré» (#404): migració de l'índex i avís del dia abans amb MongoDB real.
+      # «Hi aniré» reminders (#404): index migration and day-before notification with real MongoDB.
       - run: npm run test:reminders:integration
         env:
           TEST_MONGO_URI: mongodb://127.0.0.1:27017/caliu_reminders_integration_test
-      # Moderació d'usuaris (HU #235): rols, bloqueig i sessions amb MongoDB real.
+      # User moderation (HU #235): roles, blocking and sessions with real MongoDB.
       - run: npm run test:moderation:integration
         env:
           TEST_MONGO_URI: mongodb://127.0.0.1:27017/caliu_moderation_integration_test
-      # Ingesta de punta a punta (#293): trigger d'Atlas + MongoDB real + API, amb dades simulades de l'agenda.
+      # End-to-end ingestion (#293): Atlas trigger + real MongoDB + API, with mocked agenda data.
       - run: npm run test:ingestion:integration
         env:
           TEST_MONGO_URI: mongodb://127.0.0.1:27017/caliu_events_integration_test
       - run: npm run test:share-links:integration
         env:
           TEST_MONGO_URI: mongodb://127.0.0.1:27017/caliu_share_links_integration_test
-      # Esdeveniments propers (#401): consulta geogràfica, un avís al dia i cap esdeveniment repetit amb MongoDB real.
+      # Nearby events (#401): geographic query, one notification per day and no repeated event with real MongoDB.
       - run: npm run test:nearby:integration
         env:
           TEST_MONGO_URI: mongodb://127.0.0.1:27017/caliu_nearby_integration_test

@@ -2,10 +2,10 @@ import { parseEventQuery, QueryError } from './eventQuery.js';
 
 const EXTERNAL_PARAMS = ['from', 'to', 'comarca', 'lat', 'lng', 'radiusKm', 'page', 'limit'];
 
-// Paràmetres de GET /ext/v1/events (#214), segons el contracte amb Xematrip: un rang de dates
-// i UNA zona (una sola comarca, o bé un radi al voltant d'un punt), amb paginació. Qualsevol
-// altre paràmetre es rebutja. La validació de dates, números i paginació és la de parseEventQuery.
-// Fora de l'entorn de desenvolupament s'amaguen les dades de prova, com fa el xat (rag.py).
+// GET /ext/v1/events parameters (#214), according to the contract with Xematrip: a date range
+// and ONE area (a single comarca, or a radius around a point), with pagination. Any
+// other parameter is rejected. Date, number and pagination validation is that of parseEventQuery.
+// Outside the development environment test data is hidden, as the chat does (rag.py).
 export function parseExternalEventQuery(query = {}, now = new Date(), appEnv = process.env.APP_ENV) {
   const unknown = Object.keys(query).filter((key) => !EXTERNAL_PARAMS.includes(key));
   if (unknown.length) throw new QueryError(`Paràmetre no admès: ${unknown.join(', ')}`);
@@ -19,7 +19,7 @@ export function parseExternalEventQuery(query = {}, now = new Date(), appEnv = p
     throw new QueryError('La zona per radi requereix "lat", "lng" i "radiusKm"');
   }
   if (byComarca) {
-    // Una buida o diverses (Gironès,Selva o ?comarca=a&comarca=b) no compleixen el contracte.
+    // An empty one or several (Gironès,Selva or ?comarca=a&comarca=b) do not meet the contract.
     const comarques = Array.isArray(query.comarca) ? query.comarca : String(query.comarca).split(',');
     if (comarques.map((value) => String(value).trim()).filter(Boolean).length !== 1) {
       throw new QueryError('Paràmetre "comarca" invàlid (ha de ser una sola comarca, no buida)');
@@ -33,13 +33,13 @@ export function parseExternalEventQuery(query = {}, now = new Date(), appEnv = p
   return parsed;
 }
 
-// DTO dels esdeveniments per als clients externs (#213), segons el contracte amb Xematrip:
-// només títol, dates, horari, ubicació (adreça, municipi, comarca i coordenades), etiquetes
-// i enllaç oficial. Llista explícita: no surt la descripció, categories, preu, imatges,
-// contacte ni cap camp intern.
+// Event DTO for external clients (#213), according to the contract with Xematrip:
+// only title, dates, schedule, location (address, municipality, comarca and coordinates), tags
+// and official link. Explicit list: description, categories, price, images,
+// contact and any internal field are left out.
 //
-// És lògica pura (no toca la base de dades): viu a domain/ i no a models/Event.js perquè
-// diversos tests substitueixen aquell mòdul sencer per un model simulat.
+// It is pure logic (does not touch the database): it lives in domain/ and not in models/Event.js because
+// several tests replace that whole module with a mocked model.
 export function externalEvent(event) {
   return {
     title: event.title,

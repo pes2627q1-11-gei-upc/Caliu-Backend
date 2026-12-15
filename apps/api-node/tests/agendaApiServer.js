@@ -1,14 +1,14 @@
-// API de Dades Obertes simulada (#281): un servidor HTTP local que fa de Socrata (Agenda Cultural) i un adaptador
-// que fa de `context.http` d'Atlas. Serveix per provar els reintents i el registre de la ingesta amb errors de
-// xarxa reals (connexió tallada, temps esgotat, cos tallat) i no només amb respostes simulades en memòria.
+// Mocked Open Data API (#281): a local HTTP server acting as Socrata (Agenda Cultural) and an adapter
+// acting as Atlas's `context.http`. It is used to test ingestion retries and logging with real
+// network errors (connection reset, timeout, truncated body) and not only with in-memory mocked responses.
 import http from 'node:http';
 import { performance } from 'node:perf_hooks';
 
-// Servidor que pagina `items` amb $limit/$offset, com Socrata. `script` són les respostes de les primeres
-// peticions, en ordre; quan s'acaben, respon amb les dades. Cada element del guió pot ser:
-//   { status, headers, body }  resposta HTTP (body és text)
-//   { reset: true }            talla la connexió sense respondre
-//   { delayMs }                respon amb les dades, però massa tard
+// Server that paginates `items` with $limit/$offset, like Socrata. `script` are the responses to the first
+// requests, in order; when they run out, it responds with the data. Each script item can be:
+//   { status, headers, body }  HTTP response (body is text)
+//   { reset: true }            resets the connection without responding
+//   { delayMs }                responds with the data, but too late
 export async function startAgendaApi(items) {
   const requests = [];
   let script = [];
@@ -49,11 +49,12 @@ export async function startAgendaApi(items) {
   };
 }
 
-// Capçalera amb majúscules per paraula, com les dona Atlas ("retry-after" -> "Retry-After").
+// Header capitalized per word, as Atlas gives them ("retry-after" -> "Retry-After").
 const canonical = (name) => name.replace(/(^|-)([a-z])/g, (_, dash, c) => dash + c.toUpperCase());
 
-// `context.http` d'Atlas apuntant al servidor simulat: manté el camí i la consulta de la URL del trigger.
-// Com Atlas, llança si la connexió falla o s'esgota el temps, i retorna { statusCode, headers: {Nom: [valor]}, body }.
+// Atlas's `context.http` pointing at the mocked server: keeps the path and query of the trigger URL.
+// Like Atlas, it throws if the connection fails or times out, and returns { statusCode, headers: {Name: [value]}, body
+// }.
 export function atlasHttp(api, { timeoutMs = 1000 } = {}) {
   return {
     get: ({ url }) => new Promise((resolve, reject) => {

@@ -30,7 +30,7 @@ async function start() {
   getAuthConfig();
   await connectDB();
   await initializeUserIndexes();
-  // Índex únic del codi oficial: és el que impedeix duplicats si dues sincronitzacions coincideixen (#284).
+  // Unique index on the official code: it is what prevents duplicates if two syncs overlap (#284).
   await initializeEventIndexes();
   await Interaction.createIndexes();
   await Follow.createIndexes();
@@ -38,37 +38,38 @@ async function start() {
   await Session.init();
   await SessioXatbot.init();
   await MissatgeXatbot.init();
-  // L'índex únic d'eventId ha d'existir abans de crear cap sala.
+  // The unique index on eventId must exist before creating any room.
   await XatEsdeveniment.init();
   await MissatgeEsdeveniment.init();
-  // Un recordatori de cada tipus per persona i acte (#404): migra els registres i l'índex anteriors.
+  // One reminder of each type per person and event (#404): migrates the previous records and index.
   await initializeEventReminderIndexes();
   await DeviceToken.init();
   await EventReminder.init();
-  // L'índex únic evita que dos missatges alhora enviïn dos avisos del mateix xat (#401).
+  // The unique index prevents two simultaneous messages from sending two notifications for the same chat (#401).
   await ChatNotification.init();
-  // Els índexs únics garanteixen un sol avís d'esdeveniments propers al dia i cap esdeveniment repetit (#401).
+  // The unique indexes guarantee a single nearby events notification per day and no repeated event (#401).
   await NearbyDigest.init();
   await NearbyEventNotice.init();
-  // L'índex únic del codi ha d'existir abans de crear cap enllaç compartit (#341).
+  // The unique index on the code must exist before creating any shared link (#341).
   await ShareLink.init();
-  // Notificacions push (#270): un FIREBASE_SERVICE_ACCOUNT mal format atura l'arrencada; si no n'hi ha, només s'avisa.
+  // Push notifications (#270): a malformed FIREBASE_SERVICE_ACCOUNT stops startup; if there is none, it only warns.
   if (!await getFirebaseMessaging()) console.warn('Firebase sense configurar: no s’enviaran notificacions push ni recordatoris «Hi aniré»');
-  // Arxivat diari dels esdeveniments acabats (#285): ara i cada dia a les 04:30 UTC.
+  // Daily archiving of ended events (#285): now and every day at 04:30 UTC.
   scheduleDailyEventArchive();
-  // Sala de xat de cada esdeveniment no acabat (#252): ara i cada dia a les 04:15 UTC.
+  // Chat room of every non-ended event (#252): now and every day at 04:15 UTC.
   scheduleDailyEventChats();
-  // Recordatori push dels esdeveniments «Hi aniré» (#271): ara i cada 5 minuts (sense Firebase, no fa res).
+  // Push reminder of «Hi aniré» events (#271): now and every 5 minutes (without Firebase, it does nothing).
   scheduleEventReminders();
-  // Esdeveniments nous a prop (#401): ara i cada hora, només de 10 a 21 h (sense Firebase, no fa res).
+  // New nearby events (#401): now and every hour, only from 10 to 21 h (without Firebase, it does nothing).
   scheduleNearbyEvents();
   const server = app.listen(PORT, () => console.log(`api-node escoltant al port ${PORT}`));
-  // WebSocket (/ws) al mateix port que l'API REST (#262). POST /events/{id}/messages hi difon els missatges (#256).
+  // WebSocket (/ws) on the same port as the REST API (#262). POST /events/{id}/messages broadcasts messages through it
+  // (#256).
   app.locals.realtime = attachRealtimeServer(server);
 }
 
 start().catch((err) => {
-  // No imprimim errors del driver: poden contenir URI o credencials.
+  // We do not print driver errors: they may contain URIs or credentials.
   console.error('Error en arrencar api-node:', err.name);
   process.exit(1);
 });

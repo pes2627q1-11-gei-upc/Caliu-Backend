@@ -2,9 +2,9 @@ import MissatgeEsdeveniment from '../models/MissatgeEsdeveniment.js';
 import User from '../models/User.js';
 import XatEsdeveniment from '../models/XatEsdeveniment.js';
 
-// Sala de l'esdeveniment. La tasca diària (#252) crea les dels esdeveniments no acabats, però un esdeveniment
-// pot arribar després de l'última execució: si no en té, es crea ara. L'índex únic d'eventId evita duplicar-la
-// quan dues peticions la creen alhora; la que perd la cursa (E11000) llegeix la que ja existeix.
+// Event room. The daily task (#252) creates those of non-ended events, but an event
+// may arrive after the last run: if it has none, it is created now. The unique index on eventId avoids duplicating it
+// when two requests create it at once; the one that loses the race (E11000) reads the existing one.
 export async function ensureEventChat(eventId) {
   const existing = await XatEsdeveniment.findOne({ eventId }).select('_id').lean();
   if (existing) return existing;
@@ -20,13 +20,13 @@ export async function ensureEventChat(eventId) {
   }
 }
 
-// Perfil públic de l'emissor que es mostra amb el missatge; mai el correu (RNF-12).
+// Public profile of the sender shown with the message; never the email (RNF-12).
 export function senderProfile(user) {
   return { id: String(user._id), username: user.username ?? null, avatarUrl: user.avatarUrl ?? null };
 }
 
-// Format de l'API i del WebSocket: { id, eventId, sender: { id, username, avatarUrl }, text, createdAt, deletedAt }.
-// D'un missatge esborrat (#266) es manté el lloc a l'historial, sense el text: l'app mostra «Missatge eliminat».
+// API and WebSocket format: { id, eventId, sender: { id, username, avatarUrl }, text, createdAt, deletedAt }.
+// A deleted message (#266) keeps its place in the history, without the text: the app shows «Missatge eliminat».
 function toApiMessage(doc, eventId, sender) {
   const deletedAt = doc.deletedAt ? doc.deletedAt.toISOString() : null;
   return {
@@ -39,7 +39,7 @@ function toApiMessage(doc, eventId, sender) {
   };
 }
 
-// Desa un missatge ja validat i el retorna amb el format de l'API.
+// Saves an already validated message and returns it in the API format.
 export async function saveEventMessage(eventId, sender, text) {
   const chat = await ensureEventChat(eventId);
   const saved = await MissatgeEsdeveniment.create({ xatId: chat._id, senderId: sender.id, text });
@@ -47,9 +47,9 @@ export async function saveEventMessage(eventId, sender, text) {
 }
 
 /**
- * Historial de la sala (#257): els `limit` missatges anteriors a `before` (o els més recents si no n'hi ha),
- * en ordre cronològic (del més antic al més nou). `nextCursor` és l'id del més antic de la pàgina per demanar
- * els anteriors, o null si ja no n'hi ha. Retorna null si `before` no és un missatge d'aquesta sala.
+ * Room history (#257): the `limit` messages before `before` (or the most recent ones if there is none),
+ * in chronological order (oldest to newest). `nextCursor` is the id of the oldest one in the page to request
+ * the earlier ones, or null if there are no more. Returns null if `before` is not a message of this room.
  */
 export async function listEventMessages(eventId, { limit, before }) {
   const chat = await XatEsdeveniment.findOne({ eventId }).select('_id').lean();
@@ -58,7 +58,7 @@ export async function listEventMessages(eventId, { limit, before }) {
   if (before) {
     const cursor = await MissatgeEsdeveniment.findOne({ _id: before, xatId: chat._id }).select('createdAt').lean();
     if (!cursor) return null;
-    // Ordre estable encara que dos missatges tinguin la mateixa hora: (createdAt, _id), com l'índex.
+    // Stable order even if two messages have the same time: (createdAt, _id), like the index.
     filter.$or = [
       { createdAt: { $lt: cursor.createdAt } },
       { createdAt: cursor.createdAt, _id: { $lt: cursor._id } },
@@ -78,10 +78,10 @@ export async function listEventMessages(eventId, { limit, before }) {
 }
 
 /**
- * Esborrat lògic d'un missatge propi (#266, HU 65). Retorna { status: 'not_found' } si no és un missatge de la
- * sala de l'esdeveniment, { status: 'not_owner' } si l'ha escrit una altra persona i { status: 'deleted' } si ara
- * està esborrat. És idempotent i conserva l'hora del primer esborrat: `deletedAt` (Date) només hi és quan l'ha
- * esborrat aquesta crida, per difondre-ho un sol cop (#267). El text s'elimina de la base de dades.
+ * Soft delete of an own message (#266, HU 65). Returns { status: 'not_found' } if it is not a message of the
+ * event's room, { status: 'not_owner' } if another person wrote it and { status: 'deleted' } if it is now
+ * deleted. It is idempotent and keeps the time of the first deletion: `deletedAt` (Date) is only present when
+ * this call deleted it, to broadcast it only once (#267). The text is removed from the database.
  */
 export async function deleteOwnMessage(eventId, messageId, userId) {
   const chat = await XatEsdeveniment.findOne({ eventId }).select('_id').lean();

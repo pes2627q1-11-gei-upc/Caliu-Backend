@@ -1,6 +1,6 @@
 import unicodedata
 
-# IMPORTANT: ha de ser idèntic a apps/api-node/src/domain/eventCategories.js i docs/atlas/daily_agenda_sync.js.
+# IMPORTANT: it must be identical to apps/api-node/src/domain/eventCategories.js and docs/atlas/daily_agenda_sync.js.
 EVENT_CATEGORIES = [
     "Música",
     "Teatre",
@@ -14,14 +14,14 @@ EVENT_CATEGORIES = [
     "A l'aire lliure",
 ]
 
-# Els esdeveniments no tenen camp "públic": es dedueix de les etiquetes de la ingesta.
+# Events have no "public" field: it is derived from the ingestion tags.
 AUDIENCE_TAGS = {
     "familiar": ["Família", "Infantil"],
     "infantil": ["Infantil", "Família"],
 }
 AUDIENCES = list(AUDIENCE_TAGS)
 
-# (hora_inici, hora_fi) en hora local.
+# (start_hour, end_hour) in local time.
 TIME_OF_DAY = {
     "mati": (8, 13),
     "migdia": (12, 16),

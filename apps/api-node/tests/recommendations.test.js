@@ -6,7 +6,7 @@ import RecommenderConfig from '../src/models/RecommenderConfig.js';
 import Session from '../src/models/Session.js';
 import User from '../src/models/User.js';
 
-// Es simula el model Event perquè els tests no necessiten MongoDB.
+// The Event model is mocked so tests do not need MongoDB.
 const find = jest.fn();
 const countDocuments = jest.fn();
 const aggregate = jest.fn();

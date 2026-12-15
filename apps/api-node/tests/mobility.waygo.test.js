@@ -2,8 +2,8 @@ import { jest } from '@jest/globals';
 import http from 'node:http';
 import request from 'supertest';
 
-// #348: proves de GET /events/{id}/mobility contra un WayGo simulat de veritat (servidor HTTP local), sense
-// simular fetch. Així es comprova la crida real (URL, paràmetres, capçalera) i el temps d'espera.
+// #348: tests of GET /events/{id}/mobility against a truly mocked WayGo (local HTTP server), without
+// mocking fetch. This checks the real call (URL, parameters, header) and the timeout.
 const findById = jest.fn();
 jest.unstable_mockModule('../src/models/Event.js', () => ({
   default: { findById, find: jest.fn(), countDocuments: jest.fn(), aggregate: jest.fn() },
@@ -16,18 +16,18 @@ const KEY = 'clau-del-waygo-simulat';
 const BCN = { _id: ID, title: 'Concert', municipality: 'Barcelona', location: { type: 'Point', coordinates: [2.1701, 41.387] } };
 const UNAVAILABLE = { available: false, origin: null, summary: null, total: 0, points: [] };
 
-// Format real de WayGo (apps/partners/serializers.py del seu backend).
+// Real WayGo format (apps/partners/serializers.py in their backend).
 const STATION = {
   type: 'bike_station', point_id: 'bicing_20', name: 'PL. CATALUNYA, 20', address: 'PL. CATALUNYA, 20',
   distance_meters: 72.01, maps_url: 'https://www.google.com/maps/dir/?api=1&destination=41.3864,2.1705',
   available_electric_bikes: 11, available_mechanical_bikes: 0, available_slots: 19, system: 'Bicing',
 };
 
-// Comportament del WayGo simulat per a cada prova: (req, res) => void.
+// Mocked WayGo behavior for each test: (req, res) => void.
 let behaviour;
 let requests;
 let timers;
-// Respon més tard; el temporitzador es neteja en acabar cada prova perquè Jest no quedi esperant.
+// Responds later; the timer is cleared at the end of each test so Jest is not left waiting.
 const later = (ms, fn) => timers.push(setTimeout(fn, ms));
 let server;
 let logged;
@@ -41,7 +41,7 @@ const reply = (res, status, body) => {
 beforeAll(async () => {
   server = http.createServer((req, res) => {
     requests.push({ url: new URL(req.url, 'http://waygo'), key: req.headers['x-api-key'] });
-    // Com WayGo: sense la clau de Caliu, 403.
+    // Like WayGo: without the Caliu key, 403.
     if (req.headers['x-api-key'] !== KEY) return reply(res, 403, { detail: 'forbidden' });
     return behaviour(req, res);
   });

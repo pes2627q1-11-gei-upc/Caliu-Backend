@@ -16,13 +16,13 @@ import { checkPythonHealth } from './integrations/pythonService.js';
 import { errorHandler, notFound } from './middlewares/errorHandler.js';
 import { createCors } from './middlewares/cors.js';
 
-// Aquí només es configura l'aplicació. NO s'obre cap port (vegeu server.js),
-// així es pot testejar amb supertest.
+// Only the application is configured here. No port is opened (see server.js),
+// so it can be tested with supertest.
 const app = express();
 app.disable('x-powered-by');
 const openApiPath = fileURLToPath(new URL('../../../docs/openapi.yaml', import.meta.url));
 
-// CORS abans de tot (inclòs /health): el preflight OPTIONS ha de respondre sense passar per auth.
+// CORS before everything (including /health): the OPTIONS preflight must respond without going through auth.
 app.use(createCors());
 
 app.get('/.well-known/assetlinks.json', (_req, res) => {
@@ -45,8 +45,8 @@ app.get('/health', (_req, res) => {
   res.json({ status: 'ok', service: 'api-node' });
 });
 
-// Estat del xatbot per a la pantalla de perfil de l'app. Node fa la consulta a Python perquè
-// la URL del servei Python no surti mai de Render.
+// Chatbot status for the app's profile screen. Node queries Python so that
+// the Python service URL never leaves Render.
 app.get('/health/chatbot', noStore, async (_req, res) => {
   if (await checkPythonHealth()) {
     res.json({ status: 'ok', service: 'python-service' });
@@ -72,12 +72,12 @@ app.use('/auth', authRoutes);
 app.use('/users', usersRoutes);
 app.use('/chat', chatRoutes);
 app.use('/recommendations', recommendationsRoutes);
-app.use('/admin', adminRoutes); // moderació: només administradors (#321)
-app.use('/share-links', shareLinksRoutes); // enllaços compartits d'esdeveniments (#341, #342)
-app.get('/s/:code', getSharePage); // pàgina web pública d'un enllaç compartit (#344)
-app.use('/ext/v1', externalRoutes); // API per a altres equips (clau X-API-Key)
+app.use('/admin', adminRoutes); // moderation: administrators only (#321)
+app.use('/share-links', shareLinksRoutes); // shared event links (#341, #342)
+app.get('/s/:code', getSharePage); // public web page of a shared link (#344)
+app.use('/ext/v1', externalRoutes); // API for other teams (X-API-Key key)
 
-// Sempre al final
+// Always last
 app.use(notFound);
 app.use(errorHandler);
 

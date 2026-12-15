@@ -3,9 +3,9 @@ import { cleanMessageText } from '../domain/eventMessage.js';
 
 const { Schema } = mongoose;
 
-// Missatge de text del xat d'un esdeveniment (#256, HU 64). Pertany a la sala (XatEsdeveniment) i guarda
-// només l'identificador de l'emissor: el perfil públic (username, avatar) es llegeix de User en mostrar-lo.
-// Esborrat lògic (#266, HU 65): l'autor l'esborra, el document es conserva amb `deletedAt` i se'n treu el text.
+// Text message of an event chat (#256, HU 64). It belongs to the room (XatEsdeveniment) and stores
+// only the sender identifier: the public profile (username, avatar) is read from User when showing it.
+// Soft delete (#266, HU 65): the author deletes it, the document is kept with `deletedAt` and its text is removed.
 const missatgeEsdevenimentSchema = new Schema(
   {
     xatId: { type: Schema.Types.ObjectId, ref: 'XatEsdeveniment', required: true },
@@ -20,7 +20,7 @@ const missatgeEsdevenimentSchema = new Schema(
   { timestamps: true },
 );
 
-// Historial d'una sala del més recent al més antic, amb _id per desempatar (paginació, #257).
+// A room's history from most recent to oldest, with _id as tiebreaker (pagination, #257).
 missatgeEsdevenimentSchema.index({ xatId: 1, createdAt: -1, _id: -1 });
 
 export default mongoose.model('MissatgeEsdeveniment', missatgeEsdevenimentSchema, 'missatgesEsdeveniment');

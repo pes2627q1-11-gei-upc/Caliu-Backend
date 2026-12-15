@@ -1,5 +1,5 @@
-// Categories que el frontend mostra com a "chips" al filtre (vegeu mock-up 5.3).
-// Si en canvieu alguna, aviseu el frontend: es serveix a GET /events/categories.
+// Categories that the frontend shows as "chips" in the filter (see mock-up 5.3).
+// If you change any, tell the frontend: they are served at GET /events/categories.
 export const EVENT_CATEGORIES = [
   'Música',
   'Teatre',

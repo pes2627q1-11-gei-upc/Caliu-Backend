@@ -15,15 +15,16 @@ import { NearbyDigest, NearbyEventNotice } from '../src/models/NearbyNotificatio
 import Session from '../src/models/Session.js';
 import User from '../src/models/User.js';
 
-// #401: avís diari dels esdeveniments nous a prop. Lògica pura, la tasca amb models simulats i els endpoints de la
-// ubicació. La prova amb MongoDB real (consulta geogràfica, índexs únics) és a tests/integration/nearbyNotifications.integration.js.
+// #401: daily notification of new nearby events. Pure logic, the task with mocked models and the location
+// endpoints. The test with real MongoDB (geographic query, unique indexes) is in
+// tests/integration/nearbyNotifications.integration.js.
 const ANNA = '64b7f0c2a1b2c3d4e5f60a01';
 const BERNAT = '64b7f0c2a1b2c3d4e5f60a02';
 const E1 = '6710f1c2a1b2c3d4e5f60a11';
 const E2 = '6710f1c2a1b2c3d4e5f60a12';
 const E3 = '6710f1c2a1b2c3d4e5f60a13';
 const E4 = '6710f1c2a1b2c3d4e5f60a14';
-const NOON = new Date('2026-12-14T11:00:00Z'); // 12:00 a Barcelona
+const NOON = new Date('2026-12-14T11:00:00Z'); // 12:00 in Barcelona
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 describe('#401 lògica dels esdeveniments propers', () => {
@@ -48,12 +49,12 @@ describe('#401 lògica dels esdeveniments propers', () => {
     expect(nearbyDay(new Date('2026-12-14T22:59:00Z'))).toBe('2026-12-14');
     expect(nearbyDay(new Date('2026-12-14T23:00:00Z'))).toBe('2026-12-15');
     expect(nearbyDay(new Date('2027-01-05T10:00:00Z'))).toBe('2027-01-05');
-    // Hivern (UTC+1): de 10:00 a 20:59 locals.
+    // Winter (UTC+1): from 10:00 to 20:59 local time.
     expect(isNearbyHour(new Date('2026-12-14T08:59:00Z'))).toBe(false);
     expect(isNearbyHour(new Date('2026-12-14T09:00:00Z'))).toBe(true);
     expect(isNearbyHour(new Date('2026-12-14T19:59:00Z'))).toBe(true);
     expect(isNearbyHour(new Date('2026-12-14T20:00:00Z'))).toBe(false);
-    // Estiu (UTC+2).
+    // Summer (UTC+2).
     expect(isNearbyHour(new Date('2026-07-14T08:00:00Z'))).toBe(true);
     expect(isNearbyHour(new Date('2026-07-14T19:00:00Z'))).toBe(false);
   });
@@ -121,14 +122,14 @@ describe('#401 sendNearbyEvents', () => {
       const excluded = filter._id.$nin.map(String);
       return chain(events[owner._id].filter((event) => !excluded.includes(event._id)));
     });
-    // Com l'índex únic: un segon avís el mateix dia falla amb E11000.
+    // Like the unique index: a second notification on the same day fails with E11000.
     jest.spyOn(NearbyDigest, 'create').mockImplementation(async ({ userId, day }) => {
       const key = `${userId}:${day}`;
       if (digests.has(key)) throw Object.assign(new Error('E11000'), { code: 11000 });
       digests.add(key);
     });
     jest.spyOn(NearbyEventNotice, 'bulkWrite').mockResolvedValue({});
-    // La ubicació continua sent la mateixa en reservar (vegeu el cas de l'esborrat durant l'execució).
+    // The location is still the same when reserving (see the deletion-during-run case).
     jest.spyOn(User, 'exists').mockResolvedValue({ _id: 'present' });
     jest.spyOn(Event, 'countDocuments').mockResolvedValue(0);
   });
@@ -151,7 +152,7 @@ describe('#401 sendNearbyEvents', () => {
     expect(NearbyEventNotice.bulkWrite).toHaveBeenCalledWith([E1, E2].map((eventId) => ({
       updateOne: { filter: { userId: ANNA, eventId }, update: { $setOnInsert: { sentAt: NOON } }, upsert: true },
     })), { ordered: false });
-    // Fa servir el radi de cada usuari: el de per defecte (10 km) o proximitatKm.
+    // Uses each user's radius: the default one (10 km) or proximitatKm.
     expect(Event.find.mock.calls.map(([filter]) => filter.location.$geoWithin.$centerSphere[1] * 6378.1))
       .toEqual([10, 25].map((km) => expect.closeTo(km, 9)));
   });
@@ -177,7 +178,7 @@ describe('#401 sendNearbyEvents', () => {
     users = [users[0]];
 
     const running = run();
-    // Mentre la consulta està aturada, l'usuari esborra la ubicació (DELETE /users/me/location).
+    // While the query is paused, the user deletes the location (DELETE /users/me/location).
     await new Promise((resolve) => setImmediate(resolve));
     locationKept = false;
     releaseQuery([{ _id: E1, title: 'Concert' }]);
@@ -186,7 +187,7 @@ describe('#401 sendNearbyEvents', () => {
     expect(NearbyDigest.create).not.toHaveBeenCalled();
     expect(NearbyEventNotice.bulkWrite).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
-    // Es comprova amb la mateixa ubicació amb què s'ha buscat i amb nearbyEvents.
+    // It is checked with the same location used for the search and with nearbyEvents.
     expect(User.exists).toHaveBeenCalledWith({
       _id: ANNA, ...nearbyRecipientFilter(NOON), 'approxLocation.lat': 41.39, 'approxLocation.lng': 2.17,
     });
@@ -212,7 +213,7 @@ describe('#401 sendNearbyEvents', () => {
     events[ANNA].push({ _id: E3, title: 'Teatre' });
     await expect(run()).resolves.toMatchObject({ notified: 0 });
     expect(send).toHaveBeenCalledTimes(1);
-    // Si una altra instància ja l'ha reservat entre la consulta i la reserva, tampoc s'envia.
+    // If another instance has already reserved it between the query and the reservation, it is not sent either.
     jest.spyOn(NearbyDigest, 'distinct').mockResolvedValue([]);
     await expect(run()).resolves.toMatchObject({ notified: 0 });
     expect(send).toHaveBeenCalledTimes(1);

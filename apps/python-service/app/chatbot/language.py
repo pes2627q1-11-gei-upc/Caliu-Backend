@@ -1,6 +1,6 @@
-# Detecció de l'idioma del missatge (català, castellà o anglès) perquè el xatbot respongui en el mateix.
-# És determinista i sense dependències: paraules freqüents de cada idioma i, per desempatar, lletres pròpies.
-# Els noms propis no compten: "¿Hay jazz en Lliçà d'Amunt?" és castellà encara que el poble porti "ç" i "à".
+# Detection of the message language (Catalan, Spanish or English) so the chatbot answers in the same one.
+# It is deterministic and dependency-free: frequent words of each language and, as a tiebreaker, specific letters.
+# Proper nouns do not count: "¿Hay jazz en Lliçà d'Amunt?" is Spanish even though the town has "ç" and "à".
 
 import re
 
@@ -8,16 +8,16 @@ LANGUAGES = ("ca", "es", "en")
 DEFAULT_LANGUAGE = "ca"
 LANGUAGE_NAMES = {"ca": "català", "es": "castellà", "en": "anglès"}
 
-# Lletres que només fa servir un dels tres idiomes (el català no té "á" i el castellà no té "à").
-# Només desempaten: un topònim en minúscules ("lliçà") no ha de pesar més que la resta de la frase.
+# Letters used by only one of the three languages (Catalan has no "á" and Spanish has no "à").
+# They only break ties: a lowercase place name ("lliçà") must not weigh more than the rest of the sentence.
 LETTERS = {
     "ca": ("à", "è", "ò", "ç", "ï", "l·l"),
     "es": ("á", "ñ"),
 }
-# Signes que només fa servir el castellà i que no apareixen en topònims: compten com una paraula.
+# Marks used only by Spanish that do not appear in place names: they count as a word.
 SPANISH_MARKS = ("¿", "¡")
 
-# Paraules freqüents i exclusives de cada idioma (les compartides, com "de", "el", "del" o "hola", no compten).
+# Frequent words exclusive to each language (shared ones, like "de", "el", "del" or "hola", do not count).
 WORDS = {
     "ca": {
         "amb", "els", "per", "què", "és", "aquest", "aquesta", "aquests", "també", "hi", "dels", "pots", "puc",
@@ -46,7 +46,7 @@ TOKEN = re.compile(r"[\w'·]+")
 SENTENCE_END = ".!?¿¡:\n"
 
 
-# Paraules del text sense els noms propis: les que comencen en majúscula i no obren la frase.
+# Words of the text without proper nouns: those that start with a capital letter and do not open the sentence.
 def _words(text: str) -> list[str]:
     words = []
     for match in TOKEN.finditer(text):
@@ -59,7 +59,7 @@ def _words(text: str) -> list[str]:
     return words
 
 
-# Per idioma: (paraules pròpies + signes ¿ ¡, lletres pròpies). Es comparen en aquest ordre.
+# Per language: (own words + ¿ ¡ marks, own letters). They are compared in this order.
 def _scores(text: str) -> dict:
     words = _words(text)
     joined = " ".join(words)
@@ -73,7 +73,7 @@ def _scores(text: str) -> dict:
     return scores
 
 
-# None si no hi ha prou pistes o hi ha empat (p. ex. "Girona", "ok" o "hola").
+# None if there are not enough clues or there is a tie (e.g. "Girona", "ok" or "hola").
 def detect_language(text: str) -> str | None:
     scores = _scores(text or "")
     best = max(LANGUAGES, key=lambda lang: scores[lang])
@@ -82,8 +82,8 @@ def detect_language(text: str) -> str | None:
     return best
 
 
-# Missatge ambigu ("i demà?"): s'agafa l'idioma dels missatges anteriors de l'usuari; si no, `default`, que
-# és l'idioma de l'app quan l'envia (#147) o el català. L'idioma del missatge sempre té prioritat.
+# Ambiguous message ("i demà?"): the language of the user's previous messages is taken; otherwise, `default`, which
+# is the app language when it sends it (#147) or Catalan. The message language always takes priority.
 def detect_conversation_language(
     message: str,
     history: list[dict] | None = None,

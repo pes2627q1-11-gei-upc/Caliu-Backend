@@ -16,7 +16,7 @@ export function translationOptions(options = {}) {
   return result;
 }
 
-// Comparació amb els originals llegits, inclosos camps absents als documents antics.
+// Comparison with the originals read, including fields missing in old documents.
 function snapshotFilter(event) {
   return Object.fromEntries(['_id', ...TRANSLATED_FIELDS].map((field) => [field, event[field] ?? null]));
 }
@@ -29,15 +29,15 @@ function translatedFields(result, texts) {
   ]));
 }
 
-// Job diari i backfill comparteixen aquesta funció. No es crida durant la ingesta ni les consultes.
-// collection és la col·lecció nativa de MongoDB; s'injecta igual que translator als tests.
+// The daily job and the backfill share this function. It is not called during ingestion or queries.
+// collection is the native MongoDB collection; it is injected like translator in tests.
 export async function translatePendingEvents({
   collection, translator, now = () => new Date(), wait = sleep, ...options
 }) {
   const { batchSize, requestsPerMinute, maxRequests, dryRun = false, all = false } = translationOptions(options);
   const stats = { scanned: 0, pending: 0, translated: 0, failed: 0, stale: 0, locked: 0, requests: 0, deferred: 0 };
   const filter = all ? {} : { endDate: { $gte: now() } };
-  // Mongo ordena primer els documents sense lastAttemptAt; després, l'intent més antic.
+  // Mongo sorts documents without lastAttemptAt first; then, the oldest attempt.
   const cursor = collection.find(filter, {
     projection: { title: 1, description: 1, schedule: 1, sourceLanguage: 1, sourceHash: 1, translations: 1, translationJob: 1 },
   }).sort({ 'translationJob.lastAttemptAt': 1, _id: 1 }).batchSize(batchSize);
@@ -53,7 +53,7 @@ export async function translatePendingEvents({
       if (job?.sourceHash === hash && job.nextAttemptAt > now()) { stats.deferred++; continue; }
       if (dryRun) continue;
       if (stats.requests >= maxRequests) break;
-      // Separació mínima entre crides, inclosos errors. No hi ha reintents ocults al client.
+      // Minimum spacing between calls, errors included. There are no hidden retries in the client.
       await wait(Math.max(0, nextRequestAt - now().getTime()));
       const token = randomUUID();
       const snapshot = snapshotFilter(event);
@@ -92,7 +92,7 @@ export async function translatePendingEvents({
             'translationJob.nextAttemptAt': new Date(now().getTime() + RETRY_DELAYS_MS[Math.min(attempts, RETRY_DELAYS_MS.length) - 1]),
           } });
           stats.failed++;
-          // Quota esgotada: no malgastem la resta de la passada amb més 429.
+          // Quota exhausted: we do not waste the rest of the pass with more 429s.
           if (errorCode === 'RATE_LIMIT') break;
           continue;
         }

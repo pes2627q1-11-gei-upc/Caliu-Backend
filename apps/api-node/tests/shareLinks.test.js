@@ -13,7 +13,7 @@ import {
 import { SHARE_LINK_LIMIT, shareLinkRateLimiter } from '../src/middlewares/chatRateLimit.js';
 import { MAX_CODE_ATTEMPTS, createShareLink } from '../src/services/shareLinks.js';
 
-// #341: model i POST /share-links. Models simulats, cap MongoDB.
+// #341: model and POST /share-links. Mocked models, no MongoDB.
 const TEST_ENV = {
   JWT_SECRET: 'caliu-share-links-test-secret-32-bytes!!',
   JWT_TTL_SECONDS: '3600',

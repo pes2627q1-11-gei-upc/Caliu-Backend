@@ -13,9 +13,10 @@ import { NearbyDigest, NearbyEventNotice } from '../../src/models/NearbyNotifica
 import Session from '../../src/models/Session.js';
 import User from '../../src/models/User.js';
 
-// #401: avís dels esdeveniments nous a prop amb MongoDB real: la ubicació per l'API, la consulta geogràfica amb
-// l'índex 2dsphere, els índexs únics (un avís al dia, cap esdeveniment repetit), nearbyEvents i la baixa del compte.
-// L'enviament a FCM és un fals. Opt-in: npm run test:nearby:integration amb TEST_MONGO_URI a una base efímera local.
+// #401: notification of new nearby events with real MongoDB: the location through the API, the geographic query with
+// the 2dsphere index, the unique indexes (one notification per day, no repeated event), nearbyEvents and account
+// deletion. The FCM delivery is a fake. Opt-in: npm run test:nearby:integration with TEST_MONGO_URI to a local
+// ephemeral database.
 const uri = process.env.TEST_MONGO_URI;
 const target = uri ? new URL(uri) : null;
 if (target?.protocol !== 'mongodb:' || !['localhost', '127.0.0.1'].includes(target.hostname)
@@ -28,10 +29,10 @@ const TEST_ENV = { JWT_SECRET: 'caliu-nearby-integration-test-secret-32b', JWT_T
 const savedEnv = Object.fromEntries(Object.keys(TEST_ENV).map((name) => [name, process.env[name]]));
 const PASSWORD = 'Contrasenya-test-42';
 const DAY_MS = 24 * 60 * 60 * 1000;
-// Plaça de Catalunya, i punts a uns 2 km, 20 km i 40 km cap al nord (1 grau de latitud ≈ 111 km).
+// Plaça de Catalunya, and points about 2 km, 20 km and 40 km to the north (1 degree of latitude ≈ 111 km).
 const BCN = { lat: 41.387, lng: 2.17 };
 const north = (km) => ({ type: 'Point', coordinates: [BCN.lng, BCN.lat + km / 111.2] });
-// Les 12:00 a Barcelona d'avui: dins de la franja de l'avís.
+// 12:00 today in Barcelona: within the notification window.
 const NOW = new Date(new Date().setUTCHours(11, 0, 0, 0));
 
 let send;
@@ -51,8 +52,8 @@ const event = (title, location, extra = {}) => Event.create({
   startDate: new Date(NOW.getTime() + DAY_MS), endDate: new Date(NOW.getTime() + DAY_MS + 7_200_000), ...extra,
 });
 
-// Atura la propera consulta d'esdeveniments de la tasca: `reached` es resol quan la tasca hi arriba (ja amb la
-// ubicació llegida) i la consulta no continua fins a `release()`.
+// Pauses the task's next events query: `reached` resolves when the task gets there (with the
+// location already read) and the query does not continue until `release()`.
 function pauseEventQuery() {
   let reach;
   let release;
@@ -126,9 +127,9 @@ describe('#401 esdeveniments propers amb MongoDB real', () => {
     await expect(run()).resolves.toMatchObject({ users: 2, notified: 2, errors: 0 });
 
     expect(sentTo()).toEqual(expect.arrayContaining([
-      // Radi per defecte (10 km): només els de 2 km, ordenats per data.
+      // Default radius (10 km): only the 2 km ones, sorted by date.
       { userId: anna.id, body: '«Concert» i «Fira»', data: { type: 'nearby_event', eventId: String(soon._id) } },
-      // proximitatKm = 30: també el de 20 km, que comença abans que la fira.
+      // proximitatKm = 30: also the 20 km one, which starts before the fair.
       { userId: bernat.id, body: '«Concert», «Teatre a 20 km» i «Fira»', data: { type: 'nearby_event', eventId: String(soon._id) } },
     ]));
     expect(await NearbyEventNotice.countDocuments({ userId: anna.id })).toBe(2);
@@ -156,7 +157,7 @@ describe('#401 esdeveniments propers amb MongoDB real', () => {
 
     await run();
     await event('Fira', north(1));
-    await run(new Date(NOW.getTime() + 2 * 3_600_000)); // dues hores més tard, el mateix dia
+    await run(new Date(NOW.getTime() + 2 * 3_600_000)); // two hours later, the same day
     expect(send).toHaveBeenCalledTimes(1);
 
     await run(new Date(NOW.getTime() + DAY_MS));
@@ -201,11 +202,11 @@ describe('#401 esdeveniments propers amb MongoDB real', () => {
 
     const running = run();
     await paused.reached;
-    await locate(anna, { lat: 41.5, lng: 2.17 }); // s'ha mogut uns 12 km
+    await locate(anna, { lat: 41.5, lng: 2.17 }); // has moved about 12 km
     paused.release();
     await expect(running).resolves.toMatchObject({ notified: 0 });
 
-    // La propera execució del mateix dia busca amb la ubicació nova (el concert ja no és dins del radi).
+    // The next run on the same day searches with the new location (the concert is no longer within the radius).
     await event('A prop de la nova ubicació', { type: 'Point', coordinates: [2.17, 41.5] });
     await run(new Date(NOW.getTime() + 3_600_000));
     expect(sentTo().map(({ body }) => body)).toEqual(['«A prop de la nova ubicació»']);

@@ -1,5 +1,5 @@
-# El xatbot en català, castellà i anglès: mateixos filtres per a la mateixa petició i resposta en la
-# llengua de l'usuari. Els tests amb Gemini real només s'executen amb:
+# The chatbot in Catalan, Spanish and English: same filters for the same request and answer in the
+# user's language. The tests with real Gemini only run with:
 # RUN_GEMINI_TESTS=1 GEMINI_API_KEY=... python -m pytest tests/test_languages.py
 
 import os
@@ -14,11 +14,11 @@ from app.chatbot import intent, rag
 from app.chatbot.intent import FUNCTION_NAME, TZ, EventFilters, extract_filters
 from app.chatbot.language import LANGUAGE_NAMES, detect_conversation_language, detect_language
 
-# Dimecres 18/11/2026 a les 10:00. Dissabte = 21.
+# Wednesday 18/11/2026 at 10:00. Saturday = 21.
 NOW = datetime(2026, 11, 18, 10, 0, tzinfo=TZ)
 LANGUAGES = ("ca", "es", "en")
 
-# Mateixa petició en els tres idiomes, arguments que retornaria Gemini i filtres esperats.
+# Same request in the three languages, arguments Gemini would return and expected filters.
 REQUESTS = [
     {
         "ca": "què fer amb nens a la tarda",
@@ -45,7 +45,7 @@ REQUESTS = [
     },
 ]
 
-# Preguntes per al xat: una sobre activitats i una fora de domini, en cada idioma.
+# Questions for the chat: one about activities and one out of domain, in each language.
 CHAT = {
     "ca": ["Què em recomanes per fer amb els nens?", "Quina és la capital de França?"],
     "es": ["¿Qué me recomiendas para hacer con los niños?", "¿Cuál es la capital de Francia?"],
@@ -95,7 +95,7 @@ EVENTS = [
 ]
 
 
-# --- Sense Gemini (CI) -------------------------------------------------------------------------
+# --- Without Gemini (CI) -------------------------------------------------------------------------
 
 def test_detect_language_recognises_each_language():
     assert detect_language("Et recomano el taller de ceràmica, que és molt divertit per als nens.") == "ca"
@@ -149,14 +149,14 @@ def test_chat_message_reaches_gemini_intact(monkeypatch, lang):
     assert "en la llengua de l'usuari" in captured["system"]
 
 
-# --- Gemini real --------------------------------------------------------------------------------
+# --- Real Gemini --------------------------------------------------------------------------------
 
 live = pytest.mark.skipif(
     os.environ.get("RUN_GEMINI_TESTS") != "1" or not os.environ.get("GEMINI_API_KEY"),
     reason="Cal RUN_GEMINI_TESTS=1 i GEMINI_API_KEY",
 )
 
-# Saturació, límit del pla gratuït o temps esgotat: el test se salta en lloc de fallar.
+# Saturation, free plan limit or timeout: the test is skipped instead of failing.
 TRANSIENT = ("503", "UNAVAILABLE", "504", "DEADLINE_EXCEEDED", "429", "RESOURCE_EXHAUSTED", "timed out", "Timeout")
 MAX_RETRY_WAIT_S = 90
 GEMINI_TIMEOUT_MS = 30_000
@@ -182,7 +182,7 @@ def _chat_client():
     from app.chatbot.gemini_client import GeminiClient
 
     client = GeminiClient()
-    # GeminiClient no té temps màxim: sense això, el test es pot quedar penjat.
+    # GeminiClient has no timeout: without this, the test can hang.
     client._client = genai.Client(api_key=os.environ["GEMINI_API_KEY"], http_options={"timeout": GEMINI_TIMEOUT_MS})
     return client
 
@@ -213,7 +213,7 @@ def test_real_gemini_extracts_same_filters_in_every_language(request_, lang):
 def test_real_gemini_answers_in_the_users_language(monkeypatch, lang, kind):
     monkeypatch.setenv("APP_ENV", "development")
     message = CHAT[lang][kind]
-    # Mateix flux que POST /chat/messages: es detecta l'idioma i s'indica a Gemini.
+    # Same flow as POST /chat/messages: the language is detected and given to Gemini.
     language = detect_conversation_language(message)
     assert language == lang
     client = _chat_client()
@@ -222,13 +222,13 @@ def test_real_gemini_answers_in_the_users_language(monkeypatch, lang, kind):
         now=NOW,
         client=client,
         collection=FakeCollection(EVENTS),
-        filter_extractor=lambda text, now: EventFilters(),  # una sola crida a Gemini per test
+        filter_extractor=lambda text, now: EventFilters(),  # a single Gemini call per test
         language_name=LANGUAGE_NAMES[language],
     ))
     assert detect_language(reply) == lang, reply
 
 
-# Missatge ambigu ("Girona") dins d'una conversa en castellà: la resposta ha de continuar en castellà.
+# Ambiguous message ("Girona") within a Spanish conversation: the answer must continue in Spanish.
 @live
 def test_real_gemini_keeps_the_conversation_language_for_ambiguous_messages(monkeypatch):
     monkeypatch.setenv("APP_ENV", "development")

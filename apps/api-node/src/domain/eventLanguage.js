@@ -1,8 +1,8 @@
 import { EVENT_LANGUAGES } from './eventTranslation.js';
 import { QueryError } from './eventQuery.js';
 
-// Idioma de resposta per als endpoints d'esdeveniments (llistat, cerca, detall, nearby,
-// preferits, activitat, assistits, recomanacions i calendari).
+// Response language for the event endpoints (list, search, detail, nearby,
+// favorites, activity, attended, recommendations and calendar).
 export function eventLanguage(req, res) {
   res.vary('Accept-Language');
   if (req.query.lang !== undefined) {

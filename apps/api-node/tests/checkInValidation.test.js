@@ -2,24 +2,24 @@ import {
   CHECK_IN_RADIUS_METERS, MAX_ACCURACY_METERS, TIME_MARGIN_MS, checkInWindow, distanceMeters, verifyCheckIn,
 } from '../src/domain/checkIn.js';
 
-// #245: validació de l'assistència (HU #42) dins i fora del radi i de l'horari. Lògica pura: hora fixa i
-// coordenades calculades, sense base de dades ni temporitzadors.
+// #245: attendance validation (HU #42) inside and outside the radius and the schedule. Pure logic: fixed time and
+// computed coordinates, without a database or timers.
 const VENUE = { lat: 41.3870, lng: 2.1701 }; // Plaça de Catalunya
 const START = new Date('2026-12-05T18:00:00Z');
 const END = new Date('2026-12-05T21:00:00Z');
 const DURING = new Date('2026-12-05T19:30:00Z');
 const MS = 1;
 
-// Metres per grau de latitud amb el radi terrestre que fa servir checkIn.js.
+// Meters per degree of latitude with the Earth radius used by checkIn.js.
 const METERS_PER_DEGREE = (Math.PI / 180) * 6_371_008.8;
-// Punt a `meters` metres al nord de l'esdeveniment.
+// Point `meters` meters north of the event.
 const north = (meters, extra = {}) => ({ lat: VENUE.lat + meters / METERS_PER_DEGREE, lng: VENUE.lng, ...extra });
 
 const event = (overrides = {}) => ({
   startDate: START, endDate: END, location: { type: 'Point', coordinates: [VENUE.lng, VENUE.lat] }, ...overrides,
 });
 
-// Executa la validació i retorna l'error (o null si s'accepta).
+// Runs the validation and returns the error (or null if it is accepted).
 function rejection(evt, position, now = DURING) {
   try {
     verifyCheckIn(evt, position, now);
@@ -116,16 +116,16 @@ describe('#245 franja horària: de 30 min abans de l’inici a 30 min després d
 
   it('un esdeveniment de diversos dies (format de l’agenda) admet check-in qualsevol dia', () => {
     const exhibition = event({
-      startDate: new Date('2026-11-30T23:00:00Z'), endDate: new Date('2027-01-31T22:59:59Z'), // 1 des. – 31 gen., hora local
+      startDate: new Date('2026-11-30T23:00:00Z'), endDate: new Date('2027-01-31T22:59:59Z'), // 1 Dec – 31 Jan, local time
     });
     expect(verifyCheckIn(exhibition, VENUE, new Date('2026-12-24T11:00:00Z'))).toBe(0);
     expectRejected(rejection(exhibition, VENUE, new Date('2027-02-01T10:00:00Z')), 'CHECK_IN_OUTSIDE_TIME_WINDOW');
   });
 
   describe('#397 sense una fi vàlida, s’admet a mig esdeveniment', () => {
-    // 5 de desembre, hora de Barcelona (UTC+1): l'esdeveniment comença a les 19:00 locals.
-    const END_OF_DAY = new Date('2026-12-05T23:00:00Z'); // 00:00 locals del 6 de desembre
-    const LATE = new Date('2026-12-05T22:00:00Z'); // 23:00 locals, molt més enllà de l'inici + 30 min
+    // 5 December, Barcelona time (UTC+1): the event starts at 19:00 local time.
+    const END_OF_DAY = new Date('2026-12-05T23:00:00Z'); // 00:00 local time on 6 December
+    const LATE = new Date('2026-12-05T22:00:00Z'); // 23:00 local time, well beyond the start + 30 min
 
     it.each([
       ['sense data de fi', { endDate: undefined }],
@@ -144,7 +144,7 @@ describe('#245 franja horària: de 30 min abans de l’inici a 30 min després d
     });
 
     it('amb la fi a les 00:00 locals (data sense hora), cobreix tot aquell dia com a l’app', () => {
-      const midnight = new Date('2026-12-04T23:00:00Z'); // 00:00 locals del 5 de desembre
+      const midnight = new Date('2026-12-04T23:00:00Z'); // 00:00 local time on 5 December
       const dateOnly = event({ startDate: midnight, endDate: midnight });
       expect(checkInWindow(dateOnly).closesAt).toEqual(new Date(END_OF_DAY.getTime() + TIME_MARGIN_MS));
       expect(verifyCheckIn(dateOnly, VENUE, DURING)).toBe(0);
@@ -154,14 +154,14 @@ describe('#245 franja horària: de 30 min abans de l’inici a 30 min després d
 
     it('un esdeveniment de diversos dies amb la fi a les 00:00 locals admet check-in l’últim dia', () => {
       const multiDay = event({
-        startDate: new Date('2026-12-02T23:00:00Z'), endDate: new Date('2026-12-04T23:00:00Z'), // 3 – 5 des., locals
+        startDate: new Date('2026-12-02T23:00:00Z'), endDate: new Date('2026-12-04T23:00:00Z'), // 3 – 5 Dec, local time
       });
       expect(verifyCheckIn(multiDay, VENUE, DURING)).toBe(0);
       expect(checkInWindow(multiDay).closesAt).toEqual(new Date(END_OF_DAY.getTime() + TIME_MARGIN_MS));
     });
 
     it('el final del dia té en compte l’horari d’estiu (UTC+2)', () => {
-      const summer = event({ startDate: new Date('2026-07-10T17:00:00Z'), endDate: undefined }); // 19:00 locals
+      const summer = event({ startDate: new Date('2026-07-10T17:00:00Z'), endDate: undefined }); // 19:00 local time
       expect(checkInWindow(summer).closesAt).toEqual(new Date(new Date('2026-07-10T22:00:00Z').getTime() + TIME_MARGIN_MS));
     });
 
@@ -189,7 +189,7 @@ describe('#245 combinacions de radi i horari', () => {
     ['dins del radi i de l’horari', north(100), DURING, null],
     ['dins del radi i fora de l’horari', north(100), new Date(END.getTime() + 2 * TIME_MARGIN_MS), 'CHECK_IN_OUTSIDE_TIME_WINDOW'],
     ['fora del radi i dins de l’horari', north(500), DURING, 'CHECK_IN_TOO_FAR'],
-    // Primer es mira l'horari: no cal la ubicació per saber que l'esdeveniment no és ara.
+    // The schedule is checked first: the location is not needed to know that the event is not now.
     ['fora del radi i de l’horari', north(500), new Date(START.getTime() - 2 * TIME_MARGIN_MS), 'CHECK_IN_OUTSIDE_TIME_WINDOW'],
   ])('%s', (_name, position, now, code) => {
     const err = rejection(event(), position, now);

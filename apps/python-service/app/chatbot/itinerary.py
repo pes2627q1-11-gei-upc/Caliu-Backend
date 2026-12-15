@@ -1,6 +1,6 @@
-# Itinerari d'esdeveniments encadenats (#139, HU #13): a partir dels esdeveniments candidats, construeix
-# una llista de passos que no se solapen, ordenats per hora i, a igualtat d'hora, per distància.
-# És lògica pura (no toca la base de dades ni Gemini): rep els documents tal com surten de Mongo.
+# Itinerary of chained events (#139, HU #13): from the candidate events, it builds
+# a list of non-overlapping steps, sorted by time and, on equal time, by distance.
+# It is pure logic (does not touch the database or Gemini): it receives the documents as they come out of Mongo.
 
 import math
 from datetime import datetime, time, timedelta, timezone
@@ -11,24 +11,24 @@ from app.chatbot.catalog import TIMEZONE
 TZ = ZoneInfo(TIMEZONE)
 
 MAX_STEPS = 5
-# Dos esdeveniments que comencen amb menys diferència es consideren a la mateixa hora: guanya el més proper.
+# Two events starting closer together than this are considered to be at the same time: the nearest one wins.
 SAME_TIME = timedelta(minutes=30)
-# Espera màxima entre el final d'un pas i l'inici del següent (no s'aplica al primer pas: un itinerari
-# per a un altre dia comença a les 00:00).
+# Maximum wait between the end of one step and the start of the next one (it does not apply to the first step: an
+# itinerary for another day starts at 00:00).
 MAX_WAIT = timedelta(hours=3)
-# Distància màxima entre passos consecutius: un itinerari encadenat ha de ser a prop.
+# Maximum distance between consecutive steps: a chained itinerary must be close by.
 MAX_LEG_KM = 15
-# Velocitat mitjana aproximada per estimar el desplaçament (a peu i en transport públic).
+# Approximate average speed to estimate travel (on foot and by public transport).
 TRAVEL_SPEED_KMH = 20
-# Un esdeveniment més llarg és d'horari obert (exposició, fira...): s'hi fa una visita d'aquesta durada,
-# sencera dins de la franja d'obertura (hora local). Les dades no porten l'horari real d'obertura.
+# A longer event has open hours (exhibition, fair...): a visit of this length is made,
+# entirely within the opening window (local time). The data does not include the real opening hours.
 LONG_EVENT = timedelta(hours=6)
 DEFAULT_VISIT = timedelta(minutes=90)
 OPEN_FROM = time(10, 0)
 OPEN_UNTIL = time(20, 0)
 
 
-# Mongo retorna les dates sense zona horària (en UTC).
+# Mongo returns dates without a time zone (in UTC).
 def _utc(value: datetime) -> datetime:
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
 
@@ -46,7 +46,7 @@ def distance_km(a: tuple[float, float], b: tuple[float, float]) -> float:
     return 2 * 6371 * math.asin(math.sqrt(h))
 
 
-# Franja en què es pot fer l'esdeveniment si s'hi arriba a `arrival`, o None si ja no es pot.
+# Window in which the event can be done when arriving at `arrival`, or None if it no longer can.
 def _visit(event: dict, arrival: datetime) -> tuple[datetime, datetime, bool] | None:
     start = _utc(event["startDate"])
     end = _utc(event.get("endDate") or event["startDate"])
@@ -56,13 +56,13 @@ def _visit(event: dict, arrival: datetime) -> tuple[datetime, datetime, bool] | 
         if visit_start >= end or visit_start + DEFAULT_VISIT > datetime.combine(day, OPEN_UNTIL, TZ):
             return None
         return visit_start, min(end, visit_start + DEFAULT_VISIT), True
-    # Un esdeveniment curt (concert, visita guiada) s'ha de fer sencer: no s'hi pot arribar tard.
+    # A short event (concert, guided tour) must be done in full: arriving late is not possible.
     if arrival > start:
         return None
-    return start, max(end, start), False  # dades amb endDate < startDate: dura 0
+    return start, max(end, start), False  # data with endDate < startDate: lasts 0
 
 
-# Cert si, acabada la visita `option`, encara s'arriba a l'inici de `fixed` (desplaçament inclòs).
+# True if, after the `option` visit, the start of `fixed` can still be reached (travel included).
 def _arrives_in_time(option, fixed) -> bool:
     here, there = _coordinates(option[3]), _coordinates(fixed[3])
     travel = timedelta(hours=distance_km(here, there) / TRAVEL_SPEED_KMH) if here and there else timedelta()
@@ -87,8 +87,8 @@ def _step(order: int, event: dict, visit_start, visit_end, leg_km, travel) -> di
     }
 
 
-# Passos de l'itinerari a partir de `start` (i, opcionalment, d'un punt `origin` [lng, lat]) fins a `until`
-# (per defecte, el final del dia). Si no hi ha prou esdeveniments, retorna només els passos possibles.
+# Itinerary steps from `start` (and, optionally, from an `origin` point [lng, lat]) until `until`
+# (by default, the end of the day). If there are not enough events, it returns only the possible steps.
 def build_itinerary(
     events: list[dict],
     start: datetime,
@@ -121,7 +121,7 @@ def build_itinerary(
         if not options:
             break
 
-        # Un esdeveniment d'horari obert només s'escull si després s'arriba a temps al proper amb hora fixa.
+        # An open-hours event is only chosen if the next fixed-time one can still be reached on time afterwards.
         fixed = [o for o in options if not o[0][2]]
         next_fixed = min(fixed, key=lambda o: o[0][0]) if fixed else None
         options = [o for o in options if not o[0][2] or next_fixed is None or _arrives_in_time(o, next_fixed)]

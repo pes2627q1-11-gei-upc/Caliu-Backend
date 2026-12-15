@@ -8,8 +8,8 @@ import { chatRateLimiter, chatSessionRateLimiter } from '../middlewares/chatRate
 
 const router = Router();
 router.use(noStore, requireAuth);
-// Els límits de 10 per minut només compten les peticions que creen dades (o criden Gemini): consultar
-// l'historial no gasta missatges. Crear converses i enviar missatges tenen comptadors separats (#361).
+// The 10-per-minute limits only count requests that create data (or call Gemini): querying
+// the history does not use up messages. Creating conversations and sending messages have separate counters (#361).
 router.get('/sessions', listChatSessions);
 router.get('/sessions/:id/messages', listChatMessages);
 router.post('/sessions', chatSessionRateLimiter, writesAccount(createChatSession));

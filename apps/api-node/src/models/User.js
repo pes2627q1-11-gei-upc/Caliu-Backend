@@ -3,7 +3,7 @@ import { normalizeUsername } from '../domain/userValidation.js';
 import { MAX_REASON_LENGTH } from '../domain/moderation.js';
 
 export const USERNAME_COLLATION = { locale: 'ca', strength: 2, normalization: true };
-// Rols (#321): només els administradors poden fer servir els endpoints de moderació (/admin).
+// Roles (#321): only administrators can use the moderation endpoints (/admin).
 export const USER_ROLES = Object.freeze(['user', 'admin']);
 
 const userSchema = new mongoose.Schema(
@@ -19,9 +19,9 @@ const userSchema = new mongoose.Schema(
     displayName: String,
     passwordHash: { type: String, required() { return !this.googleSubject; }, select: false },
     sessionVersion: { type: Number, default: 0 },
-    // Els comptes antics no tenen el camp: compten com a 'user' (vegeu isAdmin).
+    // Old accounts do not have the field: they count as 'user' (see isAdmin).
     role: { type: String, enum: USER_ROLES, default: 'user' },
-    // Bloqueig (#322). Només existeix mentre el compte està bloquejat: desbloquejar l'esborra.
+    // Block (#322). It only exists while the account is blocked: unblocking deletes it.
     block: {
       type: new mongoose.Schema({
         reason: { type: String, required: true, trim: true, minlength: 1, maxlength: MAX_REASON_LENGTH },
@@ -43,10 +43,10 @@ const userSchema = new mongoose.Schema(
     settings: { nearbyEvents: Boolean, chatMessages: Boolean, eventReminders: Boolean, language: { type: String, enum: ['ca', 'es', 'en'] } },
     preferences: { type: [String], default: [] },
     tags: { type: [String], default: [] },
-    // Radi d'activitat en km (#123). Sense valor si l'usuari no n'ha triat cap.
+    // Activity radius in km (#123). No value if the user has not chosen one.
     proximitatKm: { type: Number, min: 0.1, max: 500 },
-    // Ubicació aproximada (arrodonida a uns 1 km) per als avisos d'esdeveniments propers (#401). Només mentre l'app
-    // té permís i l'usuari no ha desactivat la ubicació. No surt mai a l'API (select: false).
+    // Approximate location (rounded to about 1 km) for nearby event notifications (#401). Only while the app
+    // has permission and the user has not disabled location. It never appears in the API (select: false).
     approxLocation: {
       type: new mongoose.Schema({
         lat: { type: Number, required: true, min: -90, max: 90 },
@@ -57,7 +57,7 @@ const userSchema = new mongoose.Schema(
       select: false,
     },
   },
-  // Els índexs es creen explícitament després de l'auditoria de dades antigues.
+  // Indexes are created explicitly after the old data audit.
   { timestamps: true, autoIndex: false },
 );
 
@@ -65,11 +65,11 @@ userSchema.index({ resetDigest: 1 }, { partialFilterExpression: { resetDigest: {
 
 userSchema.index({ username: 1 }, {
   name: 'username_unique_ci', unique: true, collation: USERNAME_COLLATION,
-  // Només els comptes antics poden tenir username nul/absent, fins al seu PATCH.
+  // Only old accounts may have a null/missing username, until their PATCH.
   partialFilterExpression: { username: { $type: 'string' } },
 });
 
-// Llista explícita: cap camp intern ni credencial pot sortir a l'API.
+// Explicit list: no internal field or credential can leave through the API.
 export function publicUser(user) {
   return {
     id: String(user._id),
@@ -81,7 +81,7 @@ export function publicUser(user) {
   };
 }
 
-// Només 'admin' exacte dona permisos: un camp absent o amb qualsevol altre valor és un usuari normal.
+// Only an exact 'admin' grants permissions: a missing field or any other value is a normal user.
 export function isAdmin(user) {
   return user?.role === 'admin';
 }

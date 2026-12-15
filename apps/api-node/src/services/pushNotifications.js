@@ -3,26 +3,26 @@ import { notificationRecipientFilter } from '../domain/settings.js';
 import DeviceToken from '../models/DeviceToken.js';
 import { getFirebaseMessaging } from '../integrations/firebase.js';
 
-// FCM accepta com a màxim 500 tokens per enviament.
+// FCM accepts at most 500 tokens per send.
 export const FCM_BATCH_SIZE = 500;
-// Errors de FCM que volen dir que el token ja no serveix (app desinstal·lada, token caducat...): s'esborra.
+// FCM errors meaning the token is no longer valid (app uninstalled, expired token...): it is deleted.
 const STALE_TOKEN_ERRORS = new Set([
   'messaging/registration-token-not-registered',
   'messaging/invalid-registration-token',
 ]);
 
 /**
- * Envia una notificació push a tots els dispositius dels usuaris indicats (#270). La faran servir les tasques que
- * envien notificacions, com el recordatori dels esdeveniments «Hi aniré» (#271).
- *   notification: { title, body } i, opcionalment, data: { clau: valor } (FCM només admet valors de text).
- * Retorna { sent, failed, removed } o { skipped: true } si Firebase no està configurat o no hi ha dispositius.
- * Els tokens que FCM rebutja com a no vàlids s'esborren.
+ * Sends a push notification to all the devices of the given users (#270). Used by the tasks that
+ * send notifications, like the «Hi aniré» events reminder (#271).
+ *   notification: { title, body } and, optionally, data: { key: value } (FCM only accepts text values).
+ * Returns { sent, failed, removed } or { skipped: true } if Firebase is not configured or there are no devices.
+ * Tokens that FCM rejects as invalid are deleted.
  */
 export async function sendPush(category, userIds, { title, body, data = {} }, options = {}) {
   if (userIds.length === 0) return { skipped: true };
   const messaging = 'messaging' in options ? options.messaging : await getFirebaseMessaging();
   if (!messaging) return { skipped: true };
-  // La preferència pot haver canviat des que el productor ha seleccionat els destinataris.
+  // The preference may have changed since the producer selected the recipients.
   const allowed = await User.distinct('_id', notificationRecipientFilter(category, userIds));
   if (!allowed.length) return { skipped: true };
   const devices = await DeviceToken.find({ userId: { $in: allowed } }).select('token').lean();

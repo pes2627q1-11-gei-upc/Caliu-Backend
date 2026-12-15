@@ -26,7 +26,7 @@ export async function addFavorite(req, res, next) {
         { upsert: true, timestamps: false },
       );
     } catch (err) {
-      // Un altre upsert concurrent pot haver inserit aquest mateix preferit.
+      // Another concurrent upsert may have inserted this same favorite.
       const key = err.keyPattern;
       if (err.code !== 11000 || key?.userId !== 1 || key?.type !== 1 || key?.eventId !== 1) {
         throw err;
@@ -53,7 +53,7 @@ export async function removeFavorite(req, res, next) {
   }
 }
 
-// Interaccions de `userId` (per defecte, l'usuari autenticat), de la més recent a la més antiga.
+// Interactions of `userId` (by default, the authenticated user), from most recent to oldest.
 async function listInteractions(req, res, next, type, serialize, userId = req.user._id) {
   try {
     const interactions = await Interaction.find({ userId, type })
@@ -79,8 +79,8 @@ export function listFavorites(req, res, next) {
   }
 }
 
-// GET /users/{id}/favorites (#371): preferits d'un altre usuari, amb el mateix format que /users/me/favorites
-// però sense `notificacionsActives` (les alertes són privades) ni `isFavorite` (que és de qui consulta).
+// GET /users/{id}/favorites (#371): another user's favorites, with the same format as /users/me/favorites
+// but without `notificacionsActives` (alerts are private) or `isFavorite` (which belongs to the requester).
 export async function listUserFavorites(req, res, next) {
   try {
     const { id } = req.params;

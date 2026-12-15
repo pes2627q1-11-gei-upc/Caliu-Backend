@@ -14,9 +14,9 @@ import Session from '../../src/models/Session.js';
 import User from '../../src/models/User.js';
 import XatEsdeveniment from '../../src/models/XatEsdeveniment.js';
 
-// #258: tests d'API dels missatges del xat amb MongoDB real (permisos, validació i paginació), de punta a punta:
-// registre, «Hi aniré» (PUT /going), accés a la sala, enviament per REST i WebSocket i historial.
-// Opt-in: npm run test:messages:integration amb TEST_MONGO_URI apuntant a una base de dades efímera local.
+// #258: chat message API tests with real MongoDB (permissions, validation and pagination), end to end:
+// sign-up, «Hi aniré» (PUT /going), room access, sending via REST and WebSocket and history.
+// Opt-in: npm run test:messages:integration with TEST_MONGO_URI pointing to a local ephemeral database.
 const uri = process.env.TEST_MONGO_URI;
 const target = uri ? new URL(uri) : null;
 if (target?.protocol !== 'mongodb:' || !['localhost', '127.0.0.1'].includes(target.hostname)
@@ -25,7 +25,7 @@ if (target?.protocol !== 'mongodb:' || !['localhost', '127.0.0.1'].includes(targ
 }
 
 const savedEnv = { secret: process.env.JWT_SECRET, ttl: process.env.JWT_TTL_SECONDS, terms: process.env.TERMS_VERSION };
-const TERMS = 'messages-test-v1'; // el registre exigeix acceptar la versió vigent dels termes (#296)
+const TERMS = 'messages-test-v1'; // sign-up requires accepting the current version of the terms (#296)
 const PASSWORD = 'Contrasenya-test-42';
 let server;
 let realtime;
@@ -43,7 +43,7 @@ const chat = (user, id = event._id) => as(request(app).get(`/events/${id}/chat`)
 const send = (user, text, id = event._id) => as(request(app).post(`/events/${id}/messages`), user).send({ text });
 const history = (user, query = {}) => as(request(app).get(`/events/${event._id}/messages`).query(query), user);
 
-// Client WebSocket que guarda el que rep.
+// WebSocket client that stores what it receives.
 async function connect(user) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Authorization: `Bearer ${user.token}` } });
   ws.inbox = [];

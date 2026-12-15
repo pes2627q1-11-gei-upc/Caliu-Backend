@@ -2,7 +2,7 @@ name: Traducció diària d'esdeveniments
 
 on:
   schedule:
-    # Sync d'Atlas a les 04:00 UTC. Ajustar si el sync necessita més de 30 minuts.
+    # Atlas sync at 04:00 UTC. Adjust if the sync needs more than 30 minutes.
     - cron: '30 4 * * *'
   workflow_dispatch:
     inputs:
@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   translate:
-    # Activació explícita després de configurar secrets i quota. Mai s'executa a les PR.
+    # Explicit activation after configuring secrets and quota. It never runs on PRs.
     if: vars.EVENT_TRANSLATIONS_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120

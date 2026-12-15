@@ -4,11 +4,11 @@ import Event from '../../src/models/Event.js';
 import { initializeEventIndexes } from '../../src/config/eventIndexes.js';
 import { loadTrigger } from '../atlasLoader.js';
 
-// #284: l'upsert per codi oficial del trigger d'Atlas amb la semàntica real de MongoDB (driver, índex únic,
-// execucions simultànies). S'executa a part, amb una instància efímera:
+// #284: the Atlas trigger upsert by official code with real MongoDB semantics (driver, unique index,
+// simultaneous runs). It runs separately, with an ephemeral instance:
 //   TEST_MONGO_URI=mongodb://127.0.0.1:27017/caliu_events_integration_test \
 //     npm test -- --runInBand --testRegex='eventUpsert.integration.js$'
-// Opt-in explícit i destí restringit: mai es reutilitza MONGO_URI ni es llegeix .env.
+// Explicit opt-in and restricted target: MONGO_URI is never reused and .env is never read.
 const uri = process.env.TEST_MONGO_URI;
 if (!uri) throw new Error('Cal TEST_MONGO_URI amb una instància MongoDB efímera de test');
 const destination = new URL(uri);
@@ -23,7 +23,7 @@ const item = (n, extra = {}) => ({
   data_inici: '2099-12-10T00:00:00.000', data_fi: '2099-12-10T00:00:00.000', ...extra,
 });
 
-// El context d'Atlas apunta a la BD de test; l'API de la Generalitat retorna `pages`.
+// The Atlas context points to the test DB; the Generalitat API returns `pages`.
 function trigger(pages) {
   const queue = [...pages];
   const { db } = mongoose.connection;
@@ -62,7 +62,7 @@ describe('#284 upsert per codi oficial amb MongoDB real', () => {
     expect(await trigger([page]).run()).toMatchObject({ nous_inserits: 50 });
     const firstIds = (await Event.find().sort({ code: 1 }).lean()).map((d) => String(d._id));
 
-    // Una execució manual el mateix dia (force), amb un títol canviat.
+    // A manual run on the same day (force), with a changed title.
     page[0] = item(1, { denominaci: 'Concert de Nadal' });
     expect(await trigger([page]).run({ force: true })).toMatchObject({ nous_inserits: 0 });
 

@@ -31,7 +31,7 @@ class MessagesRequest(BaseModel):
 
     message: str
     history: list[ChatHistoryMessage] = Field(default_factory=list, max_length=10)
-    # Idioma de l'app (#147): només s'usa quan el missatge no permet detectar-ne cap.
+    # App language (#147): only used when no language can be detected from the message.
     locale: Literal["ca", "es", "en"] | None = None
 
 
@@ -65,8 +65,8 @@ def chat_messages(body: MessagesRequest):
     try:
         history = [item.model_dump() for item in body.history]
         language = detect_conversation_language(message, history, default=body.locale)
-        # Es guarden els filtres que extreu answer_chat per retornar-los a l'app (#138) sense tornar a
-        # cridar Gemini. Si l'extracció falla, answer_chat continua sense filtres i aquí queda buit.
+        # The filters extracted by answer_chat are kept to return them to the app (#138) without calling
+        # Gemini again. If the extraction fails, answer_chat continues without filters and this stays empty.
         interpreted: list[EventFilters] = []
 
         def capture_filters(text: str, now=None) -> EventFilters:
@@ -87,10 +87,10 @@ def chat_messages(body: MessagesRequest):
             status_code=503,
             content={"error": "El servei d'esdeveniments no està disponible", "code": "EVENTS_UNAVAILABLE"},
         )
-    # {"type": "text" | "plan" | "fallback", "reply", "events", "plan"?, "filters", "language"}: "events" són
-    # les targetes clicables (#54), "plan" és el que mostra el widget d'itinerari (#140), "fallback" és la
-    # resposta alternativa quan Gemini no ha respost (#142) i "filters" el que s'ha interpretat del missatge
-    # perquè l'app ho mostri (#138), o null si no s'ha interpretat cap filtre.
+    # {"type": "text" | "plan" | "fallback", "reply", "events", "plan"?, "filters", "language"}: "events" are
+    # the clickable cards (#54), "plan" is what the itinerary widget shows (#140), "fallback" is the
+    # alternative answer when Gemini has not responded (#142) and "filters" what was interpreted from the message
+    # for the app to show (#138), or null if no filter was interpreted.
     filters = interpreted[-1] if interpreted else None
     return {
         **answer,

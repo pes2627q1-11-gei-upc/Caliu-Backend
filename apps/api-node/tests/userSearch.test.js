@@ -6,9 +6,9 @@ import User, { USERNAME_COLLATION } from '../src/models/User.js';
 import { parseUserSearch } from '../src/domain/userSearch.js';
 import app from '../src/app.js';
 
-// #356: tests d'API de GET /users/search (#355). Només dades sintètiques i models simulats: cap MongoDB.
-// El User.find simulat aplica de debò el filtre, l'ordre i la paginació, i retorna els documents sencers
-// (amb correu i hash) per comprovar que el controlador només n'exposa el DTO públic.
+// #356: API tests of GET /users/search (#355). Only synthetic data and mocked models: no MongoDB.
+// The mocked User.find really applies the filter, the order and the pagination, and returns the whole documents
+// (with email and hash) to check that the controller only exposes the public DTO.
 const SECRET = 'caliu-test-only-secret-with-at-least-32-bytes';
 const ME = '64b7f0c2a1b2c3d4e5f60700';
 const JTI = 'c'.repeat(64);
@@ -51,7 +51,7 @@ function fakeFind(filter) {
 beforeEach(() => {
   process.env.JWT_SECRET = SECRET;
   process.env.JWT_TTL_SECONDS = '3600';
-  // L'usuari autenticat es diu "Anna": coincideix amb "anna" però no ha de sortir mai als resultats.
+  // The authenticated user is called "Anna": it matches "anna" but must never appear in the results.
   users = NAMES.map((username, index) => ({
     _id: index === 0 ? ME : `64b7f0c2a1b2c3d4e5f607${String(index).padStart(2, '0')}`,
     username, email: `privat${index}@example.cat`, passwordHash: 'private-hash', sessionVersion: 0,
@@ -231,7 +231,7 @@ describe('#356 cerca d’usuaris: autenticació i errors', () => {
 
 describe('#356 parseUserSearch', () => {
   it('normalitza a NFC i construeix un patró literal sense distingir majúscules', () => {
-    const parsed = parseUserSearch({ q: 'Àn' }); // "À" descompost
+    const parsed = parseUserSearch({ q: 'Àn' }); // decomposed "À"
     expect(parsed).toMatchObject({ page: 1, limit: 20, skip: 0 });
     expect(parsed.pattern.flags).toBe('i');
     expect(parsed.pattern.test('Àngel')).toBe(true);

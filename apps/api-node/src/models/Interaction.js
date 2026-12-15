@@ -12,7 +12,7 @@ const interactionSchema = new Schema(
   { timestamps: true },
 );
 
-// Un usuari pot guardar un esdeveniment i haver-hi assistit, una vegada per tipus.
+// A user can save an event and have attended it, once per type.
 interactionSchema.index({ userId: 1, type: 1, eventId: 1 }, { unique: true });
 
 export default mongoose.model('Interaction', interactionSchema, 'interactions');

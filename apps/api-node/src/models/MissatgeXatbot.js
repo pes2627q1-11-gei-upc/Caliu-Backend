@@ -5,8 +5,8 @@ const missatgeXatbotSchema = new mongoose.Schema(
     sessionId: { type: mongoose.Schema.Types.ObjectId, required: true, ref: 'SessioXatbot' },
     role: { type: String, required: true, enum: ['user', 'assistant'] },
     content: { type: String, required: true, trim: true, maxlength: 10000 },
-    // Només a les respostes de l'assistent (#390), perquè l'historial les mostri com al POST. Els missatges
-    // antics no en tenen: es retornen com a text sense esdeveniments ni filtres (vegeu domain/chatHistory.js).
+    // Only in assistant answers (#390), so the history shows them like the POST. Old
+    // messages do not have it: they are returned as text without events or filters (see domain/chatHistory.js).
     type: { type: String, enum: ['text', 'plan'] },
     eventIds: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Event' }], default: undefined },
     filters: { type: mongoose.Schema.Types.Mixed },

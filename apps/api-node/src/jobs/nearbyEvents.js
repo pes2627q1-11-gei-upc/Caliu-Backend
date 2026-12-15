@@ -11,20 +11,21 @@ import { accountWrite, isAccountDeleting } from '../services/accountWrites.js';
 import { sendPush } from '../services/pushNotifications.js';
 import { scheduleIntervalJob } from './dailySchedule.js';
 
-// Tasca programada dels esdeveniments propers (#401, HU 20). Cada NEARBY_INTERVAL_MS, dins de la franja NEARBY_HOURS,
-// busca per a cada usuari amb ubicació aproximada (PUT /users/me/location) els esdeveniments nous dins del seu radi
-// d'activitat (proximitatKm, #123) i li envia com a molt un avís agrupat al dia. No hi surten els esdeveniments que
-// ja coneix («Hi aniré», preferits, assistits) ni els d'avisos anteriors. Respecta `nearbyEvents`.
+// Scheduled task for nearby events (#401, HU 20). Every NEARBY_INTERVAL_MS, within the NEARBY_HOURS window,
+// it looks, for each user with an approximate location (PUT /users/me/location), for new events within their activity
+// radius (proximitatKm, #123) and sends them at most one grouped notification per day. Events they
+// already know («Hi aniré», favorites, attended) and those of previous notifications are left out. Respects
+// `nearbyEvents`.
 export const NEARBY_INTERVAL_MS = 60 * 60 * 1000;
-// Esdeveniments que es llegeixen per usuari: prou per anomenar-ne MAX_LISTED_EVENTS i comptar la resta.
+// Events read per user: enough to name MAX_LISTED_EVENTS of them and count the rest.
 const MAX_SCANNED_EVENTS = 50;
 
 const EMPTY = Object.freeze({ users: 0, notified: 0, delivered: 0, rejected: 0, skipped: 0, errors: 0 });
 const sendNearbyPush = (ids, payload) => sendPush('nearbyEvents', ids, payload);
 const pushConfigured = async () => Boolean(await getFirebaseMessaging());
 
-// Esdeveniments nous a prop que l'usuari encara no coneix, del més proper en el temps al més llunyà, i quants n'hi
-// ha en total (només es compten a part si n'hi ha més dels que es llegeixen).
+// New nearby events the user does not know yet, from soonest to latest, and how many there
+// are in total (only counted separately if there are more than those read).
 async function newEventsNear(user, now) {
   const [known, noticed] = await Promise.all([
     Interaction.distinct('eventId', { userId: user._id }),
@@ -40,8 +41,8 @@ async function newEventsNear(user, now) {
   return { events, total };
 }
 
-// L'usuari encara vol l'avís amb la ubicació amb què s'han buscat els esdeveniments: mentre es consultaven, pot
-// haver-la esborrat (DELETE /users/me/location), canviat o desactivat `nearbyEvents`.
+// The user still wants the notification with the location used to look up the events: while they were being queried,
+// they may have deleted it (DELETE /users/me/location), changed it or disabled `nearbyEvents`.
 function isStillNear(user, now) {
   return User.exists({
     _id: user._id,
@@ -51,8 +52,8 @@ function isStillNear(user, now) {
   });
 }
 
-// Reserva l'avís del dia i els esdeveniments anomenats. false si aquest dia ja n'ha rebut un o si la ubicació ja no
-// és la mateixa: llavors no es reserva ni s'envia res (amb una ubicació nova, ho farà la propera execució).
+// Reserves the day's notification and the named events. false if the user already got one that day or if the location
+// is no longer the same: then nothing is reserved or sent (with a new location, the next run will do it).
 async function claim(user, day, listed, now) {
   const userId = String(user._id);
   return accountWrite([userId], async () => {
@@ -71,12 +72,12 @@ async function claim(user, day, listed, now) {
 }
 
 /**
- * Envia els avisos d'esdeveniments propers pendents a `now`. Retorna el recompte per al log:
- *   users: usuaris amb ubicació revisats; notified: avisos reservats (i enviats); delivered / rejected: dispositius
- *   que FCM ha acceptat / rebutjat; skipped: avisos sense cap dispositiu; errors: usuaris amb un error.
- * Fora de NEARBY_HOURS no fa res (`outsideHours: true`), i sense Firebase configurat tampoc (`disabled: true`): si
- * reservés, una còpia local sense Firebase es quedaria els avisos del dia.
- * `send` i `pushEnabled` són injectables per als tests.
+ * Sends the pending nearby event notifications at `now`. Returns the count for the log:
+ *   users: users with a location checked; notified: notifications reserved (and sent); delivered / rejected: devices
+ *   accepted / rejected by FCM; skipped: notifications without any device; errors: users with an error.
+ * Outside NEARBY_HOURS it does nothing (`outsideHours: true`), nor without Firebase configured (`disabled: true`): if
+ * it reserved, a local copy without Firebase would keep the day's notifications.
+ * `send` and `pushEnabled` are injectable for tests.
  */
 export async function sendNearbyEvents(now = new Date(), { send = sendNearbyPush, pushEnabled = pushConfigured } = {}) {
   if (!isNearbyHour(now)) return { ...EMPTY, outsideHours: true };
@@ -105,7 +106,7 @@ export async function sendNearbyEvents(now = new Date(), { send = sendNearbyPush
         result.rejected += sent?.failed ?? 0;
       }
     } catch (err) {
-      // Ja pot estar reservat: no es torna a enviar aquest dia (millor perdre'n un que duplicar-lo).
+      // It may already be reserved: it is not sent again this day (better to lose one than to duplicate it).
       result.errors += 1;
       console.error('No s’ha pogut enviar un avís d’esdeveniments propers', err?.name ?? 'Error');
     }
@@ -113,7 +114,7 @@ export async function sendNearbyEvents(now = new Date(), { send = sendNearbyPush
   return result;
 }
 
-// Línia del log, només quan s'ha avisat algú o hi ha hagut errors.
+// Log line, only when someone has been notified or there have been errors.
 export function describeNearbyEvents({ users, notified, delivered, rejected, skipped, errors }) {
   if (!notified && !errors) return null;
   return `Esdeveniments propers — usuaris revisats: ${users}, avisos: ${notified}, `
@@ -122,7 +123,7 @@ export function describeNearbyEvents({ users, notified, delivered, rejected, ski
 }
 
 /**
- * Programa la tasca: una execució immediata i després cada NEARBY_INTERVAL_MS. Retorna `stop()` i `firstRun`.
+ * Schedules the task: an immediate run and then every NEARBY_INTERVAL_MS. Returns `stop()` and `firstRun`.
  */
 export function scheduleNearbyEvents({ run = sendNearbyEvents, clock = () => new Date(), intervalMs = NEARBY_INTERVAL_MS } = {}) {
   return scheduleIntervalJob({

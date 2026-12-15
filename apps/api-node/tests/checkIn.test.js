@@ -8,8 +8,8 @@ import Session from '../src/models/Session.js';
 import User from '../src/models/User.js';
 import app from '../src/app.js';
 
-// #244: POST /events/{id}/check-in. Aquí es prova l'endpoint amb un check-in vàlid (dins del radi i de la
-// franja). Els casos dins/fora del radi i de l'horari són a la #245. Models simulats, cap MongoDB.
+// #244: POST /events/{id}/check-in. Here the endpoint is tested with a valid check-in (within the radius and the
+// time window). The inside/outside radius and schedule cases are in #245. Mocked models, no MongoDB.
 const TEST_ENV = { JWT_SECRET: 'caliu-check-in-test-secret-of-32-bytes!!', JWT_TTL_SECONDS: '3600' };
 const savedEnv = Object.fromEntries(Object.keys(TEST_ENV).map((name) => [name, process.env[name]]));
 
@@ -48,7 +48,7 @@ beforeEach(() => {
   jest.spyOn(User, 'findById').mockReturnValue({ lean: async () => ({ _id: USER_ID, sessionVersion: 0 }) });
   jest.spyOn(Session, 'exists').mockResolvedValue({ _id: 'session' });
   jest.spyOn(Event, 'findById').mockImplementation(() => ({ lean: async () => event }));
-  // Upsert simulat: crea l'assistència el primer cop i la retorna sense canvis després.
+  // Mocked upsert: creates the attendance the first time and returns it unchanged afterwards.
   jest.spyOn(Interaction, 'findOneAndUpdate').mockImplementation(async (filter, update) => {
     const updatedExisting = attendance !== null;
     attendance ??= { ...filter, ...update.$setOnInsert };
@@ -143,8 +143,8 @@ describe('#244 POST /events/{id}/check-in', () => {
   });
 });
 
-// #245: validació de l'assistència a través de l'endpoint (dins/fora del radi i de l'horari). Els límits
-// exactes i la fórmula de la distància es proven a tests/checkInValidation.test.js.
+// #245: attendance validation through the endpoint (inside/outside the radius and the schedule). The exact
+// limits and the distance formula are tested in tests/checkInValidation.test.js.
 describe('#245 POST /events/{id}/check-in: dins i fora del radi i de l’horari', () => {
   const METERS_PER_DEGREE = (Math.PI / 180) * 6_371_008.8;
   const north = (meters) => ({ lat: VENUE.lat + meters / METERS_PER_DEGREE, lng: VENUE.lng });
@@ -187,11 +187,11 @@ describe('#245 POST /events/{id}/check-in: dins i fora del radi i de l’horari'
     }
   });
 
-  // #397: sense una fi vàlida, s'admet fins al final del dia en què comença. Rellotge fix (només la data: els
-  // temporitzadors continuen sent reals perquè supertest funcioni) a les 21:00 de Barcelona d'un acte que ha
-  // començat a les 19:00: abans de la correcció, la franja s'hauria tancat a les 19:30.
+  // #397: without a valid end, it is allowed until the end of the day it starts. Fixed clock (date only: the
+  // timers are still real so supertest works) at 21:00 Barcelona time for an event that
+  // started at 19:00: before the fix, the window would have closed at 19:30.
   describe('#397 a mig esdeveniment sense una fi vàlida', () => {
-    const START = new Date('2026-12-05T18:00:00Z'); // 19:00 a Barcelona
+    const START = new Date('2026-12-05T18:00:00Z'); // 19:00 in Barcelona
     beforeEach(() => jest.useFakeTimers({ now: new Date('2026-12-05T20:00:00Z'), advanceTimers: true }));
     afterEach(() => jest.useRealTimers());
 

@@ -6,20 +6,20 @@ import { queueChatNotification } from '../services/chatNotifications.js';
 import { RATE_LIMITED_MESSAGE, consumeEventMessageQuota } from '../middlewares/chatRateLimit.js';
 import { logRealtimeError as logError } from './logRealtimeError.js';
 
-// Difusió dels missatges nous i dels esborrats als membres connectats d'una sala (#263, #267, èpica #19).
+// Broadcast of new and deleted messages to the connected members of a room (#263, #267, epic #19).
 //
-// Sala = esdeveniment. Membres = qui ha marcat «Hi aniré» o hi ha fet check-in (#253, vegeu domain/eventMessage.js).
-// La pertinença es consulta a MongoDB a cada missatge: qui desmarca «Hi aniré» deixa de rebre'n.
+// Room = event. Members = those who have marked «Hi aniré» or have checked in (#253, see domain/eventMessage.js).
+// Membership is checked in MongoDB on every message: whoever unmarks «Hi aniré» stops receiving them.
 //
-// Protocol (un cop autenticat, vegeu realtime.js):
-//   client → servidor  {"type":"message","eventId":"<id>","text":"...","clientId":"<opcional>"}
-//   servidor → membres {"type":"message","message":{id,eventId,sender:{id,username,avatarUrl},text,createdAt,deletedAt}}
-//   servidor → emissor {"type":"message_ack","clientId","messageId"}   (només si ha enviat clientId)
-//   servidor → emissor {"type":"error","code","error","clientId"?}     (el socket continua obert)
-//   servidor → membres {"type":"message_deleted","eventId","messageId","deletedAt"}   (l'autor l'ha esborrat
-//                      amb DELETE /events/{id}/messages/{messageId}, #267: l'app el mostra com a «Missatge eliminat»)
-// Cada missatge es desa a MongoDB (MissatgeEsdeveniment, #256) abans de difondre'l. També es poden enviar
-// per REST (POST /events/{id}/messages), que fa servir `broadcastToRoom` per difondre'ls.
+// Protocol (once authenticated, see realtime.js):
+//   client → server    {"type":"message","eventId":"<id>","text":"...","clientId":"<optional>"}
+//   server → members   {"type":"message","message":{id,eventId,sender:{id,username,avatarUrl},text,createdAt,deletedAt}}
+//   server → sender    {"type":"message_ack","clientId","messageId"}   (only if it sent clientId)
+//   server → sender    {"type":"error","code","error","clientId"?}     (the socket stays open)
+//   server → members   {"type":"message_deleted","eventId","messageId","deletedAt"}   (the author deleted it
+//                      with DELETE /events/{id}/messages/{messageId}, #267: the app shows it as «Missatge eliminat»)
+// Each message is saved to MongoDB (MissatgeEsdeveniment, #256) before broadcasting it. They can also be sent
+// via REST (POST /events/{id}/messages), which uses `broadcastToRoom` to broadcast them.
 export { MAX_TEXT_LENGTH, isRoomMember };
 const MAX_CLIENT_ID_LENGTH = 64;
 
@@ -58,7 +58,7 @@ function parseClientMessage(data, isBinary) {
   return message;
 }
 
-// clientId és opcional i només serveix perquè el client relacioni la confirmació o l'error amb el seu enviament.
+// clientId is optional and only lets the client match the ack or the error with its send.
 function readClientId(message) {
   const { clientId } = message;
   return typeof clientId === 'string' && clientId.length > 0 && clientId.length <= MAX_CLIENT_ID_LENGTH
@@ -74,8 +74,8 @@ function validateChatMessage(message) {
 }
 
 /**
- * Gestió de sales sobre el registre de connexions de realtime.js.
- * `broadcastToRoom` envia `payload` a tots els sockets oberts dels membres de la sala i retorna quants n'ha enviat.
+ * Room management over the connection registry of realtime.js.
+ * `broadcastToRoom` sends `payload` to all open sockets of the room members and returns how many it sent.
  */
 export function createChatRooms(registry) {
   async function broadcastToRoom(eventId, payload) {
@@ -91,12 +91,12 @@ export function createChatRooms(registry) {
 
   async function publishMessage(ws, message) {
     const { eventId, text } = validateChatMessage(message);
-    // El mateix límit que POST /events/{id}/messages, amb el mateix comptador.
+    // The same limit as POST /events/{id}/messages, with the same counter.
     if (!await consumeEventMessageQuota(ws.userId)) throw new ChatError('RATE_LIMITED');
     if (!await isRoomMember(ws.userId, eventId)) throw new ChatError('NOT_A_MEMBER');
     const chatMessage = await saveEventMessage(eventId, ws.profile, text);
     await broadcastToRoom(eventId, { type: 'message', message: chatMessage });
-    // Avís push als altres membres (#401), sense retardar la confirmació.
+    // Push notification to the other members (#401), without delaying the ack.
     queueChatNotification(eventId, chatMessage);
     return chatMessage;
   }
@@ -106,7 +106,7 @@ export function createChatRooms(registry) {
     try {
       const message = parseClientMessage(data, isBinary);
       clientId = readClientId(message);
-      if (message.type === 'auth') return; // un reintent d'auth del client ja autenticat no és un error
+      if (message.type === 'auth') return; // an auth retry from an already authenticated client is not an error
       if (message.type !== 'message') throw new ChatError('UNKNOWN_TYPE');
       const published = await accountWrite([ws.userId], () => publishMessage(ws, message));
       if (clientId) send(ws, { type: 'message_ack', clientId, messageId: published.id });
@@ -117,8 +117,8 @@ export function createChatRooms(registry) {
     }
   }
 
-  // Els missatges d'un mateix socket es processen en ordre: la consulta de pertinença és asíncrona i,
-  // sense la cua, un missatge posterior podria difondre's abans que l'anterior.
+  // Messages from the same socket are processed in order: the membership query is asynchronous and,
+  // without the queue, a later message could be broadcast before the previous one.
   function handleClientMessage(ws, data, isBinary) {
     ws.chatQueue = (ws.chatQueue ?? Promise.resolve()).then(() => handle(ws, data, isBinary));
     return ws.chatQueue;

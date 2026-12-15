@@ -8,17 +8,18 @@ import User from '../models/User.js';
 import { accountWrite, isAccountDeleting } from './accountWrites.js';
 import { sendPush } from './pushNotifications.js';
 
-// Avís push dels missatges nous del xat d'un esdeveniment (#401, HU 20). En rep un cada membre de la sala (vegeu
-// domain/eventMessage.js) excepte l'autor, si no ha desactivat `chatMessages` a /users/me/settings i no n'ha rebut
-// cap altre del mateix xat en els últims CHAT_NOTIFICATION_COOLDOWN_MS.
+// Push notification of new messages in an event chat (#401, HU 20). Every room member gets one (see
+// domain/eventMessage.js) except the author, if they have not disabled `chatMessages` in /users/me/settings and have
+// not received any other from the same chat in the last CHAT_NOTIFICATION_COOLDOWN_MS.
 
 const sendChatPush = (ids, payload) => sendPush('chatMessages', ids, payload);
 const pushConfigured = async () => Boolean(await getFirebaseMessaging());
-// Només el tipus d'error: el missatge podria incloure dades dels usuaris o del xat.
+// Only the error type: the message could include user or chat data.
 const logFailure = (err) => console.error('No s’ha pogut avisar d’un missatge del xat', err?.name ?? 'Error');
 
-// Reserva l'avís de cada persona: només si no n'ha rebut cap del xat en l'interval. Si en té un de recent, el
-// filtre no hi coincideix, l'upsert intenta crear-ne un altre i l'índex únic ho impedeix (E11000).
+// Reserves each person's notification: only if they have not received any from the chat within the interval. If they
+// have a recent one, the filter does not match it, the upsert tries to create another and the unique index prevents it
+// (E11000).
 async function claimRecipients(userIds, eventId, now) {
   const since = new Date(now.getTime() - CHAT_NOTIFICATION_COOLDOWN_MS);
   const claims = await accountWrite(userIds, () => Promise.all(userIds.map(async (userId) => {
@@ -38,11 +39,11 @@ async function claimRecipients(userIds, eventId, now) {
 }
 
 /**
- * Avisa del missatge `message` (format de l'API) als altres membres de la sala de `eventId`. No llança mai: el
- * missatge ja està desat i difós, i un error aquí només es registra. Retorna el recompte per als tests:
- *   recipients: persones reservades; sent / failed: dispositius acceptats / rebutjats per FCM; skipped: persones
- *   sense dispositiu. Sense Firebase configurat no fa res (`disabled: true`), com el recordatori «Hi aniré».
- * `send`, `pushEnabled` i `now` són injectables per als tests.
+ * Notifies the `message` (API format) to the other members of the `eventId` room. It never throws: the
+ * message is already saved and broadcast, and an error here is only logged. Returns the count for tests:
+ *   recipients: reserved people; sent / failed: devices accepted / rejected by FCM; skipped: people
+ *   without a device. Without Firebase configured it does nothing (`disabled: true`), like the «Hi aniré» reminder.
+ * `send`, `pushEnabled` and `now` are injectable for tests.
  */
 export async function notifyChatMessage(eventId, message, { now = new Date(), send = sendChatPush, pushEnabled = pushConfigured } = {}) {
   const result = { recipients: 0, sent: 0, failed: 0, skipped: 0 };
@@ -60,7 +61,7 @@ export async function notifyChatMessage(eventId, message, { now = new Date(), se
     result.recipients = claimed.length;
     if (!claimed.length) return result;
 
-    // Un enviament per idioma, perquè cadascú vegi el títol de l'esdeveniment en la seva llengua.
+    // One delivery per language, so everyone sees the event title in their language.
     const event = await Event.findById(eventId).select('title sourceLanguage translations').lean();
     const groups = new Map();
     for (const userId of claimed) {
@@ -86,8 +87,8 @@ export async function notifyChatMessage(eventId, message, { now = new Date(), se
   }
 }
 
-// Per a qui publica el missatge (REST i WebSocket): envia l'avís sense esperar-lo, perquè l'enviament a FCM no
-// retardi la resposta. notifyChatMessage ja no llança; el `.catch` només és una salvaguarda.
+// For whoever posts the message (REST and WebSocket): sends the notification without awaiting it, so the FCM delivery
+// does not delay the response. notifyChatMessage no longer throws; the `.catch` is only a safeguard.
 export function queueChatNotification(eventId, message) {
   notifyChatMessage(eventId, message).catch(logFailure);
 }

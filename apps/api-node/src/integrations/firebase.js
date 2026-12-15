@@ -1,16 +1,16 @@
-// Firebase Admin per enviar notificacions push amb FCM (#270, HU 20).
+// Firebase Admin to send push notifications with FCM (#270, HU 20).
 //
-// Les credencials del compte de servei arriben per FIREBASE_SERVICE_ACCOUNT, mai pel repositori: el JSON que
-// descarrega la consola de Firebase, tal qual o en base64 (més còmode en una sola línia a Render). Sense aquesta
-// variable l'API funciona igual i les notificacions no s'envien. `firebase-admin` és una llibreria gran: només es
-// carrega si Firebase està configurat.
+// The service account credentials come from FIREBASE_SERVICE_ACCOUNT, never from the repository: the JSON that
+// the Firebase console downloads, as is or in base64 (more convenient on a single line in Render). Without this
+// variable the API works the same and notifications are not sent. `firebase-admin` is a large library: it is only
+// loaded if Firebase is configured.
 const REQUIRED_FIELDS = ['project_id', 'client_email', 'private_key'];
 
 export class FirebaseConfigError extends Error {
   name = 'FirebaseConfigError';
 }
 
-// Retorna el compte de servei o null si no està configurat. Llença FirebaseConfigError si el valor no és vàlid.
+// Returns the service account or null if it is not configured. Throws FirebaseConfigError if the value is not valid.
 export function parseServiceAccount(raw = process.env.FIREBASE_SERVICE_ACCOUNT) {
   if (typeof raw !== 'string' || !raw.trim()) return null;
   const text = raw.trim().startsWith('{') ? raw.trim() : Buffer.from(raw.trim(), 'base64').toString('utf8');
@@ -28,7 +28,7 @@ export function parseServiceAccount(raw = process.env.FIREBASE_SERVICE_ACCOUNT) 
 
 let messaging;
 
-// Client de Firebase Cloud Messaging, inicialitzat un sol cop. null si Firebase no està configurat.
+// Firebase Cloud Messaging client, initialized only once. null if Firebase is not configured.
 export async function getFirebaseMessaging() {
   messaging ??= (async () => {
     const account = parseServiceAccount();
@@ -41,7 +41,7 @@ export async function getFirebaseMessaging() {
   return messaging;
 }
 
-// Només per als tests: oblida el client per tornar a llegir la configuració.
+// Tests only: forgets the client to read the configuration again.
 export function resetFirebaseMessaging() {
   messaging = undefined;
 }

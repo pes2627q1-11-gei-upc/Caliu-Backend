@@ -9,22 +9,22 @@ from google.genai.errors import APIError
 
 from app.chatbot.config import DEFAULT_MODEL, gemini_retries, gemini_timeout_ms, get_gemini_api_key
 
-# Errors temporals de Gemini que val la pena reintentar (#142): saturació, temps esgotat i errors de connexió
-# (httpx.TransportError inclou ConnectError, ReadError i els temps esgotats).
-# El 429 (quota esgotada) no es reintenta (#361): la quota per minut o per dia no es recupera en mig segon, i
-# cada reintent gasta temps i una altra petició de la quota.
+# Transient Gemini errors worth retrying (#142): saturation, timeout and connection errors
+# (httpx.TransportError includes ConnectError, ReadError and timeouts).
+# The 429 (quota exhausted) is not retried (#361): the per-minute or per-day quota does not recover in half a
+# second, and each retry costs time and another request of the quota.
 RETRYABLE_STATUS = {408, 500, 502, 503, 504}
 QUOTA_STATUS = 429
 RETRY_DELAY_S = 0.5
 logger = logging.getLogger(__name__)
 
 
-# Gemini no ha respost després dels reintents: el xat ha de donar una resposta alternativa.
+# Gemini has not responded after the retries: the chat must give an alternative answer.
 class GeminiUnavailableError(RuntimeError):
     pass
 
 
-# Quota de Gemini esgotada (429): es dona la resposta alternativa de seguida, sense reintentar (#361).
+# Gemini quota exhausted (429): the alternative answer is given right away, without retrying (#361).
 class GeminiQuotaError(GeminiUnavailableError):
     pass
 
@@ -33,8 +33,8 @@ def is_quota_error(exc: Exception) -> bool:
     return isinstance(exc, APIError) and getattr(exc, "code", None) == QUOTA_STATUS
 
 
-# Nivell de «pensament» dels models Gemini 3 (#361): el mínim als Flash i Flash-Lite, que el permeten, i LOW als
-# altres (els Pro no admeten MINIMAL). Els models anteriors no tenen thinking_level: hi responen amb un 400.
+# «Thinking» level of the Gemini 3 models (#361): the minimum on Flash and Flash-Lite, which allow it, and LOW on the
+# others (Pro models do not accept MINIMAL). Older models have no thinking_level: they respond to it with a 400.
 def thinking_config(model: str) -> types.ThinkingConfig | None:
     name = model.removeprefix("models/")
     if not name.startswith("gemini-3"):
@@ -42,8 +42,8 @@ def thinking_config(model: str) -> types.ThinkingConfig | None:
     return types.ThinkingConfig(thinking_level="MINIMAL" if "flash" in name else "LOW")
 
 
-# Gemini ha respost però sense text útil (truncat o buit): també es dona la resposta alternativa.
-# És diferent d'un error de configuració (p. ex. sense GEMINI_API_KEY), que ha de donar un 503.
+# Gemini has responded but without useful text (truncated or empty): the alternative answer is given too.
+# It is different from a configuration error (e.g. without GEMINI_API_KEY), which must give a 503.
 class GeminiResponseError(RuntimeError):
     pass
 

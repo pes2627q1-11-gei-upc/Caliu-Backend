@@ -3,9 +3,9 @@ import { CHAT_NOTIFICATION_COOLDOWN_MS } from '../domain/chatNotification.js';
 
 const { Schema } = mongoose;
 
-// Últim avís push d'un xat d'esdeveniment que ha rebut cada persona (#401). L'índex únic (usuari, esdeveniment)
-// fa que dos missatges alhora no en reservin dos: es reserva abans d'enviar-lo (vegeu services/chatNotifications.js).
-// Passat l'interval ja no serveix per a res i s'esborra sol (TTL).
+// Last push notification of an event chat that each person has received (#401). The unique index (user, event)
+// prevents two simultaneous messages from reserving two: it is reserved before sending it (see
+// services/chatNotifications.js). After the interval it is no longer useful and deletes itself (TTL).
 const chatNotificationSchema = new Schema({
   userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   eventId: { type: Schema.Types.ObjectId, ref: 'Event', required: true },

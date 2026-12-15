@@ -1,10 +1,10 @@
 import EventReminder from '../models/EventReminder.js';
 
-// Índex dels recordatoris enviats (#404). Abans n'hi havia un per persona i acte, amb l'índex únic (userId, eventId);
-// ara n'hi ha un de cada tipus. Els registres antics són del mateix dia (`same_day`), i l'índex antic, que impediria
-// el del dia abans, s'esborra. És idempotent: es pot executar a cada arrencada.
+// Index of sent reminders (#404). Before, there was one per person and event, with the unique index (userId, eventId);
+// now there is one of each type. Old records are same-day ones (`same_day`), and the old index, which would prevent
+// the day-before one, is dropped. It is idempotent: it can run on every startup.
 const OLD_INDEX = 'userId_1_eventId_1';
-// La col·lecció o l'índex ja no hi són (base de dades nova o ja migrada).
+// The collection or the index no longer exists (new or already migrated database).
 const ALREADY_GONE = new Set(['IndexNotFound', 'NamespaceNotFound']);
 
 export async function initializeEventReminderIndexes() {

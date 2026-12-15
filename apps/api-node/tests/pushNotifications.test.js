@@ -7,7 +7,7 @@ import {
 } from '../src/integrations/firebase.js';
 import { FCM_BATCH_SIZE, sendPush } from '../src/services/pushNotifications.js';
 
-// #270: credencials de Firebase i enviament de notificacions push. FCM i MongoDB simulats: no s'envia res.
+// #270: Firebase credentials and push notification delivery. Mocked FCM and MongoDB: nothing is sent.
 const ACCOUNT = { project_id: 'caliu-test', client_email: 'push@caliu-test.iam.gserviceaccount.com', private_key: 'clau-de-prova' };
 const ALICE = '64b7f0c2a1b2c3d4e5f60901';
 const BOB = '64b7f0c2a1b2c3d4e5f60902';
@@ -117,7 +117,7 @@ describe('#270 sendPush', () => {
       failureCount: 2,
       responses: [
         { success: false, error: { code: 'messaging/registration-token-not-registered' } },
-        { success: false, error: { code: 'messaging/internal-error' } }, // temporal: es conserva
+        { success: false, error: { code: 'messaging/internal-error' } }, // transient: it is kept
         { success: true },
       ],
     });

@@ -7,8 +7,8 @@ import { deleteOwnMessage, ensureEventChat, listEventMessages, saveEventMessage,
 import { queueChatNotification } from '../services/chatNotifications.js';
 import { CHAT_ERRORS } from '../sockets/chatRooms.js';
 
-// Comprovació comuna d'accés a la sala: 404 si l'esdeveniment no existeix, 403 si l'usuari no n'és membre
-// (vegeu domain/eventMessage.js). Retorna l'identificador de l'esdeveniment en minúscules.
+// Common room access check: 404 if the event does not exist, 403 if the user is not a member
+// (see domain/eventMessage.js). Returns the event identifier in lowercase.
 async function requireRoomMember(req) {
   const eventId = req.params.id.toLowerCase();
   if (!mongoose.isObjectIdOrHexString(eventId) || !await Event.exists({ _id: eventId })) {
@@ -20,8 +20,8 @@ async function requireRoomMember(req) {
   return eventId;
 }
 
-// Difon pel WebSocket als membres connectats de la sala. El canvi ja està desat: si la difusió falla, es registra
-// i la petició respon igualment amb èxit (els clients el veuran en tornar a carregar l'historial).
+// Broadcasts over the WebSocket to the connected room members. The change is already saved: if broadcasting fails, it
+// is logged and the request still responds successfully (clients will see it when reloading the history).
 async function broadcast(req, eventId, payload) {
   try {
     await req.app.locals.realtime?.broadcastToRoom(eventId, payload);
@@ -30,8 +30,8 @@ async function broadcast(req, eventId, payload) {
   }
 }
 
-// GET /events/{id}/chat (#253, HU 63): accés a la sala de xat de l'esdeveniment, només per a qui ha marcat
-// «Hi aniré» (o hi ha fet check-in). Si l'esdeveniment encara no en té, es crea ara.
+// GET /events/{id}/chat (#253, HU 63): access to the event chat room, only for those who have marked
+// «Hi aniré» (or have checked in). If the event does not have one yet, it is created now.
 export async function getEventChat(req, res, next) {
   try {
     const eventId = await requireRoomMember(req);
@@ -42,9 +42,9 @@ export async function getEventChat(req, res, next) {
   }
 }
 
-// GET /events/{id}/messages (#257, HU 64): historial de la sala per pàgines, en ordre cronològic (del més
-// antic al més nou). Sense `before`, retorna els més recents; amb `before=<nextCursor>`, els anteriors.
-// Només per als membres de la sala, igual que per escriure-hi.
+// GET /events/{id}/messages (#257, HU 64): paginated room history, in chronological order (from
+// oldest to newest). Without `before`, returns the most recent ones; with `before=<nextCursor>`, the earlier ones.
+// Only for room members, as for writing.
 export async function listMessages(req, res, next) {
   try {
     const page = parseMessagePage(req.query);
@@ -57,9 +57,9 @@ export async function listMessages(req, res, next) {
   }
 }
 
-// POST /events/{id}/messages (#256, HU 64): envia un missatge de text al xat de l'esdeveniment.
-// Només hi poden escriure els membres de la sala. El missatge es desa i es difon als membres connectats pel
-// WebSocket, amb el mateix format que els enviats per /ws. Els altres membres en reben un avís push (#401).
+// POST /events/{id}/messages (#256, HU 64): sends a text message to the event chat.
+// Only room members can write. The message is saved and broadcast to connected members over the
+// WebSocket, in the same format as those sent through /ws. The other members get a push notification (#401).
 export async function postEventMessage(req, res, next) {
   try {
     validateFields(req.body, ['text']);
@@ -75,9 +75,9 @@ export async function postEventMessage(req, res, next) {
   }
 }
 
-// DELETE /events/{id}/messages/{messageId} (#266, HU 65): esborrat lògic d'un missatge propi. Només l'autor el
-// pot esborrar, encara que ja no sigui membre de la sala (així pot retirar el que hi ha escrit). Respon 204,
-// també si ja estava esborrat. El primer esborrat es difon als membres connectats com a `message_deleted` (#267).
+// DELETE /events/{id}/messages/{messageId} (#266, HU 65): soft delete of an own message. Only the author can
+// delete it, even if they are no longer a room member (so they can withdraw what they wrote). Responds 204,
+// also if it was already deleted. The first deletion is broadcast to connected members as `message_deleted` (#267).
 export async function deleteMessage(req, res, next) {
   try {
     const eventId = req.params.id.toLowerCase();

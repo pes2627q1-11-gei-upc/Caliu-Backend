@@ -5,9 +5,9 @@ import {
   MOBILITY_RADIUS_METERS, UNAVAILABLE_MOBILITY, buildMobility, mobilityOrigin, parseMobilityLimit,
 } from '../domain/mobility.js';
 
-// GET /events/{id}/mobility?limit= (#226, #347, HU #211): com arribar-hi de manera sostenible (dades de WayGo).
-// Fora de Barcelona, sense coordenades, sense configuració o si WayGo falla: { available: false }, i la
-// fitxa es mostra sense la secció. La clau de WayGo mai surt del servidor.
+// GET /events/{id}/mobility?limit= (#226, #347, HU #211): how to get there sustainably (WayGo data).
+// Outside Barcelona, without coordinates, without configuration or if WayGo fails: { available: false }, and the
+// detail page is shown without the section. The WayGo key never leaves the server.
 export async function getEventMobility(req, res, next) {
   try {
     const { id } = req.params;

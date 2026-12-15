@@ -3,11 +3,11 @@ import { MAX_SHARE_EVENTS, SHARE_CODE_PATTERN } from '../domain/shareLink.js';
 
 const { Schema } = mongoose;
 
-// Enllaç compartit d'una llista d'esdeveniments (#341, HU 238). Només guarda el codi públic i els identificadors
-// dels esdeveniments, en l'ordre triat: el títol, les dates i la resta es llegeixen de l'esdeveniment en consultar
-// l'enllaç, de manera que un esdeveniment esborrat o passat es mostra com a tal.
-// `createdBy` és intern (control d'abusos): no surt mai per l'endpoint públic (RNF-12). És opcional perquè una
-// futura baixa del compte el pugui treure sense invalidar l'enllaç.
+// Shared link of an event list (#341, HU 238). It only stores the public code and the identifiers
+// of the events, in the chosen order: the title, dates and the rest are read from the event when querying
+// the link, so a deleted or past event is shown as such.
+// `createdBy` is internal (abuse control): it never leaves through the public endpoint (RNF-12). It is optional so a
+// future account deletion can remove it without invalidating the link.
 const shareLinkSchema = new Schema(
   {
     code: {
@@ -27,8 +27,8 @@ const shareLinkSchema = new Schema(
   { timestamps: { createdAt: true, updatedAt: false } },
 );
 
-// L'índex únic garanteix que dos enllaços no comparteixin codi: si el codi a l'atzar ja existeix, se'n genera
-// un altre (vegeu services/shareLinks.js).
+// The unique index guarantees that two links do not share a code: if the random code already exists,
+// another one is generated (see services/shareLinks.js).
 shareLinkSchema.index({ code: 1 }, { unique: true });
 
 export default mongoose.model('ShareLink', shareLinkSchema, 'enllacosCompartits');

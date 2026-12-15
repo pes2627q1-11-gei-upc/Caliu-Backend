@@ -34,11 +34,11 @@ export async function unfollow(req, res, next) {
   }
 }
 
-// Llistes de seguidors i seguits (#183, HU #62). `by` és el camp que identifica l'usuari consultat i
-// `other`, l'usuari de cada element de la llista. Només s'exposen l'id, el username (per obrir el
-// perfil públic) i l'avatar (#370; null si no en té), igual que a GET /users/search. Es descarten les
-// relacions amb comptes que ja no existeixen o sense username, de manera que `total` sempre coincideix
-// amb el nombre d'elements. Del seguiment més recent al més antic.
+// Follower and following lists (#183, HU #62). `by` is the field that identifies the queried user and
+// `other`, the user of each list item. Only the id, the username (to open the
+// public profile) and the avatar (#370; null if none) are exposed, as in GET /users/search. Relationships
+// with accounts that no longer exist or have no username are discarded, so `total` always matches
+// the number of items. From most recent follow to oldest.
 function listFollows(by, other) {
   return async (req, res, next) => {
     try {

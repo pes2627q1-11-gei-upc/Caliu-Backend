@@ -6,8 +6,8 @@ import Session from '../src/models/Session.js';
 import { adminUserView, parseAdminUserQuery } from '../src/domain/adminUsers.js';
 import app from '../src/app.js';
 
-// Llistat i cerca d'usuaris del panell d'administració (#332). Models simulats: cap connexió MongoDB.
-// El mateix amb MongoDB real és a tests/integration/admin.integration.js (#335).
+// Admin panel user list and search (#332). Mocked models: no MongoDB connection.
+// The same with real MongoDB is in tests/integration/admin.integration.js (#335).
 const SECRET = 'caliu-test-only-secret-with-at-least-32-bytes';
 const ADMIN_ID = '64b7f0c2a1b2c3d4e5f60718';
 const USER_ID = '64b7f0c2a1b2c3d4e5f60719';
@@ -21,7 +21,7 @@ const asAdmin = (req) => req.auth(jwt.sign({ jti: 'a'.repeat(64) }, SECRET, {
 }), { type: 'bearer' });
 const list = (query = '') => asAdmin(request(app).get(`/admin/users${query}`));
 
-// Simula find().select().sort().skip().limit().lean() i en desa els arguments.
+// Mocks find().select().sort().skip().limit().lean() and stores its arguments.
 function findChain(result) {
   const chain = {};
   for (const step of ['select', 'sort', 'skip', 'limit']) chain[step] = jest.fn(() => chain);
@@ -53,15 +53,15 @@ describe('#332 paràmetres del llistat d\'usuaris', () => {
     const pattern = $or[0].username;
     expect(pattern.flags).toBe('i');
     expect(pattern.test('ANN.A+1@example.cat')).toBe(true);
-    expect(pattern.test('annXa+1@example.cat')).toBe(false); // el punt no és un comodí
-    expect(pattern.test('anna11@example.cat')).toBe(false); // ni el + un quantificador
+    expect(pattern.test('annXa+1@example.cat')).toBe(false); // the dot is not a wildcard
+    expect(pattern.test('anna11@example.cat')).toBe(false); // nor the + as a quantifier
   });
 
   it.each([
     [{ status: 'blocked' }, { block: { $exists: true } }],
     [{ status: 'active' }, { block: { $exists: false } }],
     [{ role: 'admin' }, { role: 'admin' }],
-    [{ role: 'user' }, { role: { $ne: 'admin' } }], // també els comptes antics sense role
+    [{ role: 'user' }, { role: { $ne: 'admin' } }], // also old accounts without role
   ])('el filtre %p és %p', (query, condition) => {
     expect(parseAdminUserQuery(query).filter).toEqual({ $and: [condition] });
   });
@@ -132,7 +132,7 @@ describe('#332 GET /admin/users', () => {
     });
     expect(User.find).toHaveBeenCalledWith({ $and: [{ block: { $exists: true } }] });
     expect(User.countDocuments).toHaveBeenCalledWith({ $and: [{ block: { $exists: true } }] });
-    // Mai es demanen les credencials ni els camps interns.
+    // Credentials and internal fields are never requested.
     expect(chain.select).toHaveBeenCalledWith('username email role block createdAt');
     expect(chain.sort).toHaveBeenCalledWith({ createdAt: -1, _id: -1 });
     expect(chain.skip).toHaveBeenCalledWith(20);

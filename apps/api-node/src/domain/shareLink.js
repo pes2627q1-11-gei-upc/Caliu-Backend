@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { localizeEvent } from './eventTranslation.js';
 
-// Enllaços compartits d'una llista d'esdeveniments (#341, HU 238). Lògica pura (no toca la base de dades).
+// Shared links of an event list (#341, HU 238). Pure logic (does not touch the database).
 
 export const MAX_SHARE_EVENTS = 50;
 export const SHARE_CODE_LENGTH = 10;
@@ -11,9 +11,9 @@ export const SHARE_CODE_PATTERN = new RegExp(`^[A-Za-z0-9_-]{${SHARE_CODE_LENGTH
 
 const OBJECT_ID = /^[a-f0-9]{24}$/i;
 
-// Valida `eventIds` del cos de POST /share-links: una llista d'1 a MAX_SHARE_EVENTS ObjectId en hexadecimal,
-// sense repetits (sense distingir majúscules). Retorna els identificadors en minúscules i en el mateix ordre,
-// o null si la llista no és vàlida.
+// Validates `eventIds` from the POST /share-links body: a list of 1 to MAX_SHARE_EVENTS hexadecimal ObjectIds,
+// without repeats (case-insensitive). Returns the identifiers in lowercase and in the same order,
+// or null if the list is not valid.
 export function parseShareEventIds(value) {
   if (!Array.isArray(value) || value.length < 1 || value.length > MAX_SHARE_EVENTS) return null;
   if (!value.every((id) => typeof id === 'string' && OBJECT_ID.test(id))) return null;
@@ -21,23 +21,23 @@ export function parseShareEventIds(value) {
   return new Set(ids).size === ids.length ? ids : null;
 }
 
-// Codi públic de l'enllaç: SHARE_CODE_LENGTH caràcters base64url (A-Z, a-z, 0-9, - i _), uns 60 bits d'atzar.
-// No es pot endevinar ni recórrer, i no conté cap dada de qui l'ha creat (RNF-12).
+// Public link code: SHARE_CODE_LENGTH base64url characters (A-Z, a-z, 0-9, - and _), about 60 random bits.
+// It cannot be guessed or enumerated, and contains no data about who created it (RNF-12).
 export function generateShareCode(random = randomBytes) {
   return random(8).toString('base64url').slice(0, SHARE_CODE_LENGTH);
 }
 
-// URL pública de l'enllaç: PUBLIC_SHARE_BASE_URL si la pàgina /s/{code} (#344) es publica en un altre domini; si no,
-// la de l'API, com els avatars. Accepta la base amb o sense barra final.
+// Public link URL: PUBLIC_SHARE_BASE_URL if the /s/{code} page (#344) is published on another domain; otherwise,
+// the API's one, like the avatars. Accepts the base with or without a trailing slash.
 export function shareLinkUrl(code, env = process.env) {
   const base = env.PUBLIC_SHARE_BASE_URL || env.PUBLIC_API_URL || env.RENDER_EXTERNAL_URL || 'http://localhost:3000';
-  // Sense expressió regular: /\/+$/ és lenta amb moltes barres seguides (avís S8786 de Sonar).
+  // Without a regular expression: /\/+$/ is slow with many consecutive slashes (Sonar warning S8786).
   let end = base.length;
   while (base[end - 1] === '/') end -= 1;
   return `${base.slice(0, end)}/s/${code}`;
 }
 
-// Resposta de la creació. Mai inclou `createdBy`.
+// Creation response. It never includes `createdBy`.
 export function shareLinkToApi(link, env = process.env) {
   return {
     code: link.code,
@@ -47,23 +47,24 @@ export function shareLinkToApi(link, env = process.env) {
   };
 }
 
-// Codi rebut a GET /share-links/{code}: si no té el format, l'enllaç no pot existir i no cal consultar MongoDB.
+// Code received at GET /share-links/{code}: if it does not have the format, the link cannot exist and MongoDB need not
+// be queried.
 export const isShareCode = (value) => typeof value === 'string' && SHARE_CODE_PATTERN.test(value);
 
-// Camps de l'esdeveniment que llegeix la consulta pública (inclosos els de les traduccions del títol).
+// Event fields read by the public query (including those of the title translations).
 export const PUBLIC_EVENT_FIELDS = 'title startDate endDate municipality address url images sourceLanguage translations';
 
-// Estat d'un esdeveniment de l'enllaç (#342): `missing` si s'ha esborrat, `past` si ja ha acabat i `upcoming` si
-// encara no. Sense data de fi, compta la d'inici, com a la resta de l'API. No es mira `archivedAt` (#285): l'arxivat
-// surt de la mateixa data, però si l'agenda allarga un esdeveniment no es desfà fins a la següent execució diària.
+// Status of a link event (#342): `missing` if it has been deleted, `past` if it has already ended and `upcoming` if
+// not yet. Without an end date, the start date counts, as in the rest of the API. `archivedAt` (#285) is not checked:
+// archiving follows from the same date, but if the agenda extends an event it is not undone until the next daily run.
 export function shareEventStatus(event, now = new Date()) {
   if (!event) return 'missing';
   return (event.endDate ?? event.startDate) < now ? 'past' : 'upcoming';
 }
 
-// Esdeveniment tal com surt a la consulta pública (#342): llista explícita de camps, sense dades de contacte
-// (correu, telèfon) ni cap camp intern. Un esdeveniment esborrat només porta l'id i l'estat. El títol, en
-// l'idioma demanat si n'hi ha traducció vigent (vegeu domain/eventTranslation.js).
+// Event as it appears in the public query (#342): explicit list of fields, without contact data
+// (email, phone) or any internal field. A deleted event only carries the id and the status. The title, in
+// the requested language if there is a current translation (see domain/eventTranslation.js).
 export function publicShareEvent(id, event, { now = new Date(), language = null } = {}) {
   if (!event) return { id, status: 'missing' };
   const { title } = localizeEvent(event, language);

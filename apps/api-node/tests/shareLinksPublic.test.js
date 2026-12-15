@@ -8,7 +8,7 @@ import { textHash } from '../src/domain/eventTranslation.js';
 import { isShareCode, publicShareEvent, shareEventStatus } from '../src/domain/shareLink.js';
 import { findPublicShareLink } from '../src/services/shareLinks.js';
 
-// #342: GET /share-links/{code}, consulta pública sense dades personals. Models simulats, cap MongoDB.
+// #342: GET /share-links/{code}, public query without personal data. Mocked models, no MongoDB.
 const CODE = 'Ab3_-xYz09';
 const CREATOR = '64b7f0c2a1b2c3d4e5f60901';
 const UPCOMING = '6710f1c2a1b2c3d4e5f60b01';
@@ -46,7 +46,7 @@ beforeEach(() => {
       eventIds: [ENDED, DELETED, UPCOMING, ARCHIVED].map((id) => new mongoose.Types.ObjectId(id)),
     },
   };
-  // Com MongoDB: la projecció de select() decideix quins camps surten.
+  // Like MongoDB: the select() projection decides which fields come out.
   jest.spyOn(ShareLink, 'findOne').mockImplementation(({ code }) => ({
     select: (fields) => ({
       lean: async () => {

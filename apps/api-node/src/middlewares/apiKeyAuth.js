@@ -1,16 +1,16 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 
-// Autenticació dels clients externs (altres equips de PES, p. ex. Xematrip) amb una clau
-// d'API a la capçalera X-API-Key (#212).
+// Authentication of external clients (other PES teams, e.g. Xematrip) with an API
+// key in the X-API-Key header (#212).
 //
-// Cada client té la seva clau a EXTERNAL_API_KEYS amb el format "nom:clau", separats per comes,
-// p. ex. "xematrip:<clau>". Afegir un client nou no requereix tocar codi.
-// Sense claus configurades es rebutja tota petició: l'API externa mai queda oberta per error.
+// Each client has its key in EXTERNAL_API_KEYS with the format "name:key", comma-separated,
+// e.g. "xematrip:<key>". Adding a new client requires no code change.
+// Without configured keys every request is rejected: the external API is never left open by mistake.
 
 const CLIENT_NAME = /^[a-z0-9_-]+$/i;
-const MIN_KEY_LENGTH = 32; // el mateix mínim que JWT_SECRET (config/auth.js)
+const MIN_KEY_LENGTH = 32; // the same minimum as JWT_SECRET (config/auth.js)
 
-// Resum de mida fixa: timingSafeEqual exigeix dues entrades de la mateixa longitud.
+// Fixed-size digest: timingSafeEqual requires two inputs of the same length.
 const digest = (value) => createHash('sha256').update(value).digest();
 
 export function parseApiKeys(value = '') {
@@ -33,7 +33,7 @@ export function createApiKeyAuth(clients = parseApiKeys(process.env.EXTERNAL_API
     const key = req.get('X-API-Key');
     if (!key) return res.status(401).json({ error: 'Cal una clau d\'API (capçalera X-API-Key)' });
 
-    // Comparació en temps constant i sense sortir abans: el temps de resposta no revela res.
+    // Constant-time comparison without returning early: the response time reveals nothing.
     const received = digest(key);
     let client = null;
     for (const [name, expected] of clients) {

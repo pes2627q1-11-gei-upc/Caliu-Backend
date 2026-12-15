@@ -1,4 +1,4 @@
-# Frases d'exemple de la història #12: cada frase es prova amb Gemini simulat (CI) i, opcionalment, real:
+# Example sentences of story #12: each sentence is tested with mocked Gemini (CI) and, optionally, real:
 # RUN_GEMINI_TESTS=1 GEMINI_API_KEY=... python -m pytest tests/test_example_phrases.py
 
 import os
@@ -11,16 +11,16 @@ import pytest
 
 from app.chatbot.intent import FUNCTION_NAME, TZ, IntentExtractionError, extract_filters
 
-# Dimecres 18/11/2026 a les 10:00. Demà = 19, divendres = 20, cap de setmana = 21-22.
+# Wednesday 18/11/2026 at 10:00. Tomorrow = 19, Friday = 20, weekend = 21-22.
 NOW = datetime(2026, 11, 18, 10, 0, tzinfo=TZ)
 
 EMPTY = {"from": None, "to": None, "timeOfDay": None, "categories": [], "audience": None, "maxPrice": None}
 
-# frase: el que diu l'usuari
-# gemini: arguments que retornaria Gemini (tests simulats)
-# esperat: filtres que n'han de sortir, tal com els retorna l'endpoint
-# real: comprovacions amb Gemini real; el que no hi surt NO s'ha d'haver extret
-#       (categories_ok: categories que també s'accepten, sense ser obligatòries)
+# frase: what the user says
+# gemini: arguments Gemini would return (mocked tests)
+# esperat: filters that must come out, as returned by the endpoint
+# real: checks with real Gemini; whatever is not there must NOT have been extracted
+#       (categories_ok: categories that are also accepted, without being required)
 PHRASES = [
     {
         "frase": "què fer amb nens a la tarda",
@@ -163,18 +163,18 @@ def test_phrases_cover_every_filter_and_the_no_descriptor_case():
     assert sum(e == EMPTY for e in expected) >= 3
 
 
-# --- Gemini real -------------------------------------------------------------------------------
+# --- Real Gemini -------------------------------------------------------------------------------
 
 live = pytest.mark.skipif(
     os.environ.get("RUN_GEMINI_TESTS") != "1" or not os.environ.get("GEMINI_API_KEY"),
     reason="Cal RUN_GEMINI_TESTS=1 i GEMINI_API_KEY",
 )
 
-# Saturació, límit del pla gratuït o temps esgotat: el test se salta en lloc de fallar.
+# Saturation, free plan limit or timeout: the test is skipped instead of failing.
 TRANSIENT = ("503", "UNAVAILABLE", "504", "DEADLINE_EXCEEDED", "429", "RESOURCE_EXHAUSTED", "timed out", "Timeout")
 
 
-# Pla gratuït: si Gemini demana esperar poc (límit per minut) s'espera; si són hores (límit diari), se salta.
+# Free plan: if Gemini asks to wait a little (per-minute limit) it waits; if it is hours (daily limit), it is skipped.
 MAX_RETRY_WAIT_S = 90
 
 

@@ -10,8 +10,8 @@ import Warning from '../src/models/Warning.js';
 import { moderationEntry, parseModerationLogQuery } from '../src/domain/moderation.js';
 import app from '../src/app.js';
 
-// Registre d'accions de moderació (#324). Models simulats: cap connexió MongoDB. El mateix amb MongoDB real
-// i la matriu de permisos de tots els endpoints són a tests/integration/moderation.integration.js.
+// Moderation action log (#324). Mocked models: no MongoDB connection. The same with real MongoDB
+// and the permissions matrix of all the endpoints are in tests/integration/moderation.integration.js.
 const SECRET = 'caliu-test-only-secret-with-at-least-32-bytes';
 const ADMIN_ID = '64b7f0c2a1b2c3d4e5f60718';
 const TARGET_ID = '64b7f0c2a1b2c3d4e5f60719';
@@ -28,7 +28,7 @@ const unblock = (body = { reason: 'Error de l’admin' }) => asAdmin(request(app
 const list = (query = '') => asAdmin(request(app).get(`/admin/moderation-actions${query}`));
 const updated = (doc) => User.findOneAndUpdate.mockReturnValue({ lean: async () => doc });
 
-// Simula la consulta encadenada find().sort().skip().limit().lean() i en desa els arguments.
+// Mocks the chained query find().sort().skip().limit().lean() and stores its arguments.
 function findChain(result) {
   const chain = {};
   for (const step of ['sort', 'skip', 'limit']) chain[step] = jest.fn(() => chain);
@@ -84,7 +84,7 @@ describe('#324 model AccioModeracio', () => {
 
   it('rebutja accions desconegudes i motius massa llargs', () => {
     expect(new AccioModeracio({ ...valid, action: 'ban' }).validateSync()?.errors.action).toBeDefined();
-    // Fins a 1000 caràcters, el màxim del text d'un avís (#323).
+    // Up to 1000 characters, the maximum warning text (#323).
     expect(new AccioModeracio({ ...valid, action: 'warning', reason: 'x'.repeat(1000) }).validateSync()).toBeUndefined();
     expect(new AccioModeracio({ ...valid, reason: 'x'.repeat(1001) }).validateSync()?.errors.reason).toBeDefined();
   });
@@ -245,7 +245,7 @@ describe('#324 GET /admin/moderation-actions', () => {
       }],
       page: 2, limit: 20, total: 21,
     });
-    // Un ObjectId nou, no el text de la consulta (#324, S5147).
+    // A new ObjectId, not the query text (#324, S5147).
     expect(AccioModeracio.find).toHaveBeenCalledWith({ user: new mongoose.Types.ObjectId(TARGET_ID) });
     expect(chain.sort).toHaveBeenCalledWith({ at: -1, _id: -1 });
     expect(chain.skip).toHaveBeenCalledWith(20);

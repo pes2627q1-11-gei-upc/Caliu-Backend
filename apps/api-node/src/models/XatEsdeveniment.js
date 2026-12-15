@@ -2,9 +2,9 @@ import mongoose from 'mongoose';
 
 const { Schema } = mongoose;
 
-// Sala de xat d'un esdeveniment (#252, HU 63). Una per esdeveniment: l'índex únic d'`eventId` ho garanteix
-// també si dues instàncies de l'API la creen alhora. Els membres no es desen aquí: són qui ha marcat «Hi aniré»
-// o hi ha fet check-in (Interaction 'going' o 'attended', vegeu domain/eventMessage.js).
+// Chat room of an event (#252, HU 63). One per event: the unique index on `eventId` guarantees it
+// even if two API instances create it at once. Members are not stored here: they are those who have marked «Hi aniré»
+// or have checked in (Interaction 'going' or 'attended', see domain/eventMessage.js).
 const xatEsdevenimentSchema = new Schema(
   {
     eventId: { type: Schema.Types.ObjectId, ref: 'Event', required: true, unique: true },

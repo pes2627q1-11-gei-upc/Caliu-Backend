@@ -20,9 +20,9 @@ export function validateTranslation(result, texts) {
   return result;
 }
 
-// Contracte injectable: translate({ title, description, schedule }) ->
-// { sourceLanguage, translations: { [idioma destí]: { title, description, schedule } } }.
-// Un sol intent HTTP: el job compta totes les peticions i difereix els reintents.
+// Injectable contract: translate({ title, description, schedule }) ->
+// { sourceLanguage, translations: { [target language]: { title, description, schedule } } }.
+// A single HTTP attempt: the job counts all requests and defers retries.
 export function createEventTranslator({
   apiKey = process.env.GEMINI_API_KEY,
   model = process.env.EVENT_TRANSLATION_MODEL || 'gemini-3.1-flash-lite',

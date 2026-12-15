@@ -113,8 +113,8 @@ describe.each([
   ['GET /users/me/calendar', '/users/me/calendar?from=2026-12-01&to=2027-01-01', (body) => body.items[0]],
 ])('localització HTTP de %s', (_name, path, pick) => {
   beforeEach(() => {
-    // /recommendations fa find().populate() (sense sort): preferits buits perquè DOC no quedi exclòs.
-    // /favorites fa find().sort().populate() i sí que necessita el DOC.
+    // /recommendations does find().populate() (without sort): empty favorites so DOC is not excluded.
+    // /favorites does find().sort().populate() and does need the DOC.
     jest.spyOn(Interaction, 'find').mockImplementation(() => ({
       sort: () => ({ populate: () => lean(Promise.resolve([{ eventId: DOC, notificacionsActives: true }])) }),
       populate: () => lean(Promise.resolve([])),

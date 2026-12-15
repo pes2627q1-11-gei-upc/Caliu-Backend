@@ -13,8 +13,8 @@ import { EVENT_MESSAGE_LIMIT, eventMessageRateLimiter } from '../src/middlewares
 import { signTestToken, useRealtimeServer } from './realtimeTestServer.js';
 import { mockEventMessageStore } from './eventMessageStore.js';
 
-// #263: difusió dels missatges nous als membres connectats d'una sala (sala = esdeveniment, membres =
-// assistents). Servidor HTTP real en un port efímer; models simulats, cap MongoDB.
+// #263: broadcast of new messages to the connected members of a room (room = event, members =
+// attendees). Real HTTP server on an ephemeral port; mocked models, no MongoDB.
 const ALICE = '64b7f0c2a1b2c3d4e5f60701';
 const BOB = '64b7f0c2a1b2c3d4e5f60702';
 const CARLA = '64b7f0c2a1b2c3d4e5f60703';
@@ -32,7 +32,7 @@ const attendees = (filter) => interactions.filter((row) => typeMatches(row.type,
 
 const token = (userId) => signTestToken({ subject: userId });
 
-// Client de prova: guarda tots els missatges rebuts i permet esperar el següent d'un tipus.
+// Test client: stores all received messages and allows waiting for the next one of a type.
 async function connectAs(userId) {
   const ws = new WebSocket(`${rt.url}${REALTIME_PATH}`, { headers: { Authorization: `Bearer ${token(userId)}` } });
   ws.on('error', () => {});
@@ -72,8 +72,8 @@ beforeEach(() => {
     [BOB]: { _id: BOB, username: 'Bob', email: 'bob@example.cat', sessionVersion: 0 },
     [CARLA]: { _id: CARLA, username: 'Carla', email: 'carla@example.cat', sessionVersion: 0 },
   };
-  // Membres d'EVENT: Alice hi ha fet check-in i Bob ha marcat «Hi aniré» (#253). Carla només l'ha guardat com
-  // a preferit i assisteix a OTHER_EVENT.
+  // Members of EVENT: Alice has checked in and Bob has marked «Hi aniré» (#253). Carla has only saved it as
+  // a favorite and attends OTHER_EVENT.
   interactions = [
     { userId: ALICE, eventId: EVENT, type: 'attended' },
     { userId: BOB, eventId: EVENT, type: 'going' },
@@ -151,7 +151,7 @@ describe('#263 difusió als membres connectats', () => {
     expect(ack).toEqual({ type: 'message_ack', clientId: 'local-1', messageId: broadcast.message.id });
     await next(bob, 'message');
     await settle();
-    expect(bob.inbox).toEqual([]); // la confirmació només és per a l’emissor
+    expect(bob.inbox).toEqual([]); // the ack is only for the sender
   });
 
   it('respecta l’ordre d’enviament encara que la consulta de pertinença tardi', async () => {
@@ -220,7 +220,7 @@ describe('#256 persistència dels missatges del WebSocket', () => {
       type: 'error', code: 'RATE_LIMITED', error: CHAT_ERRORS.RATE_LIMITED, clientId: 'massa',
     });
     expect(store.saved).toHaveLength(EVENT_MESSAGE_LIMIT);
-    const bob = await connectAs(BOB); // el límit és per usuari
+    const bob = await connectAs(BOB); // the limit is per user
     chat(bob, 'jo encara puc');
     await expect(next(bob, 'message')).resolves.toMatchObject({ message: { text: 'jo encara puc' } });
   });
@@ -236,11 +236,11 @@ describe('#256 persistència dels missatges del WebSocket', () => {
   });
 });
 
-// #267: l'esborrat d'un missatge (DELETE /events/{id}/messages/{messageId}) arriba en temps real als membres.
+// #267: deleting a message (DELETE /events/{id}/messages/{messageId}) reaches the members in real time.
 describe('#267 difusió de l’esborrat en temps real i permisos', () => {
   const remove = (userId, messageId) => request(app)
     .delete(`/events/${EVENT}/messages/${messageId}`).set('Authorization', `Bearer ${token(userId)}`);
-  // Alice escriu un missatge pel WebSocket i tothom el rep; retorna el missatge.
+  // Alice writes a message over the WebSocket and everyone gets it; returns the message.
   async function aliceWrites(sockets) {
     chat(sockets[0], 'l’esborraré');
     const received = await Promise.all(sockets.filter((ws) => ws.member).map((ws) => next(ws, 'message')));
@@ -256,7 +256,7 @@ describe('#267 difusió de l’esborrat en temps real i permisos', () => {
   it('l’autor l’esborra i tots els membres connectats reben message_deleted; la resta, res', async () => {
     const alice = Object.assign(await connectAs(ALICE), { member: true });
     const bob = Object.assign(await connectAs(BOB), { member: true });
-    const carla = await connectAs(CARLA); // preferit d'EVENT i membre d'OTHER_EVENT
+    const carla = await connectAs(CARLA); // favorite of EVENT and member of OTHER_EVENT
     const message = await aliceWrites([alice, bob, carla]);
     expect((await remove(ALICE, message.id)).status).toBe(204);
     const [toAlice, toBob] = await Promise.all([next(alice, 'message_deleted'), next(bob, 'message_deleted')]);
@@ -316,7 +316,7 @@ describe('#267 difusió de l’esborrat en temps real i permisos', () => {
 describe('#263 només els membres poden escriure', () => {
   it('rebutja un usuari que no assisteix a l’esdeveniment i no difon res', async () => {
     const alice = await connectAs(ALICE);
-    const carla = await connectAs(CARLA); // només l’ha guardat com a preferit
+    const carla = await connectAs(CARLA); // has only saved it as a favorite
     chat(carla, 'M’hi colo', { clientId: 'c-1' });
     await expect(next(carla, 'error')).resolves.toEqual({
       type: 'error', code: 'NOT_A_MEMBER', error: CHAT_ERRORS.NOT_A_MEMBER, clientId: 'c-1',

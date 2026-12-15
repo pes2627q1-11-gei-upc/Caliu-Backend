@@ -8,8 +8,8 @@ import AccioModeracio, { MODERATION_ACTIONS } from '../src/models/AccioModeracio
 import { parseModerationLogQuery } from '../src/domain/moderation.js';
 import app from '../src/app.js';
 
-// Historial de moderació per al panell d'administració (#333). Models simulats: cap connexió MongoDB.
-// El mateix amb MongoDB real és a tests/integration/admin.integration.js (#335).
+// Moderation history for the admin panel (#333). Mocked models: no MongoDB connection.
+// The same with real MongoDB is in tests/integration/admin.integration.js (#335).
 const SECRET = 'caliu-test-only-secret-with-at-least-32-bytes';
 const ADMIN_ID = '64b7f0c2a1b2c3d4e5f60718';
 const USER_ID = '64b7f0c2a1b2c3d4e5f60719';

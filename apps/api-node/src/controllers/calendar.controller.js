@@ -9,17 +9,17 @@ function day(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw invalid('Cal una data YYYY-MM-DD');
   const date = new Date(value);
   if (!Number.isFinite(date.getTime()) || !date.toISOString().startsWith(value)) throw invalid('Data no vàlida');
-  // Mitjanit d'aquell dia a Barcelona: la ingesta hi desa els actes de dia sencer (vegeu domain/localTime.js).
+  // Midnight of that day in Barcelona: ingestion stores all-day events there (see domain/localTime.js).
   return localToUtc(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
 }
 
-// Només els camps públics del calendari; no s'exposen traduccions ni metadades internes.
+// Only the public calendar fields; translations and internal metadata are not exposed.
 function toCalendarItem(doc, language, sources) {
   const { _id, title, startDate, endDate, images } = localizeEvent(doc, language);
   return { _id, title, startDate, endDate, images: images ?? [], sources };
 }
 
-// Dies [from, to) en hora de Barcelona, inclou actes iniciats abans del primer dia.
+// Days [from, to) in Barcelona time, includes events started before the first day.
 export async function calendar(req, res, next) {
   try {
     const language = eventLanguage(req, res);

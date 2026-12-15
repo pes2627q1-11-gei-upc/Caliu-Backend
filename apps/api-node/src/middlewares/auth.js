@@ -8,15 +8,15 @@ export function noStore(_req, res, next) {
   next();
 }
 
-// Valida el JWT i comprova a MongoDB que l'usuari i la sessió segueixen vigents. Retorna null si la sessió
-// no és vàlida; llança l'httpError de verifyAccessToken si el token no ho és. També l'usa src/sockets (#262).
+// Validates the JWT and checks in MongoDB that the user and the session are still valid. Returns null if the session
+// is not valid; throws the verifyAccessToken httpError if the token is not. Also used by src/sockets (#262).
 export async function authenticateAccessToken(token) {
   const payload = verifyAccessToken(token);
-  // verifyAccessToken valida els tipus i el format abans d'arribar a MongoDB.
+  // verifyAccessToken validates the types and the format before reaching MongoDB.
   const userId = String(payload.sub);
   const jti = String(payload.jti);
   const user = await User.findById(userId).lean();
-  // Un compte bloquejat (#322) no té cap sessió vàlida, encara que la neteja de sessions hagués fallat.
+  // A blocked account (#322) has no valid session, even if the session cleanup had failed.
   if (!user || user.block || (user.sessionVersion ?? 0) !== (payload.sessionVersion ?? 0)) return null;
   const session = await Session.exists({
     jti, userId, expiresAt: { $gt: new Date() },
@@ -38,8 +38,8 @@ export async function requireAuth(req, res, next) {
   }
 }
 
-// Va sempre després de requireAuth (#321). El rol es llegeix de l'usuari que requireAuth acaba de carregar de
-// MongoDB, no del token: si es treu el rol a algú, deixa de tenir accés a la petició següent.
+// Always goes after requireAuth (#321). The role is read from the user that requireAuth has just loaded from
+// MongoDB, not from the token: if someone's role is removed, they lose access on the next request.
 export function requireAdmin(req, _res, next) {
   next(isAdmin(req.user) ? undefined : httpError(403, 'Cal ser administrador', 'ADMIN_REQUIRED'));
 }

@@ -32,8 +32,8 @@ router.patch('/me', updateMe);
 router.route('/me/settings').get(getSettings).patch(patchSettings);
 router.get('/me/preferences', getPreferences);
 router.put('/me/preferences', replacePreferences);
-router.route('/me/devices').put(writesAccount(registerDevice)).delete(unregisterDevice); // tokens FCM per a les notificacions push (#270)
-router.route('/me/location').put(writesAccount(putLocation)).delete(deleteLocation); // esdeveniments propers (#401)
+router.route('/me/devices').put(writesAccount(registerDevice)).delete(unregisterDevice); // FCM tokens for push notifications (#270)
+router.route('/me/location').put(writesAccount(putLocation)).delete(deleteLocation); // nearby events (#401)
 
 router.get('/me/calendar', calendar);
 router.get('/me/going', listGoing);
@@ -48,9 +48,9 @@ router.post('/:id/follow', validateFollowTarget, writesAccount(follow, true));
 router.delete('/:id/follow', validateFollowTarget, unfollow);
 router.get('/:id/followers', listFollowers);
 router.get('/:id/following', listFollowing);
-router.get('/:id/favorites', listUserFavorites); // preferits d'un altre usuari (#371)
+router.get('/:id/favorites', listUserFavorites); // another user's favorites (#371)
 
-// Abans de /:username perquè "search" no es prengui com un nom d'usuari.
+// Before /:username so that "search" is not taken as a username.
 router.get('/search', searchUsers);
 router.get('/:username', getPublicProfile);
 

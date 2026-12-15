@@ -4,10 +4,10 @@ import request from 'supertest';
 import mongoose from 'mongoose';
 import { WebSocket } from 'ws';
 
-// #401: avisos push dels missatges del xat amb MongoDB real, de punta a punta: registre, dispositius, «Hi aniré»,
-// preferència `chatMessages`, enviament per REST i WebSocket, interval sense avisos repetits i baixa del compte.
-// Només Firebase és simulat: el fals guarda què s'enviaria a FCM.
-// Opt-in: npm run test:messages:integration amb TEST_MONGO_URI apuntant a una base de dades efímera local.
+// #401: push notifications of chat messages with real MongoDB, end to end: sign-up, devices, «Hi aniré»,
+// `chatMessages` preference, sending via REST and WebSocket, interval without repeated notifications and account
+// deletion. Only Firebase is mocked: the fake stores what would be sent to FCM.
+// Opt-in: npm run test:messages:integration with TEST_MONGO_URI pointing to a local ephemeral database.
 const uri = process.env.TEST_MONGO_URI;
 const target = uri ? new URL(uri) : null;
 if (target?.protocol !== 'mongodb:' || !['localhost', '127.0.0.1'].includes(target.hostname)
@@ -44,7 +44,7 @@ const { default: Session } = await import('../../src/models/Session.js');
 const { default: User } = await import('../../src/models/User.js');
 const { default: XatEsdeveniment } = await import('../../src/models/XatEsdeveniment.js');
 
-const TERMS = 'chat-notifications-test-v1'; // el registre exigeix acceptar la versió vigent dels termes (#296)
+const TERMS = 'chat-notifications-test-v1'; // sign-up requires accepting the current version of the terms (#296)
 const TEST_ENV = { JWT_SECRET: 'caliu-chat-notifications-test-secret-32b', JWT_TTL_SECONDS: '3600', TERMS_VERSION: TERMS };
 const savedEnv = Object.fromEntries(Object.keys(TEST_ENV).map((name) => [name, process.env[name]]));
 const HOUR_MS = 3600_000;
@@ -58,7 +58,7 @@ async function register(username) {
   const res = await request(app).post('/auth/register')
     .send({ username, email: `${username}@example.cat`, password: PASSWORD, acceptedTermsVersion: TERMS });
   const user = { username, id: res.body.user.id, token: res.body.token, device: `token-${username}` };
-  // Cada usuari té un mòbil registrat per rebre avisos (#270).
+  // Each user has a phone registered to receive notifications (#270).
   await as(request(app).put('/users/me/devices'), user).send({ token: user.device, platform: 'android' }).expect(204);
   return user;
 }
@@ -67,7 +67,7 @@ const going = (user, id = event._id) => as(request(app).put(`/events/${id}/going
 const send = (user, text, id = event._id) => as(request(app).post(`/events/${id}/messages`), user).send({ text });
 const settings = (user, body) => as(request(app).patch('/users/me/settings'), user).send(body);
 
-// L'avís s'envia després de respondre: s'espera que arribi a FCM (o que no n'arribi cap més).
+// The notification is sent after responding: we wait for it to reach FCM (or for no more to arrive).
 async function waitForPushes(count) {
   for (let i = 0; i < 40 && pushes.length < count; i += 1) await new Promise((resolve) => setTimeout(resolve, 25));
   expect(pushes).toHaveLength(count);
@@ -105,7 +105,7 @@ beforeEach(async () => {
   messaging.sendEachForMulticast.mockClear();
   await Promise.all([User, Session, Event, Interaction, XatEsdeveniment, MissatgeEsdeveniment, DeviceToken, ChatNotification]
     .map((model) => model.deleteMany({})));
-  // Un acte de demà: encara s'hi pot marcar «Hi aniré».
+  // An event tomorrow: «Hi aniré» can still be marked on it.
   const startDate = new Date(Date.now() + 24 * HOUR_MS);
   event = await Event.create({ code: 'AVIS-1', title: 'Concert', startDate, endDate: new Date(startDate.getTime() + 2 * HOUR_MS) });
 });
@@ -124,7 +124,7 @@ afterAll(async () => {
 
 describe('#401 avisos push dels missatges del xat amb MongoDB real', () => {
   it('avisa els altres membres, no l’autor, ni qui té chatMessages desactivat, ni qui no és a la sala', async () => {
-    // La Dani té un mòbil registrat però no ha marcat «Hi aniré»: no és membre de la sala.
+    // Dani has a registered phone but has not marked «Hi aniré»: she is not a room member.
     const [anna, bernat, carla] = await Promise.all(['anna', 'bernat', 'carla', 'dani'].map(register));
     for (const user of [anna, bernat, carla]) await going(user).expect(204);
     await settings(bernat, { chatMessages: false }).expect(200);
@@ -152,13 +152,13 @@ describe('#401 avisos push dels missatges del xat amb MongoDB real', () => {
     expect(pushes).toHaveLength(1);
     expect(await ChatNotification.countDocuments({ userId: carla.id })).toBe(1);
 
-    // Passat l'interval (sense esperar el TTL de MongoDB), el següent missatge torna a avisar.
+    // After the interval (without waiting for the MongoDB TTL), the next message notifies again.
     await ChatNotification.updateOne({ userId: carla.id }, { $set: { sentAt: new Date(Date.now() - CHAT_NOTIFICATION_COOLDOWN_MS - 1000) } });
     await send(anna, 'Quart').expect(201);
     await waitForPushes(2);
     expect(pushes[1].notification.body).toBe('anna: Quart');
 
-    // L'interval és per persona: que la Carla rebi avisos no impedeix que en rebi l'Anna quan escriu la Carla.
+    // The interval is per person: Carla getting notifications does not prevent Anna from getting one when Carla writes.
     await send(carla, 'Hi seré!').expect(201);
     await waitForPushes(3);
     expect(pushes[2].tokens).toEqual([anna.device]);
@@ -171,7 +171,7 @@ describe('#401 avisos push dels missatges del xat amb MongoDB real', () => {
     await Promise.all([send(anna, 'Ara'), send(bernat, 'Jo també')]);
     await settle();
 
-    // La Carla en rep un; l'Anna i el Bernat, un de l'altre.
+    // Carla gets one; Anna and Bernat, one from each other.
     const received = pushes.flatMap(({ tokens }) => tokens).sort((a, b) => a.localeCompare(b));
     expect(received).toEqual([anna.device, bernat.device, carla.device]);
   });

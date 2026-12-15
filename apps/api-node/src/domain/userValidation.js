@@ -1,6 +1,6 @@
 import { EVENT_CATEGORIES } from './eventCategories.js';
 
-// Validació estricta abans de construir qualsevol consulta MongoDB.
+// Strict validation before building any MongoDB query.
 export function invalid(message) {
   return Object.assign(new Error(message), { status: 400 });
 }
@@ -48,7 +48,7 @@ export function validateCredentials(body, registration = false) {
 }
 
 export function validatePassword(password) {
-  // bcrypt limita l'entrada a 72 bytes: rebutgem, mai truncem silenciosament.
+  // bcrypt limits the input to 72 bytes: we reject, never silently truncate.
   if (typeof password !== 'string' || [...password].length < 8
     || Buffer.byteLength(password, 'utf8') > 72 || !password.trim()
     || /\p{Cc}/u.test(password)) {
@@ -66,17 +66,17 @@ export function normalizeUsername(value) {
   return username;
 }
 
-// Segments fixos de GET /users/<segment>: el perfil públic d'un usuari amb aquest nom seria inaccessible.
-// Express no distingeix majúscules a les rutes, així que la comparació tampoc. "me" ja queda fora per
-// mida mínima, però es manté per si aquesta canvia.
+// Fixed segments of GET /users/<segment>: the public profile of a user with this name would be unreachable.
+// Express routes are case-insensitive, so the comparison is too. "me" is already excluded by
+// minimum length, but it is kept in case that changes.
 export const RESERVED_USERNAMES = Object.freeze(['me', 'search']);
 
 export function isReservedUsername(username) {
   return RESERVED_USERNAMES.includes(username.toLocaleLowerCase('ca'));
 }
 
-// Per a noms nous (registre i canvi de nom). No es comprova a normalizeUsername perquè també valida
-// comptes existents (model i auditoria d'arrencada); aquests es revisen amb `npm run users:audit`.
+// For new names (sign-up and rename). Not checked in normalizeUsername because it also validates
+// existing accounts (model and startup audit); those are reviewed with `npm run users:audit`.
 export function normalizeNewUsername(value) {
   const username = normalizeUsername(value);
   if (isReservedUsername(username)) throw invalid('Aquest username està reservat; tria’n un altre');
@@ -114,7 +114,7 @@ export function validatePreferences(body) {
   }, []);
 }
 
-// Radi d'activitat (#123): mateixos límits que radiusKm de GET /events. null l'esborra.
+// Activity radius (#123): same limits as radiusKm of GET /events. null clears it.
 export function validateProximitatKm(value) {
   if (value === null) return null;
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0.1 || value > 500) {

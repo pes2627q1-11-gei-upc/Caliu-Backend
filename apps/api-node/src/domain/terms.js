@@ -3,8 +3,8 @@ import { httpError } from './httpError.js';
 export function acceptedTerms(version) {
   const current = process.env.TERMS_VERSION;
   if (!current) throw httpError(503, 'Versió de termes sense configurar', 'TERMS_NOT_CONFIGURED');
-  // Codi propi perquè l'app distingeixi aquest 400 de la resta (dades no vàlides): si la versió ha canviat
-  // mentre l'usuari es registrava, torna a demanar GET /auth/terms i a mostrar els termes.
+  // Own code so the app can tell this 400 apart from the rest (invalid data): if the version changed
+  // while the user was signing up, it requests GET /auth/terms again and shows the terms again.
   if (version !== current) {
     throw httpError(400, 'Cal acceptar la versió vigent dels termes', 'TERMS_VERSION_MISMATCH');
   }

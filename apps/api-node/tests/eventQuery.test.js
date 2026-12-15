@@ -260,7 +260,7 @@ describe('parseSearchQuery', () => {
     const { filter } = parseSearchQuery({ q: 'jazz' }, NOW);
     const fields = filter.$and.flatMap((c) => c.$or.flatMap((x) => Object.keys(x)));
     expect(new Set(fields)).toEqual(new Set(['title', 'tags']));
-    expect(filter.$or).toBeUndefined(); // el $or de GET /events (amb venue i municipality) no s'hi barreja
+    expect(filter.$or).toBeUndefined(); // the $or of GET /events (with venue and municipality) is not mixed in
   });
 
   it.each(['es', 'en'])('afegeix el títol traduït en %s a cada paraula sense alterar la resta', (language) => {

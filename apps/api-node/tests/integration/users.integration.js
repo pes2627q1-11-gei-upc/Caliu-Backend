@@ -12,7 +12,7 @@ import Event from '../../src/models/Event.js';
 import Interaction from '../../src/models/Interaction.js';
 import { archiveFinishedEvents } from '../../src/jobs/archiveEvents.js';
 
-// Opt-in explícit i destí restringit: mai es reutilitza MONGO_URI ni es llegeix .env.
+// Explicit opt-in and restricted target: MONGO_URI is never reused and .env is never read.
 const uri = process.env.TEST_MONGO_URI;
 if (!uri) throw new Error('Cal TEST_MONGO_URI amb una instància MongoDB efímera de test');
 const destination = new URL(uri);
@@ -64,7 +64,7 @@ it('desa només el hash amb salt i normalitza el correu a MongoDB', async () => 
   expect((await auth(request(app).get('/users/me'), res.body.token)).status).toBe(200);
   expect((await User.findById(stored._id).lean()).passwordHash).toBeUndefined();
   expect((await User.findById(stored._id).lean()).tokenVersion).toBeUndefined();
-  // Un compte nou és 'user' (#321), també desat a MongoDB.
+  // A new account is 'user' (#321), also as stored in MongoDB.
   expect(stored.role).toBe('user');
   expect(res.body.user).toEqual({
     id: String(stored._id), email: stored.email, username: 'PERSONA', preferences: [], role: 'user',
@@ -183,7 +183,7 @@ it('rebutja sessió absent, d’un altre usuari, expirada a Mongo i JWT antic se
   for (const token of [absent, other, old]) {
     expect((await auth(request(app).get('/users/me'), token)).status).toBe(401);
   }
-  // El JWT segueix vigent; el middleware ha de comprovar expiresAt a Mongo.
+  // The JWT is still valid; the middleware must check expiresAt in Mongo.
   await Session.updateOne({ jti }, { $set: { expiresAt: new Date(Date.now() - 1000) } });
   expect((await auth(request(app).get('/users/me'), first.body.token)).status).toBe(401);
   expect((await auth(request(app).get('/users/me'), second.body.token)).status).toBe(200);
@@ -317,7 +317,7 @@ it('els endpoints d’esdeveniments continuen públics amb persistència real', 
   expect((await request(app).get('/events/search?q=concert')).body.total).toBe(1);
 });
 
-// #355/#356: la cerca contra MongoDB real (el regex l'avalua Mongo, no JavaScript).
+// #355/#356: the search against real MongoDB (the regex is evaluated by Mongo, not JavaScript).
 it('GET /users/search troba coincidències parcials amb la semàntica real de MongoDB', async () => {
   const me = await register('jo@example.cat', 'Anna');
   for (const [email, username] of [['a@example.cat', 'MariAnna'], ['b@example.cat', 'ANNALISA'],
@@ -332,7 +332,7 @@ it('GET /users/search troba coincidències parcials amb la semàntica real de Mo
   expect(res.body.total).toBe(3);
   expect(Object.keys(res.body.items[0])).toEqual(['id', 'username', 'avatarUrl']);
 
-  // Majúscules amb accent: Mongo les iguala sense distingir majúscules, però no ignora l'accent.
+  // Accented capitals: Mongo matches them case-insensitively, but does not ignore the accent.
   expect((await search({ q: 'àn' })).body.items.map((item) => item.username)).toEqual(['Àngel']);
   expect((await search({ q: 'ÀN' })).body.items.map((item) => item.username)).toEqual(['Àngel']);
   expect((await search({ q: 'ang' })).body.total).toBe(0);
@@ -350,8 +350,8 @@ it('l’auditoria informa dels usernames reservats sense bloquejar l’arrencada
   expect(report.invalidUserIds).toEqual([]);
 });
 
-// #287: arxivament d'esdeveniments amb la semàntica real de MongoDB (null també coincideix amb el camp absent,
-// updateMany amb timestamps: false, índexs geoespacials del mapa).
+// #287: event archiving with real MongoDB semantics (null also matches the missing field,
+// updateMany with timestamps: false, geospatial map indexes).
 describe('#287 arxivament d’esdeveniments', () => {
   const DAY = 24 * 60 * 60 * 1000;
   const place = { municipality: 'Barcelona', comarca: 'Barcelonès', location: { type: 'Point', coordinates: [2.1701, 41.387] } };
@@ -374,7 +374,7 @@ describe('#287 arxivament d’esdeveniments', () => {
     expect(archived.updatedAt).toEqual(before);
     expect(await Event.countDocuments({ archivedAt: { $exists: true } })).toBe(1);
 
-    // El trigger d'Atlas allarga l'esdeveniment: la següent execució el desarxiva.
+    // The Atlas trigger extends the event: the next run unarchives it.
     await Event.collection.updateOne({ _id: ended._id }, { $set: { endDate: new Date(Date.now() + 5 * DAY) } });
     expect(await archiveFinishedEvents(new Date())).toEqual({ archived: 0, restored: 1 });
     expect((await Event.findById(ended._id).lean()).archivedAt).toBeUndefined();
@@ -385,7 +385,7 @@ describe('#287 arxivament d’esdeveniments', () => {
     const old = await create('arxivat', -3, -1);
     await create('actiu', 1, 2);
     await archiveFinishedEvents(new Date());
-    // El trigger n'ha allargat un d'arxivat i la tasca diària encara no l'ha desarxivat: continua amagat.
+    // The trigger has extended an archived one and the daily task has not unarchived it yet: it stays hidden.
     await create('allargat', -1, 3, { archivedAt: new Date(Date.now() - DAY / 2) });
     const from = new Date(Date.now() - 10 * DAY).toISOString();
 

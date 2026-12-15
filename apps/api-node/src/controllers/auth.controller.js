@@ -11,8 +11,8 @@ import { getAuthConfig } from '../config/auth.js';
 import { prepareSession, sessionResponse } from '../domain/session.js';
 import { userConflict, usernameConflict } from '../domain/userConflict.js';
 
-// Un cop per procés, abans d'acceptar peticions. Mateix cost que els comptes reals;
-// un correu o username inexistent també executa bcrypt.compare sense cap credencial fixa al codi.
+// Once per process, before accepting requests. Same cost as real accounts;
+// a nonexistent email or username also runs bcrypt.compare without any credential hard-coded.
 const DUMMY_HASH = bcrypt.hashSync(randomBytes(32).toString('hex'), 12);
 
 export async function register(req, res, next) {
@@ -26,8 +26,8 @@ export async function register(req, res, next) {
     const passwordHash = await bcrypt.hash(password, 12);
     const _id = new mongoose.Types.ObjectId();
     const session = prepareSession(_id, config);
-    // Standalone: sessió primer, compte després. Si falla la sessió, no hi ha compte.
-    // Una sessió òrfena no autentica ningú i caduca per TTL; mai eliminem comptes.
+    // Standalone: session first, account afterwards. If the session fails, there is no account.
+    // An orphan session authenticates nobody and expires by TTL; we never delete accounts.
     await Session.create({ userId: _id, jti: session.jti, expiresAt: session.expiresAt });
     let user;
     try {
@@ -55,7 +55,7 @@ export async function login(req, res, next) {
     if (!user?.passwordHash || !matches) {
       return res.status(401).json({ error: 'Credencials incorrectes' });
     }
-    // Només després de comprovar la contrasenya: sense credencials no se sap si un compte està bloquejat (#322).
+    // Only after checking the password: without credentials it is not revealed whether an account is blocked (#322).
     if (user.block) {
       return res.status(403).json({ error: 'El compte està bloquejat', code: 'ACCOUNT_BLOCKED' });
     }
@@ -77,7 +77,7 @@ export async function logout(req, res, next) {
       userId: req.user._id, jti: String(jti), expiresAt: { $gt: new Date() },
     });
     if (result.deletedCount !== 1) return res.status(401).json({ error: 'Sessió no vàlida' });
-    // El dispositiu d'aquesta sessió deixa de rebre notificacions push (#270).
+    // This session's device stops receiving push notifications (#270).
     await DeviceToken.deleteMany({ userId: String(req.user._id), sessionJti: String(req.authSession.jti) });
     res.status(204).end();
   } catch (err) {

@@ -23,7 +23,7 @@ it('valida el rang abans de consultar les interaccions i filtra per propietari',
   expect(res.json).toHaveBeenCalledWith({ items: [] });
 });
 
-// Els actes de dia sencer es desen de 00:00 a 23:59:59 en hora de Barcelona (UTC+1, UTC+2 a l'estiu).
+// All-day events are stored from 00:00 to 23:59:59 Barcelona time (UTC+1, UTC+2 in summer).
 it.each([
   ['hivern', '2026-12-01', '2027-01-01', '2026-11-30T23:00:00.000Z', '2026-12-31T23:00:00.000Z'],
   ['estiu', '2026-07-01', '2026-08-01', '2026-06-30T22:00:00.000Z', '2026-07-31T22:00:00.000Z'],

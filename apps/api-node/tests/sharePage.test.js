@@ -8,7 +8,7 @@ import ShareLink from '../src/models/ShareLink.js';
 import { textHash } from '../src/domain/eventTranslation.js';
 import { SHARE_PAGE_CSP, escapeHtml, formatEventDate, renderSharePage, safeUrl } from '../src/domain/sharePage.js';
 
-// #344: GET /s/{code}, pàgina web pública d'un enllaç compartit. Models simulats, cap MongoDB.
+// #344: GET /s/{code}, public web page of a shared link. Mocked models, no MongoDB.
 const CODE = 'Ab3_-xYz09';
 const CREATOR = '64b7f0c2a1b2c3d4e5f60901';
 const UPCOMING = '6710f1c2a1b2c3d4e5f60b01';

@@ -1,4 +1,4 @@
-# Frases contra Gemini real (no s'executa a la CI):
+# Sentences against real Gemini (not run in CI):
 # RUN_GEMINI_TESTS=1 GEMINI_API_KEY=... python -m pytest tests/test_intent_gemini_live.py
 
 import os
@@ -17,7 +17,7 @@ pytestmark = pytest.mark.skipif(
 
 NOW = datetime(2026, 11, 18, 10, 0, tzinfo=TZ)  
 
-# Saturació o límit del pla gratuït: el test se salta en lloc de fallar.
+# Saturation or free plan limit: the test is skipped instead of failing.
 TRANSIENT = ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED")
 
 

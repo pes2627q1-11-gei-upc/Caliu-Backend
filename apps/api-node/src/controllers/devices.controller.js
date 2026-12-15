@@ -2,10 +2,10 @@ import DeviceToken, { DEVICE_PLATFORMS, MAX_TOKEN_LENGTH } from '../models/Devic
 import { httpError } from '../domain/httpError.js';
 import { validateFields } from '../domain/userValidation.js';
 
-// Un token FCM és text sense espais ni caràcters de control (el seu format exacte el decideix Firebase).
+// An FCM token is text without spaces or control characters (its exact format is decided by Firebase).
 const TOKEN_SHAPE = /^[\x21-\x7E]+$/;
 
-// Retorna el token com a text: mai un objecte que MongoDB pogués interpretar com un operador ({ "$ne": ... }).
+// Returns the token as text: never an object that MongoDB could read as an operator ({ "$ne": ... }).
 function readToken(body) {
   const { token } = body;
   if (typeof token !== 'string' || token.length > MAX_TOKEN_LENGTH || !TOKEN_SHAPE.test(token)) {
@@ -14,14 +14,14 @@ function readToken(body) {
   return String(token);
 }
 
-// PUT /users/me/devices (#270, HU 20): registra (o renova) el token FCM del dispositiu de l'usuari autenticat
-// per rebre-hi notificacions push. Idempotent. Si el token era d'un altre usuari (ha canviat de compte al mateix
-// dispositiu), passa a ser d'aquest. Queda lligat a la sessió actual: el logout l'esborra.
+// PUT /users/me/devices (#270, HU 20): registers (or renews) the FCM token of the authenticated user's device
+// to receive push notifications on it. Idempotent. If the token belonged to another user (they switched accounts on the
+// same device), it now belongs to this one. It is tied to the current session: logout deletes it.
 export async function registerDevice(req, res, next) {
   try {
     validateFields(req.body, ['token', 'platform']);
     const token = readToken(req.body);
-    // El valor de la llista, no el del cos: així a MongoDB només hi arriben constants conegudes.
+    // The value from the list, not the one from the body: this way only known constants reach MongoDB.
     const platform = DEVICE_PLATFORMS.find((value) => value === req.body.platform);
     if (!platform) {
       throw httpError(400, `Plataforma no vàlida (${DEVICE_PLATFORMS.join(', ')})`, 'INVALID_PLATFORM');
@@ -32,7 +32,8 @@ export async function registerDevice(req, res, next) {
     try {
       await DeviceToken.updateOne({ token }, update, { upsert: true, runValidators: true });
     } catch (err) {
-      // Dos registres simultanis del mateix token: el segon troba el document creat pel primer i l'actualitza.
+      // Two simultaneous registrations of the same token: the second finds the document created by the first and
+      // updates it.
       if (err?.code !== 11000) throw err;
       await DeviceToken.updateOne({ token }, update, { runValidators: true });
     }
@@ -42,8 +43,8 @@ export async function registerDevice(req, res, next) {
   }
 }
 
-// DELETE /users/me/devices (#270): deixa de rebre notificacions en aquest dispositiu. El token va al cos (no a
-// l'URL, que acaba als logs). Només esborra tokens propis; respon 204 encara que no n'hi hagués cap.
+// DELETE /users/me/devices (#270): stops receiving notifications on this device. The token goes in the body (not in
+// the URL, which ends up in logs). Only deletes own tokens; responds 204 even if there was none.
 export async function unregisterDevice(req, res, next) {
   try {
     validateFields(req.body, ['token']);

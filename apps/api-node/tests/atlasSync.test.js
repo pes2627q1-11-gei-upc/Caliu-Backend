@@ -4,7 +4,7 @@ import { EVENT_CATEGORIES } from '../src/domain/eventCategories.js';
 import { fakeContext, loadTrigger } from './atlasLoader.js';
 
 const T = loadTrigger(undefined);
-// Els errors de la ingesta (#280) van a console.error: es comproven als tests que en depenen.
+// Ingestion errors (#280) go to console.error: they are checked in the tests that depend on them.
 beforeEach(() => { jest.spyOn(console, 'error').mockImplementation(() => {}); });
 afterEach(() => { console.error.mockRestore?.(); });
 const plain = (value) => JSON.parse(JSON.stringify(value)); // Date -> ISO string
@@ -15,8 +15,8 @@ const item = (n, extra = {}) => ({
 });
 
 describe('trigger d\'Atlas: casos "golden"', () => {
-  // Cada cas és un element cru de Socrata amb la sortida que donava el pipeline antic
-  // (trigger + python-service/app/ingest). Si canvieu la normalització a propòsit, regenereu-los.
+  // Each case is a raw Socrata item with the output the old pipeline gave
+  // (trigger + python-service/app/ingest). If you change the normalization on purpose, regenerate them.
   const golden = JSON.parse(fs.readFileSync(new URL('./fixtures/atlas-golden.json', import.meta.url), 'utf8'));
 
   it.each(golden.map((c) => [c.name, c]))('%s', (_name, c) => {
@@ -246,7 +246,7 @@ describe('trigger d\'Atlas: normalització', () => {
     expect(T.categorize('res', '', 22)).toContain('Nit');
     expect(T.categorize('res', '', null)).toEqual([]);
     expect(T.categorize('Frame Film Festival')).toEqual(['Arts']);
-    expect(T.categorize('Circuit de curses')).toEqual([]); // "circ$" és paraula exacta
+    expect(T.categorize('Circuit de curses')).toEqual([]); // "circ$" is an exact word
     expect(T.categorize('Josafat', 'Una sola menció de concert.')).toEqual([]);
     expect(T.categorize('Josafat', 'Un concert de jazz i música en directe.')).toEqual(['Música']);
   });
@@ -308,7 +308,7 @@ describe('trigger d\'Atlas: normalització', () => {
 describe('trigger d\'Atlas: execució completa (exports)', () => {
   const rawPage = (n, from = 0) => Array.from({ length: n }, (_, i) => item(from + i));
 
-  beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => {})); // el trigger escriu logs
+  beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => {})); // the trigger writes logs
   afterEach(() => jest.restoreAllMocks());
 
   it('escriu NOMÉS a Caliu.esdeveniments', async () => {
@@ -317,7 +317,7 @@ describe('trigger d\'Atlas: execució completa (exports)', () => {
 
     expect(result.status).toBe('success');
     expect(calls.dbs).toEqual(['Caliu']);
-    expect(calls.collections.sort()).toEqual(['esdeveniments', 'estatSincronitzacio']); // dades + estat de la ingesta
+    expect(calls.collections.sort()).toEqual(['esdeveniments', 'estatSincronitzacio']); // data + ingestion state
     expect(calls.bulk).toHaveLength(1);
     expect(calls.collections).not.toContain('events');
   });
@@ -329,7 +329,7 @@ describe('trigger d\'Atlas: execució completa (exports)', () => {
     expect(calls.urls).toHaveLength(2);
     expect(decodeURIComponent(calls.urls[0])).toContain('$offset=0');
     expect(decodeURIComponent(calls.urls[1])).toContain('$offset=1000');
-    expect(decodeURIComponent(calls.urls[0])).toContain('$order=data_inici ASC, codi ASC'); // desempat estable
+    expect(decodeURIComponent(calls.urls[0])).toContain('$order=data_inici ASC, codi ASC'); // stable tiebreaker
     expect(result).toMatchObject({ llegits: 1005, esdeveniments_processats: 1005, nous_inserits: 1005, saltats: {} });
     expect(calls.bulk.map((b) => b.operations.length)).toEqual([500, 500, 5]);
     expect(calls.bulk.every((b) => b.options.ordered === false)).toBe(true);
@@ -382,9 +382,9 @@ describe('trigger d\'Atlas: execució completa (exports)', () => {
 describe('trigger d\'Atlas: reintents si l\'API de la Generalitat està saturada (#278)', () => {
   const at = (hhmmss, day = '2026-12-02') => new Date(`${day}T${hhmmss}Z`);
   const rawPage = (n) => Array.from({ length: n }, (_, i) => item(i));
-  // La petició i els 3 reintents de dins l'execució (#279) fallen: llavors entra la reprogramació.
+  // The request and the 3 in-run retries (#279) fail: then rescheduling kicks in.
   const exhausted = (status) => Array(4).fill(status);
-  // Les esperes dels reintents (#279) passen amb el rellotge simulat, sense esperar de debò.
+  // Retry waits (#279) pass with the mocked clock, without really waiting.
   const settle = async (promise) => {
     const outcome = promise.then((result) => ({ result }), (error) => ({ error }));
     await jest.runAllTimersAsync();
@@ -454,14 +454,14 @@ describe('trigger d\'Atlas: reintents si l\'API de la Generalitat està saturada
   it('l\'espera es dobla a cada intent i es desisteix si el reintent sortiria de la franja de matinada', () => {
     expect(T.planRetry(1, at('04:00:00'), null)).toEqual(at('04:30:00'));
     expect(T.planRetry(2, at('04:30:00'), null)).toEqual(at('05:30:00'));
-    expect(T.planRetry(3, at('05:30:00'), null)).toBeNull(); // 07:30 UTC ja no és hora vall
-    expect(T.planRetry(1, at('06:30:00'), null)).toBeNull(); // 07:00 UTC: cap tick del cron no el faria
+    expect(T.planRetry(3, at('05:30:00'), null)).toBeNull(); // 07:30 UTC is no longer off-peak
+    expect(T.planRetry(1, at('06:30:00'), null)).toBeNull(); // 07:00 UTC: no cron tick would run it
   });
 
   it('no programa cap reintent després de l\'últim tick del cron (06:30 UTC + el marge)', () => {
-    // Retry-After de 2 h 10 min a les 04:30 -> 06:40: el cron ja no s'executa i quedaria pendent per sempre.
+    // Retry-After of 2 h 10 min at 04:30 -> 06:40: the cron no longer runs and it would stay pending forever.
     expect(T.planRetry(2, at('04:30:00'), (2 * 60 + 10) * 60000)).toBeNull();
-    // 06:35 encara entra: el tick de les 06:30 el fa gràcies al marge de 5 minuts.
+    // 06:35 still fits: the 06:30 tick runs it thanks to the 5-minute margin.
     expect(T.planRetry(1, at('05:00:00'), (60 + 35) * 60000)).toEqual(at('06:35:00'));
     expect(T.skipReason({ day: '2026-12-02', status: 'retry_scheduled', nextRetryAt: at('06:35:00') }, at('06:30:00')))
       .toBeNull();
@@ -477,7 +477,7 @@ describe('trigger d\'Atlas: reintents si l\'API de la Generalitat està saturada
 
   it('respecta el Retry-After de l\'API, amb un màxim de 3 hores', () => {
     expect(T.planRetry(1, at('04:00:00'), 3600 * 1000)).toEqual(at('05:00:00'));
-    expect(T.planRetry(1, at('04:00:00'), 60 * 1000)).toEqual(at('04:30:00')); // mai menys que l'espera base
+    expect(T.planRetry(1, at('04:00:00'), 60 * 1000)).toEqual(at('04:30:00')); // never less than the base wait
     expect(T.planRetry(1, at('00:00:00'), 24 * 3600 * 1000)).toEqual(at('03:00:00'));
   });
 
@@ -536,11 +536,11 @@ describe('trigger d\'Atlas: reintents si l\'API de la Generalitat està saturada
 
 describe('trigger d\'Atlas: reintents amb espera creixent dins l\'execució (#279)', () => {
   const rawPage = (n) => Array.from({ length: n }, (_, i) => item(i));
-  // Executa el trigger amb el rellotge simulat i registra les esperes que demana (sense esperar de debò).
+  // Runs the trigger with the mocked clock and records the waits it asks for (without really waiting).
   const run = async (pages, options) => {
     jest.setSystemTime(new Date('2026-12-02T04:00:00Z'));
     const timer = jest.spyOn(globalThis, 'setTimeout');
-    timer.mockClear(); // si ja s'havia espiat en aquest test
+    timer.mockClear(); // if it had already been spied on in this test
     const fake = fakeContext(pages, options);
     const outcome = loadTrigger(fake.context).run().then((result) => ({ result }), (error) => ({ error }));
     await jest.runAllTimersAsync();
@@ -568,7 +568,7 @@ describe('trigger d\'Atlas: reintents amb espera creixent dins l\'execució (#27
 
     expect(result).toMatchObject({ status: 'success', intents: 1, esdeveniments_processats: 3, reintents: 1 });
     expect(calls.urls).toHaveLength(2);
-    expect(calls.urls[1]).toBe(calls.urls[0]); // la mateixa petició
+    expect(calls.urls[1]).toBe(calls.urls[0]); // the same request
     expect(waits).toEqual([2000]);
     expect(calls.bulk).toHaveLength(1);
     expect(calls.state).toMatchObject({ status: 'success', attempts: 1, lastError: null });
@@ -586,19 +586,19 @@ describe('trigger d\'Atlas: reintents amb espera creixent dins l\'execució (#27
     const { result, waits, calls } = await run([rawPage(3)], { statuses: [503, 503, 503, 503, 200] });
 
     expect(result).toMatchObject({ status: 'retry_scheduled', intents: 1, motiu: 'L\'API està saturada (503)' });
-    expect(calls.urls).toHaveLength(4); // la petició i 3 reintents; la cinquena no es fa
+    expect(calls.urls).toHaveLength(4); // the request and 3 retries; the fifth is not made
     expect(waits).toEqual([2000, 4000, 8000]);
     expect(calls.bulk).toHaveLength(0);
   });
 
   it('els 3 reintents són per a tota l\'execució, no per pàgina', async () => {
-    // Pàgina 1: dos errors i respon. Pàgina 2: només queda un reintent.
+    // Page 1: two errors and it responds. Page 2: only one retry left.
     const { result, waits, calls } = await run([rawPage(1000), rawPage(2)], { statuses: [503, 503, 200, 503, 503, 200] });
 
     expect(result).toMatchObject({ status: 'retry_scheduled' });
     expect(calls.urls).toHaveLength(5);
     expect(waits).toEqual([2000, 4000, 8000]);
-    expect(calls.bulk).toHaveLength(0); // la pàgina 1 tampoc s'ha desat
+    expect(calls.bulk).toHaveLength(0); // page 1 has not been saved either
   });
 
   it.each([400, 404, 500])('un error no temporal (%i) no es reintenta', async (status) => {
@@ -692,7 +692,7 @@ describe('trigger d\'Atlas: registre d\'errors i resum de cada execució (#280)'
     const fake = fakeContext(pages, options);
     return settle(loadTrigger(fake.context).run(args)).then((outcome) => ({ ...outcome, calls: fake.calls }));
   };
-  // Context amb una col·lecció d'esdeveniments que falla en escriure.
+  // Context with an events collection that fails on write.
   const failingWrites = (error) => {
     const fake = fakeContext([rawPage(3)]);
     const { get } = fake.context.services;
@@ -731,7 +731,7 @@ describe('trigger d\'Atlas: registre d\'errors i resum de cada execució (#280)'
       peticions: 1, reintents: 0, llegits: 3, processats: 2, inserits: 2, actualitzats: 0,
       descartats: { codi_invalid: 1 }, errors: 0, detall_errors: [],
     });
-    // A l'estat: l'última execució i l'historial de les 30 últimes.
+    // In the state: the last run and the history of the last 30.
     const [write] = calls.stateWrites;
     expect(write.update.$set).toMatchObject({ status: 'success', ultimaExecucio: { resultat: 'success', processats: 2 } });
     expect(write.update.$push).toEqual({ historial: { $each: [write.update.$set.ultimaExecucio], $slice: -30 } });
@@ -835,7 +835,7 @@ describe('trigger d\'Atlas: registre d\'errors i resum de cada execució (#280)'
 
   it('un error inesperat també queda registrat', async () => {
     const fake = fakeContext([rawPage(3)]);
-    fake.context.http.get = async () => null; // resposta buida: TypeError dins la sincronització
+    fake.context.http.get = async () => null; // empty response: TypeError inside the sync
     const { error } = await settle(loadTrigger(fake.context).run());
 
     expect(error).toBeInstanceOf(TypeError);
@@ -861,7 +861,7 @@ describe('trigger d\'Atlas: registre d\'errors i resum de cada execució (#280)'
     expect(errorLines()).toEqual([
       'Error de la ingesta [estat]: no s\'ha pogut desar l\'estat de l\'execució: connexió amb Atlas perduda',
     ]);
-    expect(summaries()).toHaveLength(1); // el resum ja s'ha escrit al log abans
+    expect(summaries()).toHaveLength(1); // the summary had already been written to the log
   });
 
   it('si no es pot llegir l\'estat, ho diu al log, deixa un resum failed i no crida l\'API', async () => {
