@@ -73,12 +73,12 @@ const eventSchema = new Schema(
   { timestamps: true },
 );
 
-eventSchema.pre('validate', function (next) {
+// Sense `next`: Mongoose 9 ja no el passa als pre-hooks; una funció síncrona serveix igual a totes les versions.
+eventSchema.pre('validate', function () {
   if (!this.endDate) this.endDate = this.startDate;
   if (this.startDate && this.endDate < this.startDate) {
     this.invalidate('endDate', 'endDate ha de ser >= startDate');
   }
-  next();
 });
 
 // Índexs: el 2dsphere és imprescindible per al filtre per radi i per al NFR de < 500 ms.
