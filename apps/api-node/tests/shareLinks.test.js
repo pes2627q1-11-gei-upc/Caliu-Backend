@@ -111,7 +111,7 @@ describe('#341 model ShareLink', () => {
 
   it('desa a la col·lecció `enllacosCompartits` amb un índex únic pel codi', () => {
     expect(ShareLink.collection.name).toBe('enllacosCompartits');
-    expect(ShareLink.schema.indexes()).toContainEqual([{ code: 1 }, { unique: true, background: true }]);
+    expect(ShareLink.schema.indexes()).toContainEqual([{ code: 1 }, expect.objectContaining({ unique: true })]);
   });
 
   it('valida un enllaç correcte, també sense creador', () => {

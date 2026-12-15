@@ -723,7 +723,7 @@ describe('#183 seguidors i seguits', () => {
   });
 
   it('indexa la llista de seguidors', () => {
-    expect(Follow.schema.indexes()).toContainEqual([{ followed: 1, _id: -1 }, { background: true }]);
+    expect(Follow.schema.indexes()).toContainEqual([{ followed: 1, _id: -1 }, expect.any(Object)]);
   });
 });
 

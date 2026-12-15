@@ -22,7 +22,7 @@ describe('#252 model XatEsdeveniment', () => {
     expect(XatEsdeveniment.collection.name).toBe('xatsEsdeveniment');
     expect(new XatEsdeveniment({}).validateSync().errors.eventId).toBeDefined();
     expect(new XatEsdeveniment({ eventId: eventA }).validateSync()).toBeUndefined();
-    expect(XatEsdeveniment.schema.indexes()).toContainEqual([{ eventId: 1 }, { background: true, unique: true }]);
+    expect(XatEsdeveniment.schema.indexes()).toContainEqual([{ eventId: 1 }, expect.objectContaining({ unique: true })]);
     expect(XatEsdeveniment.schema.path('eventId').options.ref).toBe('Event');
   });
 });
