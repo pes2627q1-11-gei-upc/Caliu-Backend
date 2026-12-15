@@ -9,7 +9,7 @@ from app.chatbot.intent import TZ, normalize_filters
 from app.chatbot.plan import answer_chat, plan_reply
 from app.main import app
 
-# Dissabte 21/11/2026 a les 10:00, a Girona.
+# Saturday 21/11/2026 at 10:00, in Girona.
 NOW = datetime(2026, 11, 21, 10, 0, tzinfo=TZ)
 CATEDRAL = [2.8259, 41.9875]
 RAMBLA = [2.8240, 41.9845]
@@ -30,13 +30,13 @@ def event(title, start, end, coords=None, municipality="Girona"):
 SATURDAY = [
     event("Visita guiada al Call", at(10, 30), at(12), CATEDRAL),
     event("Concert vermut", at(12, 30), at(13, 30), RAMBLA),
-    event("Titelles", at(16), at(17), RAMBLA),  # 2,5 h després del vermut (màxim 3 h)
+    event("Titelles", at(16), at(17), RAMBLA),  # 2.5 h after the vermouth (maximum 3 h)
 ]
 SUNDAY = [event("Fira de diumenge", at(11, day=22), at(12, day=22), CATEDRAL)]
 
 
 class FakeCollection:
-    # Retorna sempre els mateixos documents: el filtratge per dia el fa build_itinerary amb `until`.
+    # Always returns the same documents: build_itinerary does the per-day filtering with `until`.
     def __init__(self, documents):
         self.documents = documents
         self.projections = []
@@ -91,9 +91,26 @@ def test_itinerary_request_returns_a_plan():
         "2. 12:30–13:30 · Concert vermut (Girona)\n"
         "3. 16:00–17:00 · Titelles (Girona)"
     )
-    assert len(extract.calls) == 1  # una sola extracció de filtres
-    assert gemini.calls == []  # el pla no necessita una segona crida a Gemini
-    assert all(p.get("location") == 1 for p in collection.projections)  # coordenades per a les distàncies
+    assert len(extract.calls) == 1  # a single filter extraction
+    assert gemini.calls == []  # the plan does not need a second Gemini call
+    assert all(p.get("location") == 1 for p in collection.projections)  # coordinates for the distances
+
+
+def test_exhausted_quota_on_extraction_skips_the_answer_call():
+    # #361: if the filter extraction already gets a 429, the second call would fail too: the alternative
+    # answer is given with the upcoming events, without calling Gemini again.
+    from app.chatbot.intent import IntentQuotaError
+
+    def exhausted(message, now):
+        raise IntentQuotaError("Quota de Gemini esgotada")
+
+    gemini = FakeGemini()
+    answer = answer_chat("què faig dissabte?", now=NOW, client=gemini, collection=FakeCollection(SATURDAY),
+                         filter_extractor=exhausted)
+
+    assert answer["type"] == "fallback"
+    assert "Visita guiada al Call" in answer["reply"]
+    assert gemini.calls == []
 
 
 def test_steps_keep_the_widget_fields():
@@ -125,7 +142,7 @@ def test_future_day_and_time_of_day_bound_the_plan():
 
 
 def test_whole_future_day_starts_at_midnight_and_still_plans_the_day():
-    # «itinerari per diumenge»: el pla comença a les 00:00 de diumenge i ha d'incloure el dia sencer.
+    # «itinerari per diumenge»: the plan starts at 00:00 on Sunday and must include the whole day.
     sunday = SUNDAY + [event("Concert de diumenge", at(13, day=22), at(14, day=22), RAMBLA)]
     answer = answer_chat("fes-me un itinerari per diumenge", now=NOW, client=FakeGemini(),
                          collection=FakeCollection(sunday),
@@ -135,9 +152,9 @@ def test_whole_future_day_starts_at_midnight_and_still_plans_the_day():
 
 
 def test_text_answer_includes_the_cards_of_the_events_it_mentions():
-    # Integració amb #54: la resposta de text porta les targetes dels esdeveniments que esmenta.
-    # FakeCollection retorna els mateixos documents a les tres consultes de retrieve_upcoming_events; amb
-    # Mongo real (propers, en curs curts i en curs llargs) no se solapen. Aquí només els dona la primera.
+    # Integration with #54: the text answer carries the cards of the events it mentions.
+    # FakeCollection returns the same documents for the three queries of retrieve_upcoming_events; with
+    # real Mongo (upcoming, short ongoing and long ongoing) they do not overlap. Here only the first one returns them.
     class OnceCollection(FakeCollection):
         def find(self, query, projection, **kwargs):
             cursor = super().find(query, projection, **kwargs)

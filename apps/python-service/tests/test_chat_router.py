@@ -89,7 +89,7 @@ def test_messages_endpoint_returns_interpreted_filters(monkeypatch):
         return normalize_filters({"audience": "infantil", "time_of_day": "tarda", "free": True}, NOW)
 
     def fake_answer(message, history, language, filter_extractor=None):
-        # Com answer_chat: extreu els filtres una sola vegada amb l'extractor que rep.
+        # Like answer_chat: extracts the filters only once with the extractor it receives.
         filter_extractor(message, now=NOW)
         return {"type": "text", "reply": "Et recomano un taller.", "events": []}
 
@@ -107,8 +107,8 @@ def test_messages_endpoint_returns_interpreted_filters(monkeypatch):
 
 
 def test_messages_endpoint_returns_null_filters_when_extraction_fails(monkeypatch):
-    # answer_chat real: l'extractor falla i continua sense filtres; només se'n substitueix la resposta
-    # (Gemini + Mongo) perquè el test no surti a la xarxa.
+    # Real answer_chat: the extractor fails and it continues without filters; only the answer
+    # (Gemini + Mongo) is replaced so the test does not go out to the network.
     import app.chatbot.plan as plan
 
     seen = {}
@@ -146,7 +146,7 @@ def test_messages_endpoint_without_interpreted_filters_returns_null(monkeypatch)
         ("ok", "es", "es"),
         ("Girona", "en", "en"),
         ("ok", None, "ca"),
-        # L'idioma del missatge té prioritat sobre el de l'app.
+        # The message language takes priority over the app's one.
         ("What can I do with the kids?", "es", "en"),
     ],
 )

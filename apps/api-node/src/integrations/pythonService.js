@@ -2,6 +2,8 @@ import { verifyAccessToken } from '../domain/auth.js';
 import { httpError } from '../domain/httpError.js';
 
 const DEFAULT_PYTHON_TIMEOUT_MS = 60_000;
+// Shorter than the chat timeout: the app waits at most 30 s for the /health/chatbot response.
+const PYTHON_HEALTH_TIMEOUT_MS = 25_000;
 const MAX_PYTHON_TIMEOUT_MS = 300_000;
 
 function pythonTimeoutMs() {
@@ -39,15 +41,33 @@ function pythonUrl(path) {
   return url.toString();
 }
 
-// Codis que Python pot retornar amb un 503 (#142). Només s'accepten aquests i el missatge el posa Node:
-// el cos de la resposta de Python mai no arriba a l'app.
+// Codes Python can return with a 503 (#142). Only these are accepted and Node sets the message:
+// the Python response body never reaches the app.
 const PYTHON_UNAVAILABLE = {
   CHATBOT_UNAVAILABLE: 'El servei de xatbot no està disponible',
   EVENTS_UNAVAILABLE: 'El servei d\'esdeveniments no està disponible',
 };
 
+// Checks whether the Python service responds to its /health. It is the query made by GET /health/chatbot:
+// the app must not know the Python URL (which has no authentication or CORS), only whether it works.
+// It never throws: any error (configuration, network, timeout, unexpected response) is `false`.
+export async function checkPythonHealth() {
+  try {
+    const response = await fetch(pythonUrl('/health'), {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(PYTHON_HEALTH_TIMEOUT_MS),
+    });
+    if (!response.ok) return false;
+    const payload = JSON.parse(await response.text());
+    return payload?.status === 'ok';
+  } catch {
+    return false;
+  }
+}
+
 export async function proxyToPython({ path, method = 'POST', token, body } = {}) {
-  // La crida ha d'anar darrere de requireAuth, que també comprova l'usuari i la sessió a MongoDB.
+  // The call must go behind requireAuth, which also checks the user and the session in MongoDB.
   verifyAccessToken(token);
   const url = pythonUrl(path);
   const timeout = pythonTimeoutMs();
@@ -66,7 +86,7 @@ export async function proxyToPython({ path, method = 'POST', token, body } = {})
     });
     text = await response.text();
   } catch (err) {
-    // `err` va com a causa: als logs es veu si ha estat connexió refusada, DNS o temps esgotat.
+    // `err` goes as the cause: the logs show whether it was a refused connection, DNS or a timeout.
     if (err?.name === 'TimeoutError') {
       throw httpError(504, 'El servei de xatbot ha tardat massa a respondre', 'CHATBOT_TIMEOUT', err);
     }
@@ -82,9 +102,9 @@ export async function proxyToPython({ path, method = 'POST', token, body } = {})
     }
   }
   if (!response.ok) {
-    // Només es mantenen els casos explícits del contracte (OpenAPI, #143): 401 i els 503 amb codi conegut.
-    // Qualsevol altre error de Python (400, 404, 422, 500…) és inesperat per a l'app: 502 CHATBOT_ERROR.
-    // L'estat de Python va als logs (causa); el cos no surt mai de Node.
+    // Only the explicit cases of the contract are kept (OpenAPI, #143): 401 and the 503s with a known code.
+    // Any other Python error (400, 404, 422, 500…) is unexpected for the app: 502 CHATBOT_ERROR.
+    // The Python status goes to the logs (cause); the body never leaves Node.
     const cause = { pythonStatus: response.status };
     const unavailable = response.status === 503 && Object.hasOwn(PYTHON_UNAVAILABLE, payload?.code);
     if (unavailable) throw httpError(503, PYTHON_UNAVAILABLE[payload.code], payload.code, cause);

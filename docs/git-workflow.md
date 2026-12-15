@@ -6,8 +6,8 @@ Estil **Git Flow** simplificat: `main` + `development` + branques `feature/...`.
 
 | Branca | Ús |
 |--------|-----|
-| `main` | Estable; el que es demostra i es desplega |
-| `development` | Integració contínua del sprint |
+| `main` | Estable; el que es demostra |
+| `development` | Integració contínua del sprint; branca que desplega Render |
 | `feature/<id-taiga>-<nom>` | Treball d’una tasca Taiga |
 
 La feature **surt de** `development` i **hi torna** amb pull request.  

@@ -3,10 +3,13 @@ import Event from '../models/Event.js';
 import Interaction from '../models/Interaction.js';
 import { EVENT_CATEGORIES } from '../domain/eventCategories.js';
 import { parseEventQuery, parseNearbyQuery, parseSearchQuery } from '../domain/eventQuery.js';
+import { eventLanguage } from '../domain/eventLanguage.js';
+import { localizeEvent } from '../domain/eventTranslation.js';
 
-// Document de Mongo (lean) -> JSON de l'API: _id passa a "id" i s'amaguen camps interns.
-export function toApi(doc, favoriteIds = null) {
-  const { _id, __v, createdAt, updatedAt, isFavorite: _isFavorite, ...rest } = doc;
+// Mongo document (lean) -> API JSON: _id becomes "id" and internal fields are hidden.
+export function toApi(doc, favoriteIds = null, language = null) {
+  const { _id, __v, createdAt, updatedAt, isFavorite: _isFavorite,
+    sourceLanguage, sourceHash, translations, translationJob, ...rest } = localizeEvent(doc, language);
   const out = { id: String(_id), ...rest };
   if (typeof out.distanceMeters === 'number') out.distanceMeters = Math.round(out.distanceMeters);
   if (favoriteIds) out.isFavorite = favoriteIds.has(out.id);
@@ -23,11 +26,11 @@ async function favoriteIdsFor(user, items) {
   return new Set(ids.map(String));
 }
 
-// Consulta comuna de GET /events i GET /events/search: filtre + (opcionalment) proximitat + paginació.
-// També la reaprofita l'API externa (controllers/external.controller.js).
+// Common query of GET /events and GET /events/search: filter + (optionally) proximity + pagination.
+// The external API reuses it too (controllers/external.controller.js).
 export async function findEvents({ filter, geo, limit, skip }) {
   if (geo) {
-    // $geoNear ordena per distància i afegeix "distanceMeters" a cada resultat.
+    // $geoNear sorts by distance and adds "distanceMeters" to each result.
     const near = {
       near: { type: 'Point', coordinates: [geo.lng, geo.lat] },
       distanceField: 'distanceMeters',
@@ -52,32 +55,35 @@ export async function findEvents({ filter, geo, limit, skip }) {
 
 export async function listEvents(req, res, next) {
   try {
-    const parsed = parseEventQuery(req.query);
+    const language = eventLanguage(req, res);
+    const parsed = parseEventQuery(req.query, undefined, { language });
     const { items, total } = await findEvents(parsed);
     const favoriteIds = await favoriteIdsFor(req.user, items);
-    res.json({ items: items.map((doc) => toApi(doc, favoriteIds)), page: parsed.page, limit: parsed.limit, total });
+    res.json({ items: items.map((doc) => toApi(doc, favoriteIds, language)), page: parsed.page, limit: parsed.limit, total });
   } catch (err) {
     next(err);
   }
 }
 
-// GET /events/search?q=...: cerca per text al títol i a les etiquetes (vegeu parseSearchQuery).
+// GET /events/search?q=...: text search in the title and tags (see parseSearchQuery).
 export async function searchEvents(req, res, next) {
   try {
-    const parsed = parseSearchQuery(req.query);
+    const language = eventLanguage(req, res);
+    const parsed = parseSearchQuery(req.query, undefined, { language });
     const { items, total } = await findEvents(parsed);
-    res.json({ items: items.map((doc) => toApi(doc)), page: parsed.page, limit: parsed.limit, total });
+    res.json({ items: items.map((doc) => toApi(doc, null, language)), page: parsed.page, limit: parsed.limit, total });
   } catch (err) {
     next(err);
   }
 }
 
-// GET /events/nearby?lat=&lng=&radiusKm=: esdeveniments propers, ordenats per distància (vegeu parseNearbyQuery).
+// GET /events/nearby?lat=&lng=&radiusKm=: nearby events, sorted by distance (see parseNearbyQuery).
 export async function nearbyEvents(req, res, next) {
   try {
+    const language = eventLanguage(req, res);
     const parsed = parseNearbyQuery(req.query);
     const { items, total } = await findEvents(parsed);
-    res.json({ items: items.map((doc) => toApi(doc)), page: parsed.page, limit: parsed.limit, total });
+    res.json({ items: items.map((doc) => toApi(doc, null, language)), page: parsed.page, limit: parsed.limit, total });
   } catch (err) {
     next(err);
   }
@@ -85,10 +91,11 @@ export async function nearbyEvents(req, res, next) {
 
 export async function getEvent(req, res, next) {
   try {
+    const language = eventLanguage(req, res);
     const { id } = req.params;
     const doc = mongoose.isValidObjectId(id) ? await Event.findById(id).lean() : null;
     if (!doc) return res.status(404).json({ error: 'Esdeveniment no trobat' });
-    res.json(toApi(doc, await favoriteIdsFor(req.user, [doc])));
+    res.json(toApi(doc, await favoriteIdsFor(req.user, [doc]), language));
   } catch (err) {
     next(err);
   }
@@ -98,7 +105,7 @@ export function listCategories(_req, res) {
   res.json({ categories: EVENT_CATEGORIES });
 }
 
-// Catàleg de parelles comarca/municipi amb esdeveniments disponibles.
+// Catalog of comarca/municipality pairs with available events.
 export async function listLocations(_req, res, next) {
   try {
     const { filter } = parseEventQuery({});

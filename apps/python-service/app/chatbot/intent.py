@@ -1,5 +1,5 @@
-# Frase en llenguatge natural -> filtres d'esdeveniments. Gemini extreu els descriptors
-# (function calling) i normalize_filters els valida: mai s'apliquen filtres inventats.
+# Natural-language sentence -> event filters. Gemini extracts the descriptors
+# (function calling) and normalize_filters validates them: made-up filters are never applied.
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from app.chatbot.catalog import (
     fold,
 )
 from app.chatbot.config import DEFAULT_MODEL, gemini_timeout_ms
+from app.chatbot.gemini_client import is_quota_error, thinking_config
 
 FUNCTION_NAME = "aplicar_filtres_esdeveniments"
 MAX_MESSAGE_LENGTH = 500
@@ -97,6 +98,11 @@ class IntentExtractionError(Exception):
     pass
 
 
+# Gemini quota exhausted while extracting the filters (#361): the answer call would fail too.
+class IntentQuotaError(IntentExtractionError):
+    pass
+
+
 @dataclass
 class EventFilters:
     from_: datetime | None = None
@@ -107,8 +113,10 @@ class EventFilters:
     time_of_day: str | None = None
     categories: list[str] = field(default_factory=list)
     audience: str | None = None
-    max_price: float | None = None  # 0 = només gratuïts
-    itinerary: bool = False  # l'usuari demana un pla de passos encadenats (#140), no un filtre
+    max_price: float | None = None  # 0 = free only
+    itinerary: bool = False  # the user asks for a plan of chained steps (#140), not a filter
+    # The Gemini quota ran out while extracting the filters (#361): it is not called again for the answer.
+    gemini_unavailable: bool = False
 
     def is_empty(self) -> bool:
         return (
@@ -178,7 +186,7 @@ def _resolve_dates(
     if not day_from:
         if not slot:
             return None, None, False
-        # Només franja ("a la tarda"): avui, o demà si ja s'ha acabat.
+        # Only a time slot ("a la tarda"): today, or tomorrow if it has already ended.
         day_from = day_to = today if _at(today, end_h) > now else today + timedelta(days=1)
 
     if day_to < today:
@@ -296,6 +304,7 @@ def _call_args(response) -> dict:
 def extract_filters(message: str, now: datetime | None = None, client=None, model: str | None = None) -> EventFilters:
     now = (now or datetime.now(TZ)).astimezone(TZ)
     client = client or _default_client()
+    model = model or os.environ.get("GEMINI_MODEL", "").strip() or DEFAULT_MODEL
     config = {
         "system_instruction": build_system_instruction(now),
         "tools": [{"function_declarations": [FUNCTION_DECLARATION]}],
@@ -304,12 +313,15 @@ def extract_filters(message: str, now: datetime | None = None, client=None, mode
         },
         "temperature": 0,
     }
+    # Without an explicit level, a Gemini 3 model thinks as much as it wants: extracting filters does not need it
+    # (#361).
+    thinking = thinking_config(model)
+    if thinking:
+        config["thinking_config"] = thinking
     try:
-        response = client.models.generate_content(
-            model=model or os.environ.get("GEMINI_MODEL", "").strip() or DEFAULT_MODEL,
-            contents=message,
-            config=config,
-        )
+        response = client.models.generate_content(model=model, contents=message, config=config)
     except Exception as exc:
+        if is_quota_error(exc):
+            raise IntentQuotaError("Quota de Gemini esgotada") from exc
         raise IntentExtractionError(f"Error en cridar Gemini: {exc}") from exc
     return normalize_filters(_call_args(response), now)

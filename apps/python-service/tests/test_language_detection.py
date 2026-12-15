@@ -45,7 +45,7 @@ def test_detects_language(text, expected):
     assert detect_language(text) == expected
 
 
-# Topònims catalans amb lletres pròpies del català (ç, à, è, ò, l·l): no han de decidir l'idioma de la frase.
+# Catalan place names with letters specific to Catalan (ç, à, è, ò, l·l): they must not decide the sentence language.
 @pytest.mark.parametrize(
     "text,expected",
     [
@@ -102,7 +102,7 @@ def test_without_clues_defaults_to_catalan():
 def test_app_locale_is_the_fallback_language():
     assert detect_conversation_language("ok", default="es") == "es"
     assert detect_conversation_language("Girona", [{"role": "user", "content": "Girona"}], default="en") == "en"
-    # El missatge i l'historial tenen prioritat; un idioma desconegut no s'aplica.
+    # The message and the history take priority; an unknown language is not applied.
     assert detect_conversation_language("què hi ha avui?", default="en") == "ca"
     assert detect_conversation_language("ok", [{"role": "user", "content": "¿Qué hay hoy?"}], default="en") == "es"
     assert detect_conversation_language("ok", default="fr") == DEFAULT_LANGUAGE
@@ -122,7 +122,7 @@ def test_system_instruction_names_the_detected_language(name):
 
 
 def test_out_of_domain_rule_also_asks_for_the_users_language():
-    # Sense això, les preguntes fora de domini es responien en català copiant la regla del prompt.
+    # Without this, out-of-domain questions were answered in Catalan by copying the prompt rule.
     text = rag.build_system_instruction(NOW, "castellà")
     assert "explica breument, en la llengua de l'usuari, que només pots ajudar" in text
 

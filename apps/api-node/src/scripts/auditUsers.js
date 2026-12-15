@@ -3,12 +3,13 @@ import { connectDB } from '../config/db.js';
 import { auditUsers } from '../config/userIndexes.js';
 
 try {
-  // Aquest comandament no crea índexs ni modifica comptes.
+  // This command neither creates indexes nor modifies accounts.
   mongoose.set('autoIndex', false);
   await connectDB();
   const report = await auditUsers();
   console.log(JSON.stringify(report, null, 2));
-  if (report.duplicateGroups.length || report.invalidUserIds.length || report.nonCanonicalPreferencesIds.length) {
+  if (report.duplicateGroups.length || report.invalidUserIds.length || report.nonCanonicalPreferencesIds.length
+    || report.reservedUsernameIds.length) {
     process.exitCode = 1;
   }
 } catch {

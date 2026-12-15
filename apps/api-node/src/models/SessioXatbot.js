@@ -5,9 +5,9 @@ export const SESSION_TITLE_LENGTH = 80;
 const sessioXatbotSchema = new mongoose.Schema(
   {
     userId: { type: mongoose.Schema.Types.ObjectId, required: true, ref: 'User', index: true },
-    // Historial (#163): inici del primer missatge de l'usuari. Sense valor mentre la sessió és buida.
+    // History (#163): beginning of the user's first message. No value while the session is empty.
     title: { type: String, trim: true, maxlength: SESSION_TITLE_LENGTH },
-    // Últim missatge desat (o creació de la sessió): ordena l'historial de la més recent a la més antiga.
+    // Last saved message (or session creation): sorts the history from most recent to oldest.
     lastActivityAt: { type: Date, default: Date.now },
   },
   { timestamps: true },

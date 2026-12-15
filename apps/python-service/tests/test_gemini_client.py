@@ -65,7 +65,7 @@ def test_generate_returns_model_text(monkeypatch):
         config={
             "temperature": 0.25,
             "max_output_tokens": 2048,
-            "thinking_config": types.ThinkingConfig(thinking_level="LOW"),
+            "thinking_config": types.ThinkingConfig(thinking_level="MINIMAL"),  # default model: Flash (#361)
         },
     )
 
@@ -82,7 +82,7 @@ def test_generate_sends_system_instruction(monkeypatch):
         config={
             "temperature": 0.25,
             "max_output_tokens": 2048,
-            "thinking_config": types.ThinkingConfig(thinking_level="LOW"),
+            "thinking_config": types.ThinkingConfig(thinking_level="MINIMAL"),
             "system_instruction": "Ets l'assistent de Caliu",
         },
     )
@@ -97,6 +97,15 @@ def test_generate_omits_thinking_level_for_models_without_it(monkeypatch, model)
         assert GeminiClient(model=model).generate("Bon dia") == "Hola"
     config = mock_client.models.generate_content.call_args.kwargs["config"]
     assert "thinking_config" not in config
+
+
+@pytest.mark.parametrize("model,level", [
+    ("gemini-3.1-flash-lite", "MINIMAL"),
+    ("models/gemini-3.8-flash", "MINIMAL"),
+    ("gemini-3-pro", "LOW"),  # Pro models do not accept MINIMAL
+])
+def test_thinking_level_is_minimal_for_flash_models(model, level):
+    assert thinking_config(model) == types.ThinkingConfig(thinking_level=level)
 
 
 def test_generate_sends_thinking_level_to_gemini_3_models(monkeypatch):
@@ -132,13 +141,13 @@ def test_generate_reports_max_token_truncation(monkeypatch):
             client.generate("Bon dia")
 
 
-# --- #142: temps màxim i reintents -----------------------------------------------------------------
+# --- #142: timeout and retries -----------------------------------------------------------------
 
 import httpx  # noqa: E402
 from google.genai.errors import ClientError, ServerError  # noqa: E402
 
 from app.chatbot import config  # noqa: E402
-from app.chatbot.gemini_client import GeminiUnavailableError  # noqa: E402
+from app.chatbot.gemini_client import GeminiQuotaError, GeminiUnavailableError, thinking_config  # noqa: E402
 
 
 def _client_with(monkeypatch, effects, retries=None):
@@ -167,7 +176,6 @@ def test_retries_a_transient_error_and_returns_the_answer(monkeypatch):
 
 @pytest.mark.parametrize("error", [
     _server_error(504),
-    ClientError(429, {"error": {"code": 429, "message": "quota", "status": "RESOURCE_EXHAUSTED"}}, None),
     httpx.ReadTimeout("timed out"),
     httpx.ConnectError("connection refused"),
 ])
@@ -177,6 +185,17 @@ def test_gives_up_after_the_retries_with_a_specific_error(monkeypatch, error):
         client.generate("Bon dia")
     assert mock.models.generate_content.call_count == 3
     assert client.waits == [0.5, 1.0]
+
+
+def test_does_not_retry_when_the_quota_is_exhausted(monkeypatch):
+    # #361: retrying a 429 does not recover the quota, it only makes you wait and uses another request.
+    quota = ClientError(429, {"error": {"code": 429, "message": "quota", "status": "RESOURCE_EXHAUSTED"}}, None)
+    client, mock = _client_with(monkeypatch, [quota, SimpleNamespace(text="no s'hi arriba")], retries=2)
+    with pytest.raises(GeminiQuotaError):
+        client.generate("Bon dia")
+    assert mock.models.generate_content.call_count == 1
+    assert client.waits == []
+    assert issubclass(GeminiQuotaError, GeminiUnavailableError)  # the chat gives the alternative answer to it
 
 
 def test_does_not_retry_permanent_errors(monkeypatch):

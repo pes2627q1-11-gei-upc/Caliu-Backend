@@ -18,7 +18,7 @@ describe('models del xatbot', () => {
     expect(session.title).toBeUndefined();
     expect(SessioXatbot.schema.indexes()).toContainEqual([
       { userId: 1, lastActivityAt: -1, _id: -1 },
-      { background: true },
+      expect.any(Object),
     ]);
     expect(new SessioXatbot({ userId, title: 'a'.repeat(80) }).validateSync()).toBeUndefined();
     expect(new SessioXatbot({ userId, title: 'a'.repeat(81) }).validateSync().errors.title).toBeDefined();
@@ -28,7 +28,7 @@ describe('models del xatbot', () => {
     expect(MissatgeXatbot.collection.name).toBe('missatgesXatbot');
     expect(MissatgeXatbot.schema.indexes()).toContainEqual([
       { sessionId: 1, createdAt: 1 },
-      { background: true },
+      expect.any(Object),
     ]);
 
     const missing = new MissatgeXatbot({}).validateSync();

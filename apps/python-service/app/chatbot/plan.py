@@ -1,6 +1,6 @@
-# Resposta "pla" del xatbot (#140, HU #13): quan l'usuari demana un itinerari, es retorna una llista de
-# passos encadenats (build_itinerary, #139) que l'app mostra amb un widget dins del xat. La resta de
-# missatges continuen sent una resposta de text de Gemini.
+# "plan" chatbot answer (#140, HU #13): when the user asks for an itinerary, a list of
+# chained steps is returned (build_itinerary, #139) that the app shows with a widget inside the chat. The other
+# messages are still a Gemini text answer.
 
 import logging
 from dataclasses import replace
@@ -19,7 +19,7 @@ from app.chatbot.rag import (
 
 logger = logging.getLogger(__name__)
 
-# Text que acompanya el pla. Sense una segona crida a Gemini: el pla es pot mostrar encara que falli.
+# Text accompanying the plan. Without a second Gemini call: the plan can be shown even if it fails.
 TEXTS = {
     "ca": {
         "plan": "Aquí tens un itinerari de {n} passos per al {date}:",
@@ -59,10 +59,10 @@ def plan_reply(steps: list[dict], day: datetime, language: str = DEFAULT_LANGUAG
     return "\n".join([header, *lines])
 
 
-# Resposta del xat: {"type": "plan", "reply", "events": [], "plan": {"date", "steps"}} si es demana un
-# itinerari, {"type": "text", "reply", "events"} per a la resta (també si l'itinerari no té cap pas), o
-# {"type": "fallback", "reply", "events": []} si Gemini no ha pogut respondre després dels reintents (#142).
-# `events` són les targetes clicables dels esdeveniments que esmenta la resposta (#54).
+# Chat answer: {"type": "plan", "reply", "events": [], "plan": {"date", "steps"}} if an
+# itinerary is requested, {"type": "text", "reply", "events"} for the rest (also if the itinerary has no step), or
+# {"type": "fallback", "reply", "events": []} if Gemini could not respond after the retries (#142).
+# `events` are the clickable cards of the events the answer mentions (#54).
 def answer_chat(
     message: str,
     now: datetime | None = None,
@@ -74,7 +74,7 @@ def answer_chat(
 ) -> dict:
     now = (now or datetime.now(TZ)).astimezone(TZ)
     filters = extract_message_filters(message, now, history, filter_extractor)
-    # Una data passada la respon el text normal, que ja explica que ha passat.
+    # A past date is answered by the normal text, which already explains that it has passed.
     if not filters.itinerary or filters.date_passed:
         try:
             reply, cards = answer_with_events_and_cards(
@@ -82,14 +82,14 @@ def answer_chat(
                 language_name=LANGUAGE_NAMES.get(language), filters=filters,
             )
         except AnswerUnavailableError as exc:
-            # Reintents esgotats, error de connexió o resposta sense text. Els errors de Mongo i de
-            # configuració (p. ex. sense GEMINI_API_KEY) es propaguen i donen un 503.
+            # Retries exhausted, connection error or answer without text. Mongo and
+            # configuration errors (e.g. without GEMINI_API_KEY) are propagated and give a 503.
             logger.exception("Gemini no ha pogut respondre; es retorna la resposta alternativa")
             reply = fallback_reply(exc.events, exc.alternatives, now, language)
             return {"type": "fallback", "reply": reply, "events": []}
         return {"type": "text", "reply": reply, "events": cards}
 
-    # Un itinerari és per a un sol dia: el primer dia demanat, des d'ara si és avui.
+    # An itinerary is for a single day: the first requested day, from now if it is today.
     start = max(filters.from_ or now, now).astimezone(TZ)
     end_of_day = datetime.combine(start.date(), time(23, 59, 59), TZ)
     until = min(filters.to, end_of_day) if filters.to else end_of_day
@@ -98,7 +98,7 @@ def answer_chat(
     )
     steps = build_itinerary(events, start, until=until) if until > start else []
     reply = plan_reply(steps, start, language)
-    # Sense targetes (#54): els passos del pla ja porten l'id i les dades de cada esdeveniment.
+    # Without cards (#54): the plan steps already carry the id and the data of each event.
     if not steps:
         return {"type": "text", "reply": reply, "events": []}
     return {"type": "plan", "reply": reply, "events": [],

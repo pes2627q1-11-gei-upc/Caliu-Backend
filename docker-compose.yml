@@ -21,13 +21,23 @@ services:
     restart: unless-stopped
     environment:
       PORT: 3000
-      # Base de dades de l'API: per defecte el Mongo local d'aquest compose. Per usar la d'Atlas (on el trigger
-      # omple la col·lecció `esdeveniments`) definiu API_MONGO_URI al .env, amb el nom de BD: .../Caliu?...
+      # API database: by default the local Mongo of this compose. To use the Atlas one (where the trigger
+      # fills the `esdeveniments` collection) set API_MONGO_URI in .env, with the DB name: .../Caliu?...
       MONGO_URI: ${API_MONGO_URI:-mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongo:27017/${MONGO_DB}?authSource=admin}
       JWT_SECRET: ${JWT_SECRET}
+      TERMS_VERSION: ${TERMS_VERSION:-}
+      TERMS_URL: ${TERMS_URL:-}
+      GOOGLE_WEB_CLIENT_ID: ${GOOGLE_WEB_CLIENT_ID:-}
       PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:3000}
+      # Base of the shared link URLs (#341); empty = PUBLIC_API_URL.
+      PUBLIC_SHARE_BASE_URL: ${PUBLIC_SHARE_BASE_URL:-}
+      ANDROID_CERT_SHA256: ${ANDROID_CERT_SHA256:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       RESET_EMAIL_FROM: ${RESET_EMAIL_FROM:-}
+      GMAIL_CLIENT_ID: ${GMAIL_CLIENT_ID:-}
+      GMAIL_CLIENT_SECRET: ${GMAIL_CLIENT_SECRET:-}
+      GMAIL_REFRESH_TOKEN: ${GMAIL_REFRESH_TOKEN:-}
+      FIREBASE_SERVICE_ACCOUNT: ${FIREBASE_SERVICE_ACCOUNT:-}
       JWT_TTL_SECONDS: ${JWT_TTL_SECONDS:-3600}
       PYTHON_SERVICE_URL: ${PYTHON_SERVICE_URL}
       PYTHON_TIMEOUT_MS: ${PYTHON_TIMEOUT_MS:-60000}
@@ -36,7 +46,11 @@ services:
       WAYGO_API_URL: ${WAYGO_API_URL:-}
       WAYGO_API_KEY: ${WAYGO_API_KEY:-}
       WAYGO_TIMEOUT_MS: ${WAYGO_TIMEOUT_MS:-}
-      # development mostra els esdeveniments seed a l'API externa; production els amaga (com el xat).
+      # Only read by the events:translate command, never by HTTP queries.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      EVENT_TRANSLATION_MODEL: ${EVENT_TRANSLATION_MODEL:-gemini-3.1-flash-lite}
+      EVENT_TRANSLATION_MAX_OUTPUT_TOKENS: ${EVENT_TRANSLATION_MAX_OUTPUT_TOKENS:-4096}
+      # development shows seed events in the external API; production hides them (like the chat).
       APP_ENV: ${APP_ENV:-production}
     ports:
       - "${NODE_PORT:-3000}:3000"
@@ -55,8 +69,8 @@ services:
       GEMINI_MODEL: ${GEMINI_MODEL:-}
       GEMINI_TIMEOUT_MS: ${GEMINI_TIMEOUT_MS:-}
       GEMINI_RETRIES: ${GEMINI_RETRIES:-}
-    # Servei intern sense autenticació pròpia: no publicar el port ni eliminar
-    # l'aïllament de xarxa; només api-node hi ha d'accedir.
+    # Internal service without its own authentication: do not publish the port or remove
+    # the network isolation; only api-node must access it.
     expose:
       - "8000"
     depends_on:

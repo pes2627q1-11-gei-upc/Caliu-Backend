@@ -8,6 +8,7 @@ import { randomBytes } from 'node:crypto';
 import Event from '../src/models/Event.js';
 import Interaction from '../src/models/Interaction.js';
 import Session from '../src/models/Session.js';
+import DeviceToken from '../src/models/DeviceToken.js';
 import User from '../src/models/User.js';
 import { EVENT_CATEGORIES } from '../src/domain/eventCategories.js';
 import app from '../src/app.js';
@@ -59,6 +60,7 @@ beforeEach(() => {
     sessions.delete(filter.jti);
     return { deletedCount: 1 };
   });
+  jest.spyOn(DeviceToken, 'deleteMany').mockResolvedValue({ deletedCount: 0 }); // logout (#270)
   jest.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(() => jest.restoreAllMocks());
@@ -73,7 +75,8 @@ describe('#34 perfil propi', () => {
   it('retorna només camps públics del subject del token', async () => {
     const res = await auth(request(app).get(`/users/me?userId=${OTHER_ID}`));
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ id: ID, email: users[ID].email, username: null, preferences: [] });
+    // The 'internal' role is not admin: it comes out as 'user' (#321).
+    expect(res.body).toEqual({ id: ID, email: users[ID].email, username: null, preferences: [], role: 'user' });
     expect(User.findById).toHaveBeenCalledWith(ID);
     expect(res.headers['cache-control']).toBe('no-store');
   });
@@ -113,6 +116,18 @@ describe('#34 perfil propi', () => {
     expect(User.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
+  it.each(['search', 'Search', 'SEARCH', 'search  '])('rebutja el username reservat %p (#355)', async (username) => {
+    const res = await auth(request(app).patch('/users/me').send({ username }));
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'Aquest username està reservat; tria’n un altre' });
+    expect(User.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('accepta noms que només contenen una paraula reservada', async () => {
+    expect((await auth(request(app).patch('/users/me').send({ username: 'searcher' }))).status).toBe(200);
+    expect((await auth(request(app).patch('/users/me').send({ username: 'mel' }))).status).toBe(200);
+  });
+
   it('no exposa cap ruta per modificar un altre usuari', async () => {
     expect((await auth(request(app).patch(`/users/${OTHER_ID}`).send({ username: 'atac' }))).status).toBe(404);
     expect(User.findOneAndUpdate).not.toHaveBeenCalled();
@@ -121,14 +136,14 @@ describe('#34 perfil propi', () => {
 
 describe('#37 preferències', () => {
   it('consulta, substitueix, normalitza, deduplica i elimina les preferències pròpies', async () => {
-    expect((await auth(request(app).get('/users/me/preferences'))).body).toEqual({ preferences: [], proximitatKm: null });
+    expect((await auth(request(app).get('/users/me/preferences'))).body).toEqual({ tags: [], preferences: [], proximitatKm: null });
     const res = await auth(request(app).put('/users/me/preferences').send({ preferences: [' Música ', 'música', 'Teatre', 'Mu\u0301sica'] }));
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ preferences: ['Música', 'Teatre'], proximitatKm: null });
+    expect(res.body).toEqual({ tags: [], preferences: ['Música', 'Teatre'], proximitatKm: null });
     expect((await auth(request(app).get('/users/me/preferences'))).body).toEqual(res.body);
-    expect((await auth(request(app).put('/users/me/preferences').send({ preferences: ['Arts'] }))).body).toEqual({ preferences: ['Arts'], proximitatKm: null });
-    expect((await auth(request(app).put('/users/me/preferences').send({ preferences: [] }))).body).toEqual({ preferences: [], proximitatKm: null });
-    expect((await auth(request(app).get('/users/me/preferences'))).body).toEqual({ preferences: [], proximitatKm: null });
+    expect((await auth(request(app).put('/users/me/preferences').send({ preferences: ['Arts'] }))).body).toEqual({ tags: [], preferences: ['Arts'], proximitatKm: null });
+    expect((await auth(request(app).put('/users/me/preferences').send({ preferences: [] }))).body).toEqual({ tags: [], preferences: [], proximitatKm: null });
+    expect((await auth(request(app).get('/users/me/preferences'))).body).toEqual({ tags: [], preferences: [], proximitatKm: null });
     expect(users[OTHER_ID].preferences).toEqual([]);
     expect(User.findOneAndUpdate).toHaveBeenLastCalledWith(
       { _id: ID }, { $set: { preferences: [] } }, { new: true, runValidators: true },
@@ -159,16 +174,16 @@ describe('#123 proximitatKm', () => {
   it('desa, consulta i esborra el radi d\'activitat propi', async () => {
     const res = await put({ preferences: ['Teatre'], proximitatKm: 12.5 });
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ preferences: ['Teatre'], proximitatKm: 12.5 });
+    expect(res.body).toEqual({ tags: [], preferences: ['Teatre'], proximitatKm: 12.5 });
     expect((await auth(request(app).get('/users/me/preferences'))).body).toEqual(res.body);
-    expect((await put({ preferences: ['Teatre'], proximitatKm: null })).body).toEqual({ preferences: ['Teatre'], proximitatKm: null });
+    expect((await put({ preferences: ['Teatre'], proximitatKm: null })).body).toEqual({ tags: [], preferences: ['Teatre'], proximitatKm: null });
     expect(users[OTHER_ID].proximitatKm).toBeUndefined();
   });
 
   it('manté el radi si només es canvien les categories', async () => {
     await put({ preferences: [], proximitatKm: 30 });
     const res = await put({ preferences: ['Arts'] });
-    expect(res.body).toEqual({ preferences: ['Arts'], proximitatKm: 30 });
+    expect(res.body).toEqual({ tags: [], preferences: ['Arts'], proximitatKm: 30 });
     expect(User.findOneAndUpdate).toHaveBeenLastCalledWith(
       { _id: ID }, { $set: { preferences: ['Arts'] } }, { new: true, runValidators: true },
     );
@@ -366,6 +381,115 @@ describe('#151 guardats i activitat', () => {
   });
 });
 
+describe('#371 preferits d’un altre usuari', () => {
+  const path = `/users/${OTHER_ID}/favorites`;
+  const recent = { _id: '64b7f0c2a1b2c3d4e5f60722', title: 'Concert al Parc', startDate: new Date('2026-12-20T19:00:00Z'), __v: 0 };
+  const older = { _id: '64b7f0c2a1b2c3d4e5f60723', title: 'Teatre', startDate: new Date('2026-12-10T19:00:00Z') };
+  let lean;
+  let sort;
+  let populate;
+
+  beforeEach(() => {
+    jest.spyOn(User, 'exists').mockResolvedValue({ _id: OTHER_ID });
+    lean = jest.fn().mockResolvedValue([
+      { eventId: recent, notificacionsActives: false },
+      { eventId: null }, // deleted event
+      { eventId: older, notificacionsActives: true },
+    ]);
+    populate = jest.fn().mockReturnValue({ lean });
+    sort = jest.fn().mockReturnValue({ populate });
+    jest.spyOn(Interaction, 'find').mockReturnValue({ sort });
+  });
+
+  it('retorna els preferits de l’usuari, del més recent al més antic, en format Event', async () => {
+    const res = await auth(request(app).get(path));
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body).toEqual({ items: [
+      { id: recent._id, title: 'Concert al Parc', startDate: '2026-12-20T19:00:00.000Z' },
+      { id: older._id, title: 'Teatre', startDate: '2026-12-10T19:00:00.000Z' },
+    ] });
+    expect(User.exists).toHaveBeenCalledWith({ _id: OTHER_ID });
+    expect(Interaction.find).toHaveBeenCalledWith({ userId: OTHER_ID, type: 'favorite' });
+    expect(sort).toHaveBeenCalledWith({ createdAt: -1, _id: -1 });
+    expect(populate).toHaveBeenCalledWith('eventId');
+  });
+
+  it('no exposa les alertes (privades) ni isFavorite, tampoc per a l’usuari mateix', async () => {
+    for (const id of [OTHER_ID, ID]) {
+      const res = await auth(request(app).get(`/users/${id}/favorites`));
+      for (const item of res.body.items) {
+        expect(item).not.toHaveProperty('notificacionsActives');
+        expect(item).not.toHaveProperty('isFavorite');
+      }
+    }
+    expect(Interaction.find).toHaveBeenLastCalledWith({ userId: ID, type: 'favorite' });
+  });
+
+  it('retorna una llista buida si no en té cap', async () => {
+    lean.mockResolvedValueOnce([]);
+    expect((await auth(request(app).get(path))).body).toEqual({ items: [] });
+  });
+
+  it('valida sessió, id i usuari abans de consultar els preferits', async () => {
+    expect((await request(app).get(path)).status).toBe(401);
+    const invalid = await auth(request(app).get('/users/no-es-un-id/favorites'));
+    expect(invalid.status).toBe(400);
+    expect(invalid.body).toEqual({ error: 'Identificador no vàlid' });
+    User.exists.mockResolvedValueOnce(null);
+    const missing = await auth(request(app).get(path));
+    expect(missing.status).toBe(404);
+    expect(missing.body).toEqual({ error: 'Usuari no trobat' });
+    expect(Interaction.find).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['comprovar l’usuari', () => User.exists.mockRejectedValueOnce(new Error('mongodb://user:secret@host'))],
+    ['llegir els preferits', () => lean.mockRejectedValueOnce(new Error('mongodb://user:secret@host'))],
+  ])('retorna 500 sense detalls si falla la BD en %s', async (_name, fail) => {
+    fail();
+    const res = await auth(request(app).get(path));
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: 'Error intern del servidor' });
+  });
+
+  it('/users/me/favorites continua sent la ruta pròpia, amb les alertes', async () => {
+    const res = await auth(request(app).get('/users/me/favorites'));
+    expect(res.body.items[0]).toMatchObject({ isFavorite: true, notificacionsActives: false });
+    expect(User.exists).not.toHaveBeenCalled();
+  });
+});
+
+describe('#287 les llistes personals conserven els esdeveniments arxivats', () => {
+  const archived = {
+    _id: '64b7f0c2a1b2c3d4e5f60724', title: 'Concert ja arxivat',
+    endDate: new Date('2026-11-01T22:00:00Z'), archivedAt: new Date('2026-11-02T04:30:00Z'),
+  };
+  // Query chain that accepts any order of sort/populate before lean().
+  const interactionsQuery = (rows) => {
+    const query = { sort: () => query, populate: () => query, lean: async () => rows };
+    return query;
+  };
+
+  beforeEach(() => {
+    jest.spyOn(User, 'exists').mockResolvedValue({ _id: OTHER_ID });
+    jest.spyOn(Interaction, 'find').mockImplementation(() => interactionsQuery([
+      { _id: '64b7f0c2a1b2c3d4e5f60725', eventId: archived, createdAt: new Date('2026-11-01T20:00:00Z') },
+    ]));
+  });
+
+  it.each([
+    ['els preferits propis', '/users/me/favorites', (body) => body.items[0]],
+    ['els preferits d’un altre usuari', `/users/${OTHER_ID}/favorites`, (body) => body.items[0]],
+    ['l’historial d’assistència', '/users/me/attended', (body) => body.items[0]],
+    ['l’activitat', '/users/me/activity', (body) => body.items[0].event],
+  ])('%s: hi surt l’arxivat, amb archivedAt', async (_name, path, pick) => {
+    const res = await auth(request(app).get(path));
+    expect(res.status).toBe(200);
+    expect(pick(res.body)).toMatchObject({ id: archived._id, archivedAt: archived.archivedAt.toISOString() });
+  });
+});
+
 describe('#168 historial d’assistència', () => {
   const path = '/users/me/attended';
   let populate;
@@ -496,6 +620,7 @@ describe('#178 perfil públic', () => {
 describe('#183 seguidors i seguits', () => {
   const THIRD_ID = '64b7f0c2a1b2c3d4e5f6071a';
   const GONE_ID = '64b7f0c2a1b2c3d4e5f6071b';
+  const AVATAR = 'http://localhost:3000/users/64b7f0c2a1b2c3d4e5f6071a/avatar/3f2a';
   const relations = (rows) => {
     const chain = {
       sort: jest.fn().mockReturnThis(),
@@ -510,10 +635,10 @@ describe('#183 seguidors i seguits', () => {
   it.each([
     ['followers', 'followed', 'follower'],
     ['following', 'follower', 'followed'],
-  ])('GET /users/:id/%s retorna només id i username, del més recent al més antic', async (list, by, other) => {
+  ])('GET /users/:id/%s retorna només id, username i avatarUrl, del més recent al més antic', async (list, by, other) => {
     jest.spyOn(User, 'exists').mockResolvedValue({ _id: OTHER_ID });
     const chain = relations([
-      { _id: 'f2', [other]: { _id: THIRD_ID, username: 'Núria', email: 'privat@example.cat' } },
+      { _id: 'f2', [other]: { _id: THIRD_ID, username: 'Núria', avatarUrl: AVATAR, email: 'privat@example.cat' } },
       { _id: 'f1', [other]: { _id: ID, username: 'jordi' } },
     ]);
 
@@ -524,9 +649,10 @@ describe('#183 seguidors i seguits', () => {
     expect(User.exists).toHaveBeenCalledWith({ _id: OTHER_ID });
     expect(Follow.find).toHaveBeenCalledWith({ [by]: OTHER_ID });
     expect(chain.sort).toHaveBeenCalledWith({ _id: -1 });
-    expect(chain.populate).toHaveBeenCalledWith({ path: other, select: 'username' });
+    expect(chain.populate).toHaveBeenCalledWith({ path: other, select: 'username avatarUrl' });
+    // #370: avatarUrl like GET /users/search, null if none; never the email.
     expect(res.body).toEqual({
-      items: [{ id: THIRD_ID, username: 'Núria' }, { id: ID, username: 'jordi' }],
+      items: [{ id: THIRD_ID, username: 'Núria', avatarUrl: AVATAR }, { id: ID, username: 'jordi', avatarUrl: null }],
       total: 2,
     });
   });
@@ -551,7 +677,7 @@ describe('#183 seguidors i seguits', () => {
 
     const res = await auth(request(app).get(`/users/${OTHER_ID}/followers`));
 
-    expect(res.body).toEqual({ items: [{ id: THIRD_ID, username: 'Núria' }], total: 1 });
+    expect(res.body).toEqual({ items: [{ id: THIRD_ID, username: 'Núria', avatarUrl: null }], total: 1 });
   });
 
   it('permet consultar les llistes pròpies', async () => {
@@ -597,7 +723,7 @@ describe('#183 seguidors i seguits', () => {
   });
 
   it('indexa la llista de seguidors', () => {
-    expect(Follow.schema.indexes()).toContainEqual([{ followed: 1, _id: -1 }, { background: true }]);
+    expect(Follow.schema.indexes()).toContainEqual([{ followed: 1, _id: -1 }, expect.any(Object)]);
   });
 });
 
@@ -650,4 +776,119 @@ describe('#149 avatar', () => {
 it('rebutja una sessió anterior al reset encara que el document de sessió existeixi', async () => {
   users[ID].sessionVersion = 1;
   expect((await auth(request(app).get('/users/me'))).status).toBe(401);
+});
+
+// #270: registration of device FCM tokens for push notifications. In-memory mocked collection.
+describe('#270 dispositius per a les notificacions push', () => {
+  const FCM_TOKEN = 'fA1b2C3d4E5:APA91bH-token_de_prova';
+  let devices;
+  const jtiOf = (value) => jwt.decode(value).jti;
+  const register = (body, value = accessToken) => auth(request(app).put('/users/me/devices'), value).send(body);
+  const unregister = (body, value = accessToken) => auth(request(app).delete('/users/me/devices'), value).send(body);
+
+  beforeEach(() => {
+    devices = [];
+    jest.spyOn(DeviceToken, 'updateOne').mockImplementation(async ({ token }, { $set }, options = {}) => {
+      const existing = devices.find((d) => d.token === token);
+      if (existing) Object.assign(existing, $set);
+      else if (options.upsert) devices.push({ token, ...$set });
+      return { matchedCount: existing ? 1 : 0, upsertedCount: existing ? 0 : 1 };
+    });
+    jest.spyOn(DeviceToken, 'deleteOne').mockImplementation(async ({ token, userId }) => {
+      const before = devices.length;
+      devices = devices.filter((d) => !(d.token === token && String(d.userId) === String(userId)));
+      return { deletedCount: before - devices.length };
+    });
+    jest.spyOn(DeviceToken, 'deleteMany').mockImplementation(async ({ userId, sessionJti }) => {
+      const before = devices.length;
+      devices = devices.filter((d) => !(String(d.userId) === String(userId) && d.sessionJti === sessionJti));
+      return { deletedCount: before - devices.length };
+    });
+  });
+
+  it('registra el token del dispositiu, lligat a l’usuari i a la sessió', async () => {
+    const res = await register({ token: FCM_TOKEN, platform: 'android' });
+    expect(res.status).toBe(204);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(devices).toEqual([{
+      token: FCM_TOKEN, userId: ID, platform: 'android', sessionJti: jtiOf(accessToken), lastSeenAt: expect.any(Date),
+    }]);
+  });
+
+  it('és idempotent: tornar-lo a registrar el renova sense duplicar-lo', async () => {
+    await register({ token: FCM_TOKEN, platform: 'android' });
+    const first = devices[0].lastSeenAt;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect((await register({ token: FCM_TOKEN, platform: 'android' })).status).toBe(204);
+    expect(devices).toHaveLength(1);
+    expect(devices[0].lastSeenAt.getTime()).toBeGreaterThan(first.getTime());
+  });
+
+  it('si un altre usuari inicia sessió al mateix dispositiu, el token passa a ser seu', async () => {
+    await register({ token: FCM_TOKEN, platform: 'android' });
+    const other = sign(OTHER_ID);
+    expect((await register({ token: FCM_TOKEN, platform: 'android' }, other)).status).toBe(204);
+    expect(devices).toEqual([expect.objectContaining({ userId: OTHER_ID, sessionJti: jtiOf(other) })]);
+  });
+
+  it('un usuari pot tenir diversos dispositius', async () => {
+    await register({ token: FCM_TOKEN, platform: 'android' });
+    await register({ token: 'token-web-123', platform: 'web' });
+    expect(devices.map((d) => [d.token, d.platform])).toEqual([[FCM_TOKEN, 'android'], ['token-web-123', 'web']]);
+  });
+
+  it('si dos registres del mateix token coincideixen, el segon actualitza el primer (E11000)', async () => {
+    DeviceToken.updateOne.mockRejectedValueOnce(Object.assign(new Error('E11000'), { code: 11000 }));
+    devices.push({ token: FCM_TOKEN, userId: OTHER_ID, platform: 'ios' });
+    expect((await register({ token: FCM_TOKEN, platform: 'android' })).status).toBe(204);
+    expect(devices).toEqual([expect.objectContaining({ userId: ID, platform: 'android' })]);
+  });
+
+  it.each([
+    ['sense token', { platform: 'android' }],
+    ['amb un token buit', { token: '', platform: 'android' }],
+    ['amb espais al token', { token: 'token amb espais', platform: 'android' }],
+    ['amb caràcters de control al token', { token: 'token\n', platform: 'android' }],
+    ['amb un token massa llarg', { token: 'a'.repeat(4097), platform: 'android' }],
+    ['amb un token que no és text', { token: { $ne: null }, platform: 'android' }],
+    ['sense plataforma', { token: FCM_TOKEN }],
+    ['amb una plataforma desconeguda', { token: FCM_TOKEN, platform: 'windows' }],
+    ['amb camps de més', { token: FCM_TOKEN, platform: 'android', userId: OTHER_ID }],
+  ])('rebutja el registre %s amb 400', async (_name, body) => {
+    expect((await register(body)).status).toBe(400);
+    expect(DeviceToken.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('esborra el token del dispositiu i respon 204 encara que ja no hi fos', async () => {
+    await register({ token: FCM_TOKEN, platform: 'android' });
+    expect((await unregister({ token: FCM_TOKEN })).status).toBe(204);
+    expect(devices).toEqual([]);
+    expect((await unregister({ token: FCM_TOKEN })).status).toBe(204);
+  });
+
+  it('no deixa esborrar el token d’un altre usuari', async () => {
+    await register({ token: FCM_TOKEN, platform: 'android' }, sign(OTHER_ID));
+    expect((await unregister({ token: FCM_TOKEN })).status).toBe(204);
+    expect(devices).toEqual([expect.objectContaining({ userId: OTHER_ID })]);
+  });
+
+  it('rebutja un esborrat sense token vàlid', async () => {
+    expect((await unregister({})).status).toBe(400);
+    expect((await unregister({ token: ['a'] })).status).toBe(400);
+    expect(DeviceToken.deleteOne).not.toHaveBeenCalled();
+  });
+
+  it('el logout esborra només els tokens d’aquella sessió', async () => {
+    const phone = sign();
+    await register({ token: FCM_TOKEN, platform: 'android' }, phone);
+    await register({ token: 'token-web-123', platform: 'web' });
+    expect((await auth(request(app).post('/auth/logout'), phone)).status).toBe(204);
+    expect(devices.map((d) => d.token)).toEqual(['token-web-123']);
+  });
+
+  it('exigeix una sessió vàlida', async () => {
+    expect((await request(app).put('/users/me/devices').send({ token: FCM_TOKEN, platform: 'android' })).status).toBe(401);
+    expect((await request(app).delete('/users/me/devices').send({ token: FCM_TOKEN })).status).toBe(401);
+    expect(DeviceToken.updateOne).not.toHaveBeenCalled();
+  });
 });

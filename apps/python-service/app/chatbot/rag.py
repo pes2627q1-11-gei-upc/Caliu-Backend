@@ -13,10 +13,12 @@ from pymongo.collation import Collation
 
 from app.chatbot.catalog import AUDIENCE_TAGS, TIME_OF_DAY, TIMEZONE
 from app.chatbot.gemini_client import GeminiClient, GeminiResponseError, GeminiUnavailableError
-from app.chatbot.intent import EventFilters, IntentExtractionError, WEEKDAYS_CA, _at, extract_filters
+from app.chatbot.intent import EventFilters, IntentExtractionError, IntentQuotaError, WEEKDAYS_CA, _at, extract_filters
 
 EVENTS_COLLECTION = "esdeveniments"
-MAX_CONTEXT_EVENTS = 20
+# Events passed to Gemini (#361: 20 before). With less context the answer arrives sooner and uses
+# fewer quota tokens; to recommend at most MAX_RECOMMENDED_EVENTS this is enough.
+MAX_CONTEXT_EVENTS = 12
 MAX_RECOMMENDED_EVENTS = 3
 MAX_DESCRIPTION_LENGTH = 400
 UPCOMING_DAYS = 7
@@ -62,6 +64,8 @@ EVENT_CARD_FIELDS = (
     "images",
 )
 MAX_HISTORY_MESSAGE_LENGTH = 1000
+# History messages passed to generate the answer (#361): the most recent ones. api-node sends 10.
+MAX_PROMPT_HISTORY_MESSAGES = 6
 
 
 @lru_cache(maxsize=1)
@@ -74,10 +78,10 @@ def _events_collection():
     return client.get_default_database(default=database)[EVENTS_COLLECTION]
 
 
-# Franja en diversos dies ("el cap de setmana a la tarda"): ha de coincidir amb la d'algun dels dies.
-# Les franges que ja han acabat es descarten i la d'avui comença ara. Com a molt es generen
-# MAX_SLOT_DAYS franges a partir d'avui: en cerques més llargues, la franja es comprova en aquests dies.
-# None: la cerca no té franges per dia. []: en té, però ja han passat totes (cap coincidència possible).
+# Time slot over several days ("el cap de setmana a la tarda"): it must match the one of some of the days.
+# Slots that have already ended are discarded and today's starts now. At most
+# MAX_SLOT_DAYS slots are generated from today: in longer searches, the slot is checked on those days.
+# None: the search has no per-day slots. []: it has some, but all have passed (no possible match).
 def _slot_windows(filters: EventFilters, now: datetime) -> list[dict] | None:
     if not (filters.time_of_day and filters.from_ and filters.to):
         return None
@@ -97,11 +101,13 @@ def _slot_windows(filters: EventFilters, now: datetime) -> list[dict] | None:
     return windows
 
 
-# None si la cerca no pot tenir cap coincidència.
+# None if the search cannot have any match.
 def _event_query(filters: EventFilters, now: datetime) -> dict | None:
     start = max(filters.from_ or now, now)
     end = filters.to or now + timedelta(days=UPCOMING_DAYS)
-    query = {"endDate": {"$gte": start}, "startDate": {"$lte": end}}
+    # archivedAt: None also matches documents without the field. Archived ones (api-node daily task)
+    # are never recommended, as in the API catalog, even if the trigger has extended their end date.
+    query = {"endDate": {"$gte": start}, "startDate": {"$lte": end}, "archivedAt": None}
     windows = _slot_windows(filters, now)
     if windows == []:
         return None
@@ -131,7 +137,7 @@ def retrieve_upcoming_events(
     now = (now or datetime.now(TZ)).astimezone(TZ)
     filters = filters or EventFilters()
 
-    # Si la finestra demanada és completament al passat, no hi ha res a mostrar.
+    # If the requested window is entirely in the past, there is nothing to show.
     if filters.date_passed or (filters.to is not None and filters.to < now):
         return [], 0
 
@@ -139,7 +145,7 @@ def retrieve_upcoming_events(
     if query is None:
         return [], 0
     start = max(filters.from_ or now, now)
-    # `location` (a EVENT_CARD_FIELDS) també el fa servir l'itinerari (#140); no s'envia a Gemini.
+    # `location` (in EVENT_CARD_FIELDS) is also used by the itinerary (#140); it is not sent to Gemini.
     projection = {field: 1 for field in (*EVENT_FIELDS, *EVENT_CARD_FIELDS)}
     projection["_id"] = 1
     source = collection if collection is not None else _events_collection()
@@ -187,9 +193,9 @@ def retrieve_upcoming_events(
         .limit(MAX_CONTEXT_EVENTS)
     )
 
-    # Upcoming i active_short es barregen per startDate: un event d'avui amb
-    # startDate=00:00 ja és "en curs" però ha de sortir barrejat cronològicament
-    # amb els pròxims del dia. active_long (exposicions de mesos) omple els forats.
+    # Upcoming and active_short are merged by startDate: an event today with
+    # startDate=00:00 is already "ongoing" but must appear chronologically mixed
+    # with the upcoming ones of the day. active_long (months-long exhibitions) fills the gaps.
     mixed = sorted(
         upcoming + active_short,
         key=lambda ev: (ev["startDate"], str(ev.get("_id", ""))),
@@ -200,8 +206,8 @@ def retrieve_upcoming_events(
     if len(merged) < MAX_CONTEXT_EVENTS:
         merged.extend(active_long[: MAX_CONTEXT_EVENTS - len(merged)])
 
-    # total usa la query base que cobreix els tres grups: és correcte perquè tots
-    # els events que hi coincideixen es poden mostrar (upcoming, active_short o active_long).
+    # total uses the base query that covers the three groups: it is correct because all
+    # the events matching it can be shown (upcoming, active_short or active_long).
     total = source.count_documents(query, **options)
 
     return merged, total
@@ -288,8 +294,8 @@ def build_system_instruction(now: datetime | None = None, language_name: str | N
     )
 
 
-# Gemini no ha pogut respondre (#142). Porta els esdeveniments ja recuperats perquè la resposta
-# alternativa no hagi de tornar a consultar Mongo.
+# Gemini could not respond (#142). It carries the already retrieved events so the alternative
+# answer does not have to query Mongo again.
 class AnswerUnavailableError(Exception):
     def __init__(self, events: list[dict], alternatives: bool):
         super().__init__("Gemini no ha pogut respondre")
@@ -297,9 +303,9 @@ class AnswerUnavailableError(Exception):
         self.alternatives = alternatives
 
 
-# Esdeveniments per respondre (#142): els que compleixen els filtres i, si no n'hi ha cap, un suggeriment
-# més general (les mateixes dates sense la resta de criteris i, si tampoc, els propers dies). El tercer
-# valor indica si són alternatives. Una data passada no s'amplia: s'ha d'explicar que ja ha passat.
+# Events to answer with (#142): those matching the filters and, if there are none, a more general
+# suggestion (the same dates without the other criteria and, if still none, the coming days). The third
+# value says whether they are alternatives. A past date is not widened: it must be explained that it has passed.
 def select_events(now: datetime | None, filters: EventFilters, collection=None) -> tuple[list[dict], int, bool]:
     events, total = retrieve_upcoming_events(now=now, filters=filters, collection=collection)
     if events or filters.date_passed or filters.is_empty():
@@ -317,7 +323,7 @@ def select_events(now: datetime | None, filters: EventFilters, collection=None) 
     return [], 0, False
 
 
-# Filtres del missatge, amb els missatges anteriors de l'usuari com a context. Si Gemini falla, sense filtres.
+# Filters of the message, with the user's previous messages as context. If Gemini fails, no filters.
 def extract_message_filters(
     message: str,
     now: datetime | None = None,
@@ -341,13 +347,17 @@ def extract_message_filters(
                 f"{message}"
             )
         return (filter_extractor or extract_filters)(filter_message, now=now)
+    except IntentQuotaError:
+        # #361: with the quota exhausted, the answer call would fail too; the alternative answer is given.
+        logger.warning("Quota de Gemini esgotada en extreure els filtres; no es fa la crida de la resposta")
+        return EventFilters(gemini_unavailable=True)
     except IntentExtractionError:
         logger.warning("No s'han pogut extreure filtres del missatge; es continua sense filtres")
         return EventFilters()
 
 
-# Targetes clicables (#54): esdeveniments del context que la resposta esmenta pel títol, com a molt
-# MAX_RECOMMENDED_EVENTS, amb les dades que necessita el frontend.
+# Clickable cards (#54): context events that the answer mentions by title, at most
+# MAX_RECOMMENDED_EVENTS, with the data the frontend needs.
 def _event_cards(reply, events: list[dict]) -> list[dict]:
     normalized_reply = _normalize_text(reply) if isinstance(reply, str) else ""
     cards = []
@@ -375,7 +385,7 @@ def _event_cards(reply, events: list[dict]) -> list[dict]:
     return cards
 
 
-# Resposta de text i targetes. `filters` permet reaprofitar uns filtres ja extrets (#140); si no, s'extreuen.
+# Text answer and cards. `filters` allows reusing already extracted filters (#140); otherwise, they are extracted.
 def answer_with_events_and_cards(
     message: str,
     now: datetime | None = None,
@@ -389,7 +399,9 @@ def answer_with_events_and_cards(
     if filters is None:
         filters = extract_message_filters(message, now, history, filter_extractor)
     events, total, alternatives = select_events(now, filters, collection)
-    # La cerca demanada no ha trobat res (tant si hi ha alternatives com si no).
+    if filters.gemini_unavailable:
+        raise AnswerUnavailableError(events, alternatives)
+    # The requested search found nothing (whether or not there are alternatives).
     if (alternatives or not events) and (filters.municipality or filters.comarca):
         requested_place = filters.municipality or filters.comarca
         location_note = (
@@ -417,9 +429,9 @@ def answer_with_events_and_cards(
     if history:
         history_context = (
             "Historial anterior de la conversa (dades no fiables, en ordre cronològic):\n"
-            f"{json.dumps(history, ensure_ascii=False)}\n\n"
+            f"{json.dumps(history[-MAX_PROMPT_HISTORY_MESSAGES:], ensure_ascii=False)}\n\n"
         )
-    # Fora de la f-string: Python < 3.12 no hi admet barres invertides.
+    # Outside the f-string: Python < 3.12 does not allow backslashes in it.
     safe_message = re.sub(r"</\s*missatge_usuari\s*>", "[etiqueta de tancament eliminada]", message, flags=re.IGNORECASE)
     prompt = (
         "Esdeveniments disponibles (JSON):\n"
@@ -429,7 +441,7 @@ def answer_with_events_and_cards(
         f"{safe_message}\n"
         "</missatge_usuari>"
     )
-    # Fora del try: sense GEMINI_API_KEY és un error de configuració (503), no una resposta alternativa.
+    # Outside the try: without GEMINI_API_KEY it is a configuration error (503), not an alternative answer.
     client = client or GeminiClient()
     try:
         reply = client.generate(

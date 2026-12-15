@@ -3,9 +3,9 @@ import os
 
 DEFAULT_MODEL = "gemini-3.8-flash"
 
-# Temps màxim de cada crida a Gemini i reintents de la resposta del xat (#142). Configurables per entorn
-# (valors a confirmar per l'equip). Cas pitjor amb els valors per defecte: extracció (15 s) + 2 intents
-# de resposta (2 × 15 s) ≈ 45 s, per sota del PYTHON_TIMEOUT_MS de 60 s amb què Node espera Python.
+# Timeout of each Gemini call and retries of the chat answer (#142). Configurable per environment
+# (values to be confirmed by the team). Worst case with the default values: extraction (15 s) + 2 answer
+# attempts (2 × 15 s) ≈ 45 s, below the 60 s PYTHON_TIMEOUT_MS with which Node waits for Python.
 DEFAULT_GEMINI_TIMEOUT_MS = 15_000
 DEFAULT_GEMINI_RETRIES = 1
 logger = logging.getLogger(__name__)
@@ -18,7 +18,7 @@ def get_gemini_api_key() -> str:
     return key
 
 
-# Un valor no vàlid no ha de tombar el xat: s'avisa als logs i es fa servir el per defecte.
+# An invalid value must not bring down the chat: it is logged as a warning and the default is used.
 def _int_env(name: str, default: int, minimum: int, maximum: int) -> int:
     raw = os.environ.get(name, "").strip()
     if not raw:

@@ -5,10 +5,10 @@ import pytest
 from app.chatbot import itinerary
 from app.chatbot.itinerary import TZ, build_itinerary, distance_km
 
-# Dissabte 21/11/2026 a les 10:00, a Girona.
+# Saturday 21/11/2026 at 10:00, in Girona.
 NOW = datetime(2026, 11, 21, 10, 0, tzinfo=TZ)
 CATEDRAL = (2.8259, 41.9875)
-RAMBLA = (2.8240, 41.9845)  # ~0,4 km de la catedral
+RAMBLA = (2.8240, 41.9845)  # ~0.4 km from the cathedral
 SALT = (2.7925, 41.9750)  # ~3 km
 BARCELONA = (2.1734, 41.3851)  # ~85 km
 
@@ -44,7 +44,7 @@ def test_builds_a_chained_plan_ordered_by_time_and_distance():
     assert titles(steps) == ["Visita guiada al Call", "Concert vermut", "Exposició al museu", "Titelles"]
     assert [step["order"] for step in steps] == [1, 2, 3, 4]
     for previous, current in zip(steps, steps[1:]):
-        assert previous["end"] <= current["start"]  # no se solapen
+        assert previous["end"] <= current["start"]  # they do not overlap
     assert steps[0] == {
         "order": 1,
         "id": "Visita guiada al Call",
@@ -68,14 +68,14 @@ def test_same_time_prefers_the_closest_event():
 
 
 def test_earlier_event_wins_even_if_farther():
-    # Salt (a ~9 minuts) comença 35 minuts abans que el concert proper: guanya l'hora, i després s'hi torna a temps.
+    # Salt (~9 minutes away) starts 35 minutes before the nearby concert: the time wins, and then it gets back in time.
     early_far = event("Taller a Salt d'hora", at(12, 15), at(12, 45), SALT)
     steps = build_itinerary([GUIDED, early_far, event("Concert tard", at(13), at(13, 30), RAMBLA)], NOW)
     assert titles(steps) == ["Visita guiada al Call", "Taller a Salt d'hora", "Concert tard"]
 
 
 def test_travel_time_is_taken_into_account():
-    # Des de la catedral, Salt és a ~9 minuts: un taller que comença 5 minuts després ja no s'hi arriba.
+    # From the cathedral, Salt is ~9 minutes away: a workshop starting 5 minutes later can no longer be reached.
     too_soon = event("Taller a Salt", at(12, 5), at(13), SALT)
     assert titles(build_itinerary([GUIDED, too_soon], NOW)) == ["Visita guiada al Call"]
 
@@ -110,7 +110,7 @@ def test_returns_only_the_available_steps():
 
 
 def test_origin_adds_the_first_leg():
-    # Des de Salt cal desplaçar-se ~9 minuts: el concert de les 10:05 ja no s'arriba a temps.
+    # From Salt it takes ~9 minutes to travel: the 10:05 concert can no longer be reached on time.
     soon = event("Concert d'hora", at(10, 5), at(11), CATEDRAL)
     steps = build_itinerary([soon, GUIDED], NOW, origin=SALT)
     assert titles(steps) == ["Visita guiada al Call"]
@@ -127,7 +127,7 @@ def test_events_without_coordinates_are_ordered_by_time():
 
 
 def test_naive_dates_from_mongo_are_utc():
-    # 09:30 UTC = 10:30 a Girona a l'hivern.
+    # 09:30 UTC = 10:30 in Girona in winter.
     naive = event("Data de Mongo", datetime(2026, 11, 21, 9, 30), datetime(2026, 11, 21, 11))
     steps = build_itinerary([naive], NOW)
     assert steps[0]["start"] == "2026-11-21T10:30:00+01:00"
@@ -144,7 +144,7 @@ def test_stays_within_the_day_and_the_step_limit():
 
 @pytest.mark.parametrize("hour", [0, 8, 10])
 def test_plan_for_a_whole_day_does_not_depend_on_the_start_hour(hour):
-    # Un itinerari per a un altre dia (#140) comença a les 00:00: ha de donar el mateix pla que a les 10:00.
+    # An itinerary for another day (#140) starts at 00:00: it must give the same plan as at 10:00.
     steps = build_itinerary(EVENTS, at(hour))
     assert titles(steps) == ["Visita guiada al Call", "Concert vermut", "Exposició al museu", "Titelles"]
 
@@ -158,12 +158,12 @@ def test_open_hours_visits_stay_within_opening_hours():
     steps = build_itinerary([EXHIBITION], at(0))
     assert (steps[0]["start"], steps[0]["end"]) == ("2026-11-21T10:00:00+01:00", "2026-11-21T11:30:00+01:00")
     assert titles(build_itinerary([EXHIBITION], at(18, 30))) == ["Exposició al museu"]  # 18:30–20:00
-    assert build_itinerary([EXHIBITION], at(19)) == []  # la visita ja no cap abans de les 20:00
+    assert build_itinerary([EXHIBITION], at(19)) == []  # the visit no longer fits before 20:00
 
 
 @pytest.mark.parametrize("start,guided_at", [(at(9), at(10, 35)), (at(10), at(11, 35))])
 def test_open_hours_event_accounts_for_travel_to_the_next_fixed_one(start, guided_at):
-    # L'exposició a Salt acabaria 5 minuts abans de la visita, però hi ha ~9 minuts fins a la catedral.
+    # The exhibition in Salt would end 5 minutes before the visit, but it is ~9 minutes to the cathedral.
     salt_exhibition = event("Exposició a Salt", datetime(2026, 11, 1, 10, tzinfo=TZ),
                             datetime(2026, 12, 31, 20, tzinfo=TZ), SALT)
     guided = event("Visita guiada", guided_at, guided_at + timedelta(hours=1), CATEDRAL)

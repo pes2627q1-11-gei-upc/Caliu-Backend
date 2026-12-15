@@ -6,7 +6,7 @@ import RecommenderConfig from '../src/models/RecommenderConfig.js';
 import Session from '../src/models/Session.js';
 import User from '../src/models/User.js';
 
-// Es simula el model Event perquè els tests no necessiten MongoDB.
+// The Event model is mocked so tests do not need MongoDB.
 const find = jest.fn();
 const countDocuments = jest.fn();
 const aggregate = jest.fn();
@@ -136,6 +136,17 @@ describe('#120 GET /recommendations', () => {
     expect(ids(res)[0]).toBe(JAZZ._id);
     expect(logged).toHaveBeenCalledWith(expect.stringContaining('es fan servir els per defecte'));
     expect(logged.mock.calls.flat().join(' ')).not.toContain('mongodb://');
+  });
+
+  it('#287 només recomana esdeveniments no arxivats, amb ubicació i sense', async () => {
+    find.mockReturnValue(chain([JAZZ]));
+    await get();
+    expect(find.mock.calls[0][0].archivedAt).toBeNull();
+
+    aggregate.mockResolvedValue([{ items: [JAZZ], total: [{ n: 1 }] }]);
+    await get({ lat: 41.98, lng: 2.82 });
+    const [[{ $geoNear: geoNear }]] = aggregate.mock.calls[0];
+    expect(geoNear.query.archivedAt).toBeNull();
   });
 
   it('pagina després d\'ordenar', async () => {

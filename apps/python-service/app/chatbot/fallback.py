@@ -1,6 +1,6 @@
-# Resposta alternativa del xat quan Gemini no respon (#142, HU #14): text fix en la llengua de l'usuari i,
-# si n'hi ha, fins a MAX_FALLBACK_EVENTS esdeveniments, perquè la conversa no quedi bloquejada.
-# No depèn de Gemini: es pot donar encara que Gemini estigui caigut.
+# Alternative chat answer when Gemini does not respond (#142, HU #14): fixed text in the user's language and,
+# if there are any, up to MAX_FALLBACK_EVENTS events, so the conversation is not blocked.
+# It does not depend on Gemini: it can be given even if Gemini is down.
 
 from datetime import datetime, timezone
 
@@ -42,7 +42,7 @@ TEXTS = {
 }
 
 
-# Mongo retorna les dates sense zona horària (en UTC).
+# Mongo returns dates without a time zone (in UTC).
 def _local(value: datetime) -> datetime:
     return (value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value).astimezone(TZ)
 

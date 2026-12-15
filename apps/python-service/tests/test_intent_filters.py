@@ -8,6 +8,7 @@ from app.chatbot.intent import (
     FUNCTION_NAME,
     TZ,
     IntentExtractionError,
+    IntentQuotaError,
     build_system_instruction,
     extract_filters,
     normalize_filters,
@@ -15,7 +16,7 @@ from app.chatbot.intent import (
 from app.chatbot.catalog import EVENT_CATEGORIES
 from app.chatbot.config import DEFAULT_MODEL
 
-# Dimecres 18/11/2026 a les 10:00 (hora de Catalunya, UTC+1).
+# Wednesday 18/11/2026 at 10:00 (Catalonia time, UTC+1).
 NOW = datetime(2026, 11, 18, 10, 0, tzinfo=TZ)
 
 
@@ -34,7 +35,7 @@ class FakeGemini:
         return self._response
 
 
-# (frase, arguments que retornaria Gemini, filtres esperats)
+# (sentence, arguments Gemini would return, expected filters)
 PHRASES = [
     (
         "què fer amb nens a la tarda",
@@ -139,6 +140,32 @@ def test_gemini_error_is_wrapped():
         extract_filters("x", now=NOW, client=FakeGemini(error=RuntimeError("quota")))
 
 
+def test_quota_error_is_reported_apart():
+    # #361: with the quota exhausted, the chat does not make the answer call, which would fail too.
+    from google.genai.errors import ClientError
+
+    quota = ClientError(429, {"error": {"code": 429, "message": "quota", "status": "RESOURCE_EXHAUSTED"}}, None)
+    with pytest.raises(IntentQuotaError):
+        extract_filters("x", now=NOW, client=FakeGemini(error=quota))
+    assert issubclass(IntentQuotaError, IntentExtractionError)  # /chat/filters still responds 503
+
+
+@pytest.mark.parametrize("model,level", [("gemini-3.1-flash-lite", "MINIMAL"), ("gemini-3-pro", "LOW")])
+def test_extraction_limits_thinking_on_gemini_3(model, level):
+    # #361: without an explicit level, a Gemini 3 model thinks as much as it wants and the first call takes longer.
+    from google.genai import types
+
+    client = FakeGemini({})
+    extract_filters("teatre", now=NOW, client=client, model=model)
+    assert client.requests[0]["config"]["thinking_config"] == types.ThinkingConfig(thinking_level=level)
+
+
+def test_extraction_without_thinking_on_older_models():
+    client = FakeGemini({})
+    extract_filters("teatre", now=NOW, client=client, model="gemini-2.5-flash")
+    assert "thinking_config" not in client.requests[0]["config"]
+
+
 def test_missing_api_key(monkeypatch):
     import app.chatbot.intent as intent
 
@@ -157,7 +184,7 @@ def test_default_client_has_timeout(monkeypatch):
     monkeypatch.setattr(intent, "_client", None)
     monkeypatch.setattr(google.genai, "Client", lambda **kwargs: created.update(kwargs) or "client")
     assert intent._default_client() == "client"
-    assert created["http_options"] == {"timeout": 15_000}  # GEMINI_TIMEOUT_MS per defecte (#142)
+    assert created["http_options"] == {"timeout": 15_000}  # default GEMINI_TIMEOUT_MS (#142)
     monkeypatch.setattr(intent, "_client", None)
 
 
@@ -213,8 +240,8 @@ def test_only_date_to_starts_today():
 @pytest.mark.parametrize(
     "args",
     [
-        {"date_from": "2026-11-22", "date_to": "2026-11-20"},  # interval invertit
-        {"date_from": "2026-11-10"},  # dia passat
+        {"date_from": "2026-11-22", "date_to": "2026-11-20"},  # reversed interval
+        {"date_from": "2026-11-10"},  # past day
         {"date_from": "no-es-una-data"},
     ],
 )

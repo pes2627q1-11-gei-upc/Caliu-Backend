@@ -4,7 +4,7 @@ import {
   activityRadiusKm, buildProfile, rankEvents, scoreEvent,
 } from '../src/domain/recommendationScore.js';
 
-// Pesos que només activen un terme: la puntuació és exactament el valor d'aquell terme (0..1).
+// Weights that only enable one term: the score is exactly the value of that term (0..1).
 const only = (key) => ({ favoriteCategories: 0, favoriteTags: 0, preferences: 0, proximity: 0, [key]: 1 });
 
 const ev = (id, fields = {}) => ({ _id: id, title: id, startDate: new Date('2026-11-21T10:00:00Z'), ...fields });
@@ -56,7 +56,7 @@ describe('#119 algorisme de scoring', () => {
 
   it('combina els quatre termes amb els pesos', () => {
     const event = ev('e', { categories: ['Música', 'Arts'], tags: ['Jazz'], distanceMeters: 5000 });
-    // 3 × 0.75 (categories) + 1 × 0.5 (etiquetes) + 2 × 1 (preferències) + 2 × 0.5 (proximitat)
+    // 3 × 0.75 (categories) + 1 × 0.5 (tags) + 2 × 1 (preferences) + 2 × 0.5 (proximity)
     expect(scoreEvent(event, PROFILE, DEFAULT_WEIGHTS, 10)).toBeCloseTo(5.75);
   });
 

@@ -7,6 +7,8 @@ info:
     - Les dates són ISO 8601 (si envieu zona horària, p. ex. +02:00, el filtre és exacte).
     - Les coordenades van en ordre [longitud, latitud] (GeoJSON).
     - Tots els errors tenen el format { "error": "missatge" }.
+    - Els tokens absents o invàlids (inclosos els claims sub o jti amb tipus objecte o array)
+      es rebutgen amb 401 abans de consultar MongoDB.
 servers:
   - url: http://localhost:3000
     description: "Local (Docker Compose). Des de l'emulador Android: http://10.0.2.2:3000"
@@ -14,6 +16,466 @@ servers:
     description: API de Caliu a Render
 
 paths:
+  /auth/logout:
+    post:
+      summary: Tanca la sessió actual i en retira els dispositius de notificacions
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { description: Sessió tancada }
+        '401': { description: Sessió no vàlida }
+  /auth/login:
+    post:
+      summary: Obre una sessió amb correu o nom d'usuari i contrasenya
+      description: |
+        Envia exactament un dels camps `identifier` o `email`, a més de `password`.
+        Si `identifier` conté `@`, es normalitza com a correu (espais externs i majúscules);
+        altrament, es normalitza com a username (espais externs i Unicode NFC) i es compara
+        amb USERNAME_COLLATION (locale ca, strength 2, normalization true): sense distingir
+        majúscules, però distingint accents. `email` es conserva per compatibilitat amb l'APK
+        i només accepta correus. Els comptes antics sense username només poden entrar amb el correu.
+        Un compte inexistent i una contrasenya incorrecta retornen el mateix 401;
+        també es compara amb bcrypt quan no existeix el compte. Comparteix authLimiter amb el registre.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [password]
+              oneOf:
+                - required: [identifier]
+                - required: [email]
+              properties:
+                identifier:
+                  type: string
+                  description: Correu vàlid o username de 3 a 30 lletres, números, punts, guions o guions baixos.
+                email:
+                  type: string
+                  format: email
+                  description: Camp antic, alternatiu a identifier.
+                password:
+                  type: string
+                  format: password
+                  minLength: 8
+                  description: Com a màxim 72 bytes UTF-8, sense caràcters de control.
+            examples:
+              username:
+                value: { identifier: 'Núria_42', password: 'Contrasenya-de-prova-42' }
+              correu:
+                value: { identifier: 'persona@example.cat', password: 'Contrasenya-de-prova-42' }
+              apk:
+                value: { email: 'persona@example.cat', password: 'Contrasenya-de-prova-42' }
+      responses:
+        '200':
+          description: Sessió oberta. Resposta amb Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user, token, tokenType, expiresIn]
+                properties:
+                  user: { $ref: '#/components/schemas/User' }
+                  token: { type: string }
+                  tokenType: { type: string, enum: [Bearer] }
+                  expiresIn: { type: integer, description: Durada del token en segons }
+        '400':
+          description: Dades no vàlides, camps desconeguts, tots dos camps d'identitat o cap.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Credencials incorrectes, tant si el compte no existeix com si la contrasenya no coincideix.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: 'Credencials incorrectes' }
+        '403':
+          description: |
+            El compte està bloquejat (#322). Només es diu si la contrasenya és correcta i no es crea cap sessió.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: El compte està bloquejat, code: ACCOUNT_BLOCKED }
+        '429':
+          description: Massa intents; torna-ho a provar més tard.
+          headers:
+            Retry-After:
+              schema: { type: integer }
+              description: Segons abans de tornar-ho a provar.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500':
+          description: Error intern del servidor.
+  /auth/terms:
+    get:
+      summary: Consulta la versió vigent i el document de termes
+      responses:
+        "200":
+          description: Termes vigents
+          content:
+            application/json:
+              schema: { type: object, required: [version, url], properties: { version: { type: string }, url: { type: string, format: uri } } }
+        "503": { description: TERMS_NOT_CONFIGURED }
+  /users/me/warnings/{id}/read:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+    put:
+      summary: Marca un avís propi com a llegit
+      responses:
+        '204':
+          description: Operació completada
+        '401':
+          description: Sessió no vàlida
+      security:
+      - bearerAuth: []
+  /users/me/warnings:
+    get:
+      summary: Llista els avisos pendents
+      responses:
+        '200':
+          description: Operació completada
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      properties:
+                        _id:
+                          type: string
+                        text:
+                          type: string
+                        createdAt:
+                          type: string
+        '401':
+          description: Sessió no vàlida
+      security:
+      - bearerAuth: []
+  /users/{id}/warnings:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+    post:
+      summary: Envia un avís com a administrador
+      description: L'avís queda al registre de moderació (#324) amb el text com a motiu.
+      responses:
+        '201':
+          description: Operació completada
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+        '403':
+          description: Cal ser administrador (requireAdmin, #321)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Cal ser administrador, code: ADMIN_REQUIRED }
+        '401':
+          description: Sessió no vàlida
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                text:
+                  type: string
+              required:
+              - text
+  /auth/google:
+    post:
+      summary: Verifica el token i obre una sessió Caliu. Per a comptes nous calen username i acceptedTermsVersion.
+      responses:
+        '200':
+          description: Operació completada
+        '201':
+          description: Compte creat i sessió oberta
+        '400':
+          description: Dades de registre incompletes. Amb `code` `TERMS_VERSION_MISMATCH`, la versió acceptada no és la vigent (cal tornar a demanar GET /auth/terms).
+        '401':
+          description: Token no vàlid
+        '403':
+          description: Cal confirmar la contrasenya per vincular el compte, o el compte està bloquejat (codi ACCOUNT_BLOCKED, #322)
+        '409':
+          description: GOOGLE_REGISTRATION_REQUIRED si cal triar username i acceptar els termes, o conflicte de vinculació
+        '503':
+          description: OAuth sense configurar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                idToken:
+                  type: string
+                username:
+                  type: string
+                acceptedTermsVersion:
+                  type: string
+                password:
+                  type: string
+              required:
+              - idToken
+  /auth/register:
+    post:
+      summary: Crea el compte amb la versió dels termes acceptada
+      responses:
+        '201':
+          description: Operació completada
+        '400':
+          description: Dades no vàlides. Amb `code` `TERMS_VERSION_MISMATCH`, la versió acceptada no és la vigent (cal tornar a demanar GET /auth/terms).
+        '503':
+          description: Versió sense configurar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                email:
+                  type: string
+                password:
+                  type: string
+                username:
+                  type: string
+                acceptedTermsVersion:
+                  type: string
+              required:
+              - email
+              - password
+              - username
+              - acceptedTermsVersion
+  /users/me/going:
+    get:
+      summary: Actes no arxivats amb assistència prevista, del marcatge més recent al més antic
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Llista personal
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Event' } }
+        '401': { description: Cal una sessió vàlida }
+  /users/me/settings:
+    get:
+      summary: Consulta idioma i notificacions
+      responses:
+        '200':
+          description: Operació completada
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  language:
+                    type: string
+                    enum:
+                    - ca
+                    - es
+                    - en
+                  nearbyEvents:
+                    type: boolean
+                    description: Avís diari dels esdeveniments nous a prop (#401, vegeu PUT /users/me/location). Per defecte, true.
+                  chatMessages:
+                    type: boolean
+                    description: Avís dels missatges nous als xats dels esdeveniments (#401). Per defecte, true.
+                  eventReminders:
+                    type: boolean
+                    description: "Recordatoris dels esdeveniments «Hi aniré»: el dia abans a les 18:00 (#404) i el mateix dia, 1 h abans o a les 9:00 si no té hora (#271). Per defecte, true."
+        '401':
+          description: Sessió no vàlida
+      security:
+      - bearerAuth: []
+    patch:
+      summary: Modifica els camps indicats
+      responses:
+        '200':
+          description: Operació completada
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  language:
+                    type: string
+                    enum:
+                    - ca
+                    - es
+                    - en
+                  nearbyEvents:
+                    type: boolean
+                    description: Avís diari dels esdeveniments nous a prop (#401, vegeu PUT /users/me/location). Per defecte, true.
+                  chatMessages:
+                    type: boolean
+                    description: Avís dels missatges nous als xats dels esdeveniments (#401). Per defecte, true.
+                  eventReminders:
+                    type: boolean
+                    description: "Recordatoris dels esdeveniments «Hi aniré»: el dia abans a les 18:00 (#404) i el mateix dia, 1 h abans o a les 9:00 si no té hora (#271). Per defecte, true."
+        '401':
+          description: Sessió no vàlida
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                language:
+                  type: string
+                  enum:
+                  - ca
+                  - es
+                  - en
+                nearbyEvents:
+                  type: boolean
+                  description: Avís diari dels esdeveniments nous a prop (#401, vegeu PUT /users/me/location). Per defecte, true.
+                chatMessages:
+                  type: boolean
+                  description: Avís dels missatges nous als xats dels esdeveniments (#401). Per defecte, true.
+                eventReminders:
+                  type: boolean
+                  description: "Recordatoris dels esdeveniments «Hi aniré»: el dia abans a les 18:00 (#404) i el mateix dia, 1 h abans o a les 9:00 si no té hora (#271). Per defecte, true."
+  /users/me/calendar:
+    parameters:
+    - name: from
+      in: query
+      required: true
+      description: Primer dia inclòs, en hora de Barcelona (Europe/Madrid)
+      schema:
+        type: string
+        format: date
+    - name: to
+      in: query
+      required: true
+      description: Dia final exclòs, en hora de Barcelona (Europe/Madrid)
+      schema:
+        type: string
+        format: date
+    - { $ref: '#/components/parameters/EventLanguage' }
+    - { $ref: '#/components/parameters/EventAcceptLanguage' }
+    get:
+      summary: Llista els actes preferits o previstos que se solapen amb el rang
+      description: Localitza el títol amb lang o Accept-Language. No exposa metadades de traducció.
+      responses:
+        '200':
+          description: Operació completada
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      properties:
+                        _id:
+                          type: string
+                        title:
+                          type: string
+                        startDate:
+                          type: string
+                        endDate:
+                          type: string
+                        images:
+                          type: array
+                          description: Mateixes imatges públiques que a la fitxa; buit si no n'hi ha.
+                          items: { type: string, format: uri }
+                        sources:
+                          type: array
+                          description: Interaccions de l'usuari amb l'acte, en ordre favorite, going; inclou totes dues si escau.
+                          minItems: 1
+                          maxItems: 2
+                          uniqueItems: true
+                          items:
+                            type: string
+                            enum: [favorite, going]
+        '400':
+          description: Rang o idioma invàlid
+        '401':
+          description: Sessió no vàlida
+      security:
+      - bearerAuth: []
+  /events/{id}/going:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+    get:
+      summary: Consulta si hi aniré
+      responses:
+        '200':
+          description: Operació completada
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  going:
+                    type: boolean
+        '401':
+          description: Sessió no vàlida
+      security:
+      - bearerAuth: []
+    put:
+      summary: Marca que hi aniré
+      responses:
+        '204':
+          description: Operació completada
+        '401':
+          description: Sessió no vàlida
+      security:
+      - bearerAuth: []
+    delete:
+      summary: Desmarca que hi aniré
+      responses:
+        '204':
+          description: Operació completada
+        '401':
+          description: Sessió no vàlida
+      security:
+      - bearerAuth: []
   /users/{id}/follow:
     parameters:
       - in: path
@@ -42,8 +504,8 @@ paths:
       description: |
         Usuaris que segueixen l'usuari `id` (#183, HU #62). Qualsevol usuari autenticat pot consultar-la,
         també la pròpia.
-        Només inclou l'`id` i el `username` de cada usuari (per obrir-ne el perfil públic), del seguiment
-        més recent al més antic. Es descarten els comptes esborrats o sense username, de manera que `total`
+        Només inclou l'`id`, el `username` (per obrir-ne el perfil públic) i l'`avatarUrl` (#370; null si no
+        en té) de cada usuari, mai el correu. Del seguiment més recent al més antic. Es descarten els comptes esborrats o sense username, de manera que `total`
         sempre coincideix amb el nombre d'elements. Sense paginació.
       security: [{ bearerAuth: [] }]
       parameters:
@@ -56,8 +518,8 @@ paths:
               schema: { $ref: '#/components/schemas/FollowList' }
               example:
                 items:
-                  - { id: "6710f1c2a1b2c3d4e5f60719", username: "Núria" }
-                  - { id: "6710f1c2a1b2c3d4e5f60720", username: "jordi" }
+                  - { id: "6710f1c2a1b2c3d4e5f60719", username: "Núria", avatarUrl: "https://caliu-api.onrender.com/users/6710f1c2a1b2c3d4e5f60719/avatar/3f2a" }
+                  - { id: "6710f1c2a1b2c3d4e5f60720", username: "jordi", avatarUrl: null }
                 total: 2
         '400':
           description: Id invàlid
@@ -80,8 +542,8 @@ paths:
       description: |
         Usuaris que segueix l'usuari `id` (#183, HU #62). Qualsevol usuari autenticat pot consultar-la,
         també la pròpia.
-        Només inclou l'`id` i el `username` de cada usuari (per obrir-ne el perfil públic), del seguiment
-        més recent al més antic. Es descarten els comptes esborrats o sense username, de manera que `total`
+        Només inclou l'`id`, el `username` (per obrir-ne el perfil públic) i l'`avatarUrl` (#370; null si no
+        en té) de cada usuari, mai el correu. Del seguiment més recent al més antic. Es descarten els comptes esborrats o sense username, de manera que `total`
         sempre coincideix amb el nombre d'elements. Sense paginació.
       security: [{ bearerAuth: [] }]
       parameters:
@@ -94,9 +556,53 @@ paths:
               schema: { $ref: '#/components/schemas/FollowList' }
               example:
                 items:
-                  - { id: "6710f1c2a1b2c3d4e5f60719", username: "Núria" }
-                  - { id: "6710f1c2a1b2c3d4e5f60720", username: "jordi" }
+                  - { id: "6710f1c2a1b2c3d4e5f60719", username: "Núria", avatarUrl: "https://caliu-api.onrender.com/users/6710f1c2a1b2c3d4e5f60719/avatar/3f2a" }
+                  - { id: "6710f1c2a1b2c3d4e5f60720", username: "jordi", avatarUrl: null }
                 total: 2
+        '400':
+          description: Id invàlid
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Sessió no vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Usuari no trobat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /users/{id}/favorites:
+    get:
+      summary: Llista els preferits d'un usuari
+      description: |
+        Esdeveniments que l'usuari `id` ha guardat com a preferits (#371), del més recent al més antic.
+        Qualsevol usuari autenticat la pot consultar, també la pròpia. Mateix format `Event` que
+        `GET /users/me/favorites`, però sense `notificacionsActives` (les alertes són privades) ni
+        `isFavorite`. Es descarten els esdeveniments que ja no existeixen. Sense paginació.
+        Localitza title, description i schedule amb lang o Accept-Language.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string }, example: "6710f1c2a1b2c3d4e5f60718" }
+        - { $ref: '#/components/parameters/EventLanguage' }
+        - { $ref: '#/components/parameters/EventAcceptLanguage' }
+      responses:
+        '200':
+          description: Llista (buida si no en té cap)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Event' }
+              example:
+                items:
+                  - { id: "6710f1c2a1b2c3d4e5f60722", title: "Concert al Parc", startDate: "2026-12-20T19:00:00.000Z" }
         '400':
           description: Id invàlid
           content:
@@ -172,6 +678,54 @@ paths:
         '204': { description: Contrasenya actualitzada }
         '400': { description: Petició invàlida }
         '429': { description: Límit de cinc intents per IP i ruta en quinze minuts }
+  /users/search:
+    get:
+      summary: Cerca usuaris pel nom d'usuari
+      description: |
+        Cerca d'usuaris per obrir-ne el perfil públic i seguir-los (#355, HU #353).
+        Troba coincidències parcials del `username` en qualsevol posició, sense distingir majúscules
+        (sí que distingeix els accents). L'usuari que fa la cerca no surt mai als resultats.
+        Resultats en ordre alfabètic (col·lació catalana) i paginats. Només s'exposa el perfil públic
+        (`id`, `username`, `avatarUrl`), mai el correu ni cap camp intern (RNF-12).
+        Qualsevol paràmetre diferent de `q`, `page` i `limit` es rebutja amb 400.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: |
+            Text a cercar dins del username, de 2 a 30 caràcters: lletres, números, punts, guions o guions
+            baixos. S'ignoren els espais del voltant.
+          schema: { type: string, minLength: 2, maxLength: 30 }
+          example: anna
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - name: limit
+          in: query
+          description: Resultats per pàgina. Un valor més gran que 50 es limita a 50.
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        '200':
+          description: Pàgina de resultats (buida, amb `total` 0, si no hi ha cap coincidència)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserSearchPage' }
+              example:
+                items:
+                  - { id: "6710f1c2a1b2c3d4e5f60719", username: "MariAnna", avatarUrl: "https://api.caliu.cat/users/6710f1c2a1b2c3d4e5f60719/avatar/3f2a" }
+                  - { id: "6710f1c2a1b2c3d4e5f60720", username: "pere.anna", avatarUrl: null }
+                page: 1
+                limit: 20
+                total: 2
+        '400':
+          description: "`q`, `page` o `limit` invàlids, o paràmetre desconegut"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Sessió no vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /users/{username}:
     get:
       summary: Consulta un perfil públic i les assistències comunes
@@ -208,6 +762,34 @@ paths:
                 properties:
                   status: { type: string, example: ok }
                   service: { type: string, example: api-node }
+
+  /health/chatbot:
+    get:
+      summary: Comprova que el servei del xatbot (Python) respon
+      description: |
+        Node consulta el `/health` del servei Python (`PYTHON_SERVICE_URL`) i en retorna només l'estat,
+        així l'app no ha de conèixer la URL de Python. No cal autenticació. Si Python està adormit a
+        Render, la resposta pot trigar fins a 25 s.
+      responses:
+        '200':
+          description: El xatbot respon
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  service: { type: string, example: python-service }
+        '503':
+          description: El xatbot no respon, ha tardat massa o el servei no està configurat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: unavailable }
+                  service: { type: string, example: python-service }
+                  code: { type: string, example: CHATBOT_UNAVAILABLE }
 
   /chat/sessions:
     get:
@@ -251,8 +833,8 @@ paths:
         Crea una sessió buida per a l'usuari autenticat (#161, HU #47). Els missatges que s'enviïn amb
         aquest `sessionId` a `POST /chat/messages` no porten cap context de les sessions anteriors.
         Les sessions anteriors i els seus missatges no s'esborren (es conserven per a l'historial).
-        No admet cos; si se n'envia, ha de ser buit (`{}`). Comparteix el límit de 10 peticions per minut
-        i usuari amb `POST /chat/messages`.
+        No admet cos; si se n'envia, ha de ser buit (`{}`). Té el seu propi límit de 10 converses per minut
+        i usuari, separat del dels missatges (`POST /chat/messages`, #361).
       security:
         - bearerAuth: []
       responses:
@@ -287,7 +869,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ChatError' }
-              example: { error: Has arribat al límit de missatges; torna-ho a provar més tard, code: RATE_LIMITED }
+              example: { error: Has creat massa converses; torna-ho a provar més tard, code: RATE_LIMITED }
         '500':
           description: Error intern de persistència (error comú de l'API, sense `code`).
           content:
@@ -301,6 +883,13 @@ paths:
         Missatges d'una sessió de l'usuari autenticat (#163, HU #48), en ordre cronològic. Només hi ha els
         missatges desats: les respostes `fallback` no es desen. Una sessió d'una altra persona respon igual que
         una d'inexistent (404). No compta per al límit de peticions del xat.
+
+        Les respostes de l'assistent (#390) porten també `type`, `events`, `filters` i, si és un itinerari,
+        `plan`, en el mateix format que `POST /chat/messages`, perquè l'app les mostri igual en reobrir la
+        conversa. Les targetes es tornen a llegir dels esdeveniments actuals, en l'ordre de la resposta: si un
+        esdeveniment ja no existeix, no hi surt. Les respostes desades abans del #390 es retornen com a `text`,
+        amb `events` buit i `filters` null. Els missatges de l'usuari només porten `id`, `role`, `content` i
+        `createdAt`.
       security:
         - bearerAuth: []
       parameters:
@@ -324,10 +913,24 @@ paths:
                         role: { type: string, enum: [user, assistant] }
                         content: { type: string }
                         createdAt: { type: string, format: date-time }
+                        type: { type: string, enum: [text, plan], description: "Només als missatges `assistant`" }
+                        events:
+                          type: array
+                          description: Només als missatges `assistant`. Targetes de la resposta, com a `POST /chat/messages`.
+                          items: { $ref: '#/components/schemas/Event' }
+                        filters: { $ref: '#/components/schemas/ChatFilters' }
+                        plan: { $ref: '#/components/schemas/ChatPlan' }
               example:
                 items:
                   - { id: "6710f1c2a1b2c3d4e5f60720", role: user, content: "plans per avui a Girona?", createdAt: "2026-11-23T09:05:10.000Z" }
-                  - { id: "6710f1c2a1b2c3d4e5f60721", role: assistant, content: "Et recomano el concert vermut de les 12:30.", createdAt: "2026-11-23T09:05:12.000Z" }
+                  - id: "6710f1c2a1b2c3d4e5f60721"
+                    role: assistant
+                    content: "Et recomano el Concert vermut de les 12:30."
+                    createdAt: "2026-11-23T09:05:12.000Z"
+                    type: text
+                    events:
+                      - { id: "6710f1c2a1b2c3d4e5f60719", title: "Concert vermut", startDate: "2026-11-23T11:30:00.000Z", endDate: "2026-11-23T12:30:00.000Z", municipality: "Girona", categories: [musica], price: 0 }
+                    filters: { from: "2026-11-23T00:00:00+01:00", to: "2026-11-23T23:59:59+01:00", timeOfDay: null, categories: [], audience: null, maxPrice: null, municipality: Girona }
         '400':
           description: L'identificador no és un ObjectId vàlid (`INVALID_SESSION_ID`).
           content:
@@ -402,56 +1005,8 @@ paths:
                     type: array
                     description: Targetes clicables dels esdeveniments que esmenta la resposta (màxim 3). Buida a les respostes `plan`, perquè els passos ja porten les dades.
                     items: { $ref: '#/components/schemas/Event' }
-                  filters:
-                    type: object
-                    nullable: true
-                    description: |
-                      Filtres que el xatbot ha interpretat del missatge, perquè l'app els mostri.
-                      null si no n'ha interpretat cap o si l'extracció ha fallat. Demanar un itinerari
-                      no compta com a filtre: "fes-me un itinerari" sense data, lloc ni cap altre criteri
-                      dona null. Si hi ha altres filtres, `itinerary` és true quan s'ha demanat un itinerari.
-                    properties:
-                      from: { type: string, format: date-time, nullable: true }
-                      to: { type: string, format: date-time, nullable: true }
-                      timeOfDay: { type: string, nullable: true, example: tarda }
-                      categories: { type: array, items: { type: string } }
-                      audience: { type: string, nullable: true, example: infantil }
-                      maxPrice: { type: number, nullable: true, description: "0 = només gratuïts" }
-                      municipality: { type: string }
-                      comarca: { type: string }
-                      datePassed: { type: boolean }
-                      itinerary: { type: boolean, description: "L'usuari ha demanat un itinerari" }
-                  plan:
-                    type: object
-                    description: Només quan `type` és `plan`. Itinerari d'un sol dia.
-                    required: [date, steps]
-                    properties:
-                      date: { type: string, format: date, example: "2026-11-21" }
-                      steps:
-                        type: array
-                        minItems: 1
-                        items:
-                          type: object
-                          required: [order, id, title, start, end, venue, address, municipality, coordinates, distanceKm, travelMinutes, url]
-                          properties:
-                            order: { type: integer, minimum: 1 }
-                            id: { type: string, nullable: true, description: "Identificador de l'esdeveniment (GET /events/{id})" }
-                            title: { type: string }
-                            start: { type: string, format: date-time, description: "Inici del pas (hora local)" }
-                            end: { type: string, format: date-time, description: "Final del pas. En exposicions i fires, una visita d'1,5 h." }
-                            venue: { type: string }
-                            address: { type: string }
-                            municipality: { type: string }
-                            coordinates:
-                              type: array
-                              nullable: true
-                              items: { type: number }
-                              minItems: 2
-                              maxItems: 2
-                              description: "[longitud, latitud]; null si l'esdeveniment no en té"
-                            distanceKm: { type: number, nullable: true, description: "Distància des del pas anterior; null al primer pas o sense coordenades" }
-                            travelMinutes: { type: integer, nullable: true, description: "Desplaçament estimat des del pas anterior" }
-                            url: { type: string }
+                  filters: { $ref: '#/components/schemas/ChatFilters' }
+                  plan: { $ref: '#/components/schemas/ChatPlan' }
               example:
                 sessionId: "6710f1c2a1b2c3d4e5f60718"
                 type: plan
@@ -548,6 +1103,46 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
 
   /users/me:
+    patch:
+      summary: Canvia el nom d’usuari del compte autenticat
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [username]
+              properties:
+                username:
+                  type: string
+                  description: Entre 3 i 30 lletres, números, punts, guions o guions baixos després de normalitzar. Els noms reservats no s’admeten.
+                  example: usuari_caliu
+      responses:
+        '200':
+          description: Perfil actualitzat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { description: Nom o camps no vàlids }
+        '401': { description: Sessió no vàlida }
+        '409': { description: Nom d’usuari ocupat }
+    delete:
+      summary: Elimina el compte i les dades associades
+      description: Els missatges propis de sala conserven la posició a l’historial sense text ni referència al compte. Els avisos enviats a altres persones es conserven sense emissor.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - { type: object, required: [password], properties: { password: { type: string, format: password } } }
+                - { type: object, required: [idToken], properties: { idToken: { type: string, description: Token de Google emès els últims cinc minuts } } }
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { description: Compte eliminat }
+        '401': { description: Sessió no vàlida }
     get:
       summary: Consulta el perfil propi
       security: [{ bearerAuth: [] }]
@@ -596,6 +1191,119 @@ paths:
             image/jpeg:
               schema: { type: string, format: binary }
         '404': { description: Imatge absent o substituïda }
+  /users/me/devices:
+    put:
+      summary: Registra el token FCM del dispositiu per rebre notificacions push
+      description: |
+        Notificacions push (#270, HU 20). L'app envia el token de Firebase Cloud Messaging del dispositiu després
+        d'iniciar sessió i cada cop que Firebase el renova. És idempotent.
+        - Si el token era d'un altre usuari (ha canviat de compte al mateix dispositiu), passa a ser d'aquest.
+        - Queda lligat a la sessió actual: `POST /auth/logout` l'esborra i el dispositiu deixa de rebre notificacions.
+        - Un usuari pot tenir diversos dispositius.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token, platform]
+              properties:
+                token: { type: string, minLength: 1, maxLength: 4096, description: Token FCM (sense espais) }
+                platform: { type: string, enum: [android, ios, web] }
+            example: { token: "fA1b2C3d4E5:APA91bH...", platform: android }
+      responses:
+        '204':
+          description: Token registrat
+        '400':
+          description: Cos no vàlid (`code` `INVALID_DEVICE_TOKEN` o `INVALID_PLATFORM`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Cal una sessió vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    delete:
+      summary: Deixa de rebre notificacions push en aquest dispositiu
+      description: |
+        Esborra el token FCM del dispositiu (#270). Va al cos, no a l'URL, perquè les URL acaben als logs.
+        Només esborra tokens de l'usuari autenticat; respon 204 encara que no n'hi hagués cap.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: { type: string, minLength: 1, maxLength: 4096 }
+      responses:
+        '204':
+          description: Token esborrat (o no existia)
+        '400':
+          description: Token no vàlid (`code` `INVALID_DEVICE_TOKEN`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Cal una sessió vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /users/me/location:
+    put:
+      summary: Desa la ubicació aproximada per als avisos d'esdeveniments propers
+      description: |
+        Esdeveniments propers (#401, HU 20). L'app l'envia només si té el permís d'ubicació i l'usuari no l'ha
+        desactivat. Es desa arrodonida a 2 decimals (uns 1 km) i substitueix l'anterior: no se'n guarda historial.
+        No surt mai a cap resposta de l'API.
+
+        Una tasca programada, cada hora de 10 a 21 h (hora de Barcelona), busca els esdeveniments arribats a l'agenda
+        els últims 7 dies, no acabats ni arxivats, dins del radi d'activitat de l'usuari (`proximitatKm`, per defecte
+        10 km), i li envia com a molt un avís al dia amb fins a 3 títols. No hi surten els esdeveniments que ja coneix
+        («Hi aniré», preferits, assistits) ni els d'avisos anteriors. Les dades de l'avís són
+        `{ type: 'nearby_event', eventId }` (el primer esdeveniment). Respecta `nearbyEvents` de `/users/me/settings`,
+        i una ubicació que no s'ha renovat en 30 dies no es fa servir.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [lat, lng]
+              properties:
+                lat: { type: number, minimum: -90, maximum: 90, example: 41.387 }
+                lng: { type: number, minimum: -180, maximum: 180, example: 2.17 }
+      responses:
+        '204': { description: Ubicació desada }
+        '400':
+          description: Camps no vàlids o coordenades fora de rang (error comú de l'API, sense `code`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Sessió no vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    delete:
+      summary: Esborra la ubicació aproximada
+      description: L'app la crida quan l'usuari desactiva la ubicació. Idempotent. Sense ubicació no es reben avisos d'esdeveniments propers.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { description: Ubicació esborrada (o no n'hi havia) }
+        '401':
+          description: Sessió no vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /users/me/preferences:
     get:
       summary: Preferències culturals i radi d'activitat de l'usuari autenticat
@@ -634,6 +1342,7 @@ paths:
                   maxItems: 30
                   items: { type: string, minLength: 1, maxLength: 50 }
                   example: ["Música", "Teatre"]
+                tags: { type: array, maxItems: 30, items: { type: string, maxLength: 50 } }
                 proximitatKm: { type: number, nullable: true, minimum: 0.1, maximum: 500, example: 10 }
       responses:
         '200':
@@ -666,9 +1375,12 @@ paths:
         - Un usuari sense preferits ni preferències rep igualment la llista (per proximitat o per data).
         - Es recalcula a cada petició (resposta amb `Cache-Control: no-store`): després de marcar o treure un
           preferit, n'hi ha prou amb tornar a demanar les recomanacions per veure el reajust.
+        Localitza title, description i schedule amb lang o Accept-Language.
       security:
         - bearerAuth: []
       parameters:
+        - { $ref: '#/components/parameters/EventLanguage' }
+        - { $ref: '#/components/parameters/EventAcceptLanguage' }
         - { name: lat, in: query, schema: { type: number, minimum: -90, maximum: 90 }, description: "Ubicació de l'usuari. Requereix lng." }
         - { name: lng, in: query, schema: { type: number, minimum: -180, maximum: 180 }, description: "Ubicació de l'usuari. Requereix lat." }
         - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
@@ -693,7 +1405,7 @@ paths:
                   limit: { type: integer }
                   total: { type: integer, description: "Nombre d'esdeveniments recomanats (sense els preferits, màxim 200)" }
         '400':
-          description: Paràmetre invàlid o no admès (només lat, lng, page i limit)
+          description: Paràmetre invàlid o no admès (només lat, lng, page, limit i lang) o idioma invàlid
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -708,14 +1420,27 @@ paths:
       summary: Llista d'esdeveniments (amb filtres i paginació)
       description: |
         Per defecte retorna els esdeveniments que encara no han acabat, ordenats per data d'inici.
+        Els esdeveniments arxivats (els que ja han acabat, vegeu la tasca diària de la #285) no hi surten
+        mai, encara que s'enviï un "from" anterior; també s'exclouen de la cerca, dels propers, de les
+        recomanacions, de les ubicacions i de l'API externa.
         Si s'envien lat i lng, s'ordenen per distància i cada resultat inclou "distanceMeters".
         Amb una sessió vàlida, cada resultat inclou isFavorite per a l'usuari autenticat.
         Si no s'envia Authorization, la llista és pública i omet el camp.
+        `lang=ca|es|en` té prioritat sobre Accept-Language (variants regionals i pesos q).
+        Sense idioma compatible es retorna l'original. Les traduccions absents o desactualitzades
+        fan fallback per camp. Amb es o en, q cerca també al títol traduït desat; el lloc, municipi,
+        etiquetes i la resta de filtres només s'avaluen sobre els valors originals.
+        Limitació: la cerca no comprova el sourceHash del títol traduït. Si canvia el títol original,
+        una traducció antiga pot continuar donant coincidències fins que el job l'actualitzi,
+        encara que la resposta ja mostri el títol original actualitzat. Si s'esgota la quota de
+        traduccions, aquesta situació pot durar més d'una execució del job.
       security:
         - bearerAuth: []
         - {}
       parameters:
-        - { name: q, in: query, schema: { type: string }, description: "Text lliure: títol, lloc, municipi o etiqueta" }
+        - { $ref: '#/components/parameters/EventLanguage' }
+        - { $ref: '#/components/parameters/EventAcceptLanguage' }
+        - { name: q, in: query, schema: { type: string }, description: "Text lliure: títol, lloc, municipi o etiqueta; també el títol traduït quan lang o Accept-Language resol es o en" }
         - { name: category, in: query, schema: { type: string }, description: "Una o més categories separades per coma (vegeu /events/categories)", example: "Música,Teatre" }
         - { name: tag, in: query, schema: { type: string }, description: "Una o més etiquetes separades per coma" }
         - { name: comarca, in: query, schema: { type: string } }
@@ -753,6 +1478,43 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /events/search:
+    get:
+      summary: Cerca d'esdeveniments per títol i etiquetes
+      description: |
+        Retorna la mateixa pàgina que /events. El text retornat es localitza amb lang o Accept-Language,
+        i els termes de cerca s'apliquen al títol i etiquetes originals i també al títol traduït
+        quan l'idioma resolt és es o en. Les etiquetes només es cerquen en l'original;
+        aquest endpoint no cerca al lloc ni al municipi.
+        Cada camp sense traducció vigent conserva el text original. No es crida el traductor.
+        Limitació: la cerca no comprova el sourceHash del títol traduït. Després d'un canvi del
+        títol original, pot trobar una traducció antiga fins que el job l'actualitzi, encara que
+        la resposta mostri el títol original actualitzat. La quota de traduccions pot allargar
+        aquesta situació més d'una execució del job.
+      parameters:
+        - { $ref: '#/components/parameters/EventLanguage' }
+        - { $ref: '#/components/parameters/EventAcceptLanguage' }
+        - { name: q, in: query, required: true, schema: { type: string }, description: "Text de cerca al títol i etiquetes originals, i al títol traduït quan lang o Accept-Language resol es o en; també admet els filtres de /events" }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: Resultats paginats
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Event' } }
+                  page: { type: integer }
+                  limit: { type: integer }
+                  total: { type: integer }
+        '400':
+          description: Consulta o idioma invàlid
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
   /events/nearby:
     get:
       summary: Esdeveniments propers a un punt (mapa)
@@ -764,7 +1526,10 @@ paths:
         per sobre del màxim de 100 de GET /events. Un valor més gran es limita a 500 i, si `total` és més
         gran que `limit`, hi ha més esdeveniments a la zona (`page` per obtenir-los o un radi més petit).
         Públic: no inclou `isFavorite`.
+        Localitza title, description i schedule amb lang o Accept-Language.
       parameters:
+        - { $ref: '#/components/parameters/EventLanguage' }
+        - { $ref: '#/components/parameters/EventAcceptLanguage' }
         - { name: lat, in: query, required: true, schema: { type: number, minimum: -90, maximum: 90 } }
         - { name: lng, in: query, required: true, schema: { type: number, minimum: -180, maximum: 180 } }
         - { name: radiusKm, in: query, schema: { type: number, minimum: 0.1, maximum: 500, default: 10 }, description: "Radi en km al voltant de (lat, lng)." }
@@ -794,7 +1559,7 @@ paths:
                   limit: { type: integer }
                   total: { type: integer, description: "Total d'esdeveniments de la zona que compleixen el filtre" }
         '400':
-          description: Falten `lat`/`lng` o hi ha un paràmetre invàlid
+          description: Falten `lat`/`lng`, hi ha un paràmetre invàlid o idioma invàlid
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -843,12 +1608,17 @@ paths:
     get:
       summary: Detall d'un esdeveniment
       description: |
+        Retorna també els esdeveniments arxivats (#285), per exemple per obrir-los des de l'historial.
         Amb una sessió vàlida, inclou isFavorite per a l'usuari autenticat.
         Si no s'envia Authorization, la fitxa és pública i omet el camp.
+        Localitza title, description i schedule amb lang o Accept-Language.
+        Si falta una traducció vigent, retorna l'original del camp.
       security:
         - bearerAuth: []
         - {}
       parameters:
+        - { $ref: '#/components/parameters/EventLanguage' }
+        - { $ref: '#/components/parameters/EventAcceptLanguage' }
         - { name: id, in: path, required: true, schema: { type: string } }
       responses:
         '200':
@@ -867,6 +1637,283 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /events/{id}/check-in:
+    get:
+      summary: Diu si l'usuari autenticat ja hi ha fet check-in
+      description: |
+        Estat del check-in de l'usuari autenticat en aquest esdeveniment, per mostrar «Check-in fet» al
+        botó de la fitxa (#434) sense baixar tot l'historial (`GET /users/me/activity`). Una sola consulta i cap
+        dada de l'esdeveniment.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Estat del check-in.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [eventId, checkedIn, checkedInAt]
+                properties:
+                  eventId: { type: string }
+                  checkedIn: { type: boolean }
+                  checkedInAt: { type: string, format: date-time, nullable: true, description: "Hora del check-in; null si no n'ha fet" }
+              example: { eventId: "6710f1c2a1b2c3d4e5f60740", checkedIn: true, checkedInAt: "2026-12-15T18:05:00.000Z" }
+        '401':
+          description: Sessió no vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Esdeveniment no trobat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    post:
+      summary: Verifica l'assistència a un esdeveniment amb la ubicació del dispositiu
+      description: |
+        Check-in amb geolocalització (#244, HU #42). Desa l'assistència de l'usuari autenticat si:
+        - és a 200 m o menys de la ubicació de l'esdeveniment (distància de Haversine);
+        - és dins de la franja de l'esdeveniment, amb 30 minuts de marge abans de l'inici i després de la fi.
+          Si l'esdeveniment no té una fi vàlida (sense fi, o no posterior a l'inici), s'admet fins al final del dia
+          en què comença; si la fi és a les 00:00 (hora de Barcelona), compta tot aquell dia (#397);
+        - si envia `accuracy`, la precisió del GPS és de 100 m o millor.
+
+        És idempotent: el primer check-in respon 201 i els següents 200, amb l'hora del primer.
+        El check-in compta immediatament per als assoliments. Compta per a l’historial d’actes acabats i les assistències comunes
+        un cop l'esdeveniment ha acabat.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [lat, lng]
+              properties:
+                lat: { type: number, minimum: -90, maximum: 90 }
+                lng: { type: number, minimum: -180, maximum: 180 }
+                accuracy: { type: number, minimum: 0, description: "Radi d'incertesa del GPS, en metres (opcional)" }
+            example: { lat: 41.3871, lng: 2.1702, accuracy: 15 }
+      responses:
+        '201':
+          description: Assistència verificada i desada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckIn' }
+              example: { eventId: "6710f1c2a1b2c3d4e5f60740", checkedInAt: "2026-12-02T18:05:00.000Z", distanceMeters: 14, alreadyCheckedIn: false }
+        '200':
+          description: L'assistència ja estava verificada (es retorna la del primer check-in)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckIn' }
+        '400':
+          description: Cos no vàlid (coordenades absents, fora de rang o camps desconeguts)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Cal una sessió vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Esdeveniment no trobat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422':
+          description: |
+            No es pot verificar l'assistència. `code` indica el motiu:
+            `CHECK_IN_TOO_FAR` (a més de 200 m), `CHECK_IN_OUTSIDE_TIME_WINDOW` (fora de la franja),
+            `CHECK_IN_LOW_ACCURACY` (GPS massa imprecís) o `CHECK_IN_NO_LOCATION` (l'esdeveniment no té ubicació).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, code]
+                properties:
+                  error: { type: string }
+                  code: { type: string, enum: [CHECK_IN_TOO_FAR, CHECK_IN_OUTSIDE_TIME_WINDOW, CHECK_IN_LOW_ACCURACY, CHECK_IN_NO_LOCATION] }
+              example: { error: "Ets a 350 m de l’esdeveniment; cal ser a menys de 200 m", code: CHECK_IN_TOO_FAR }
+  /events/{id}/chat:
+    get:
+      summary: Accedeix a la sala de xat de l'esdeveniment
+      description: |
+        Sala de xat de l'esdeveniment (#253, HU 63), perquè els futurs assistents resolguin dubtes i es coordinin.
+        Només hi accedeixen els membres: qui ha marcat «Hi aniré» (`PUT /events/{id}/going`) o hi ha fet check-in.
+        Si es desmarca «Hi aniré», es perd l'accés i es deixen de rebre missatges pel WebSocket.
+        Si l'esdeveniment encara no té sala, es crea en aquest moment.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Sala de l'esdeveniment
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventChat' }
+        '401':
+          description: Cal una sessió vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: L'usuari no ha marcat «Hi aniré» ni hi ha fet check-in (`code` `NOT_A_MEMBER`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Esdeveniment no trobat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /events/{id}/messages:
+    get:
+      summary: Historial de missatges del xat, per pàgines i en ordre cronològic
+      description: |
+        Historial de la sala (#257, HU 64). Només per als membres de la sala, igual que per escriure-hi.
+        - Sense `before`, retorna els `limit` missatges més recents; amb `before`, els anteriors a aquell missatge.
+        - Cada pàgina va en ordre cronològic (del més antic al més nou), a punt per mostrar.
+        - Per carregar-ne més d'anteriors (en pujar al xat), es torna a demanar amb `before=<nextCursor>`.
+          `nextCursor` és null quan ja no n'hi ha més. Els missatges nous no desplacen les pàgines anteriors.
+        - L'emissor porta el perfil públic actual; si ha esborrat el compte, `sender.id` és el marcador comú `000000000000000000000000` i `username` i `avatarUrl` són null.
+        - Els missatges nous arriben pel WebSocket (`/ws`), no cal tornar a consultar aquest endpoint.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - name: limit
+          in: query
+          description: Missatges per pàgina (per defecte 30; un valor més gran de 100 es limita a 100)
+          schema: { type: integer, minimum: 1, default: 30 }
+        - name: before
+          in: query
+          description: "`nextCursor` de la pàgina anterior: l'id del missatge a partir del qual es volen els anteriors"
+          schema: { type: string }
+      responses:
+        '200':
+          description: Pàgina de l'historial
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventMessagePage' }
+        '400':
+          description: Paràmetres no vàlids. Amb `code` `INVALID_CURSOR`, `before` no és un missatge d'aquesta sala.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Cal una sessió vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: L'usuari no ha marcat «Hi aniré» ni hi ha fet check-in (`code` `NOT_A_MEMBER`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Esdeveniment no trobat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    post:
+      summary: Envia un missatge de text al xat de l'esdeveniment
+      description: |
+        Xat de l'esdeveniment (#256, HU 64). Només hi poden escriure els membres de la sala: qui ha marcat
+        «Hi aniré» o hi ha fet check-in (#253). El missatge es desa i es difon als membres connectats al WebSocket (`/ws`)
+        com a `{"type":"message","message":<EventMessage>}`, el mateix format que els enviats pel WebSocket.
+        - El text s'envia sense espais al voltant i normalitzat (NFC). Ha de tenir entre 1 i 1000 caràcters
+          (un emoji compta com un), sense caràcters de control i amb almenys un caràcter visible (no només
+          espais o caràcters invisibles com U+200B); es permeten els salts de línia i el tabulador.
+        - Si l'esdeveniment encara no té sala, es crea en aquest moment.
+        - Màxim 30 missatges per minut i usuari, comptant junts els enviats per REST i pel WebSocket (`RATE_LIMITED`).
+        - Avís push (#401): els altres membres de la sala reben una notificació amb el títol de l'esdeveniment (en el
+          seu idioma) i «autor: fragment del missatge», i les dades `{ type: 'event_chat', eventId }`. No la rep
+          l'autor ni qui té `chatMessages` desactivat a `/users/me/settings`, i cada persona en rep com a molt una
+          per xat cada 5 minuts. També s'envia per als missatges del WebSocket. La resposta no espera l'enviament.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [text]
+              properties:
+                text: { type: string, minLength: 1, maxLength: 1000 }
+            example: { text: "Ens veiem a l'entrada!" }
+      responses:
+        '201':
+          description: Missatge desat i difós a la sala
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventMessage' }
+        '400':
+          description: Cos no vàlid. Amb `code` `INVALID_TEXT`, el text és buit, massa llarg o té caràcters de control.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Cal una sessió vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: L'usuari no ha marcat «Hi aniré» ni hi ha fet check-in (`code` `NOT_A_MEMBER`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Esdeveniment no trobat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Massa missatges en poc temps (`code` `RATE_LIMITED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /events/{id}/messages/{messageId}:
+    delete:
+      summary: Esborra un missatge propi del xat (esborrat lògic)
+      description: |
+        Esborrat lògic d'un missatge propi (#266, HU 65). Només el pot esborrar qui l'ha escrit, encara que ja no
+        sigui membre de la sala. El missatge es conserva al seu lloc de l'historial amb `deletedAt` i `text: null`
+        (el text s'elimina de la base de dades), de manera que la paginació no canvia.
+        És idempotent: si ja estava esborrat, respon 204 i conserva l'hora del primer esborrat.
+
+        El primer esborrat es difon als membres connectats al WebSocket (`/ws`) com a
+        `{"type":"message_deleted","eventId":"<id>","messageId":"<id>","deletedAt":"<data>"}` (#267), perquè l'app
+        el mostri a l'instant com a «Missatge eliminat». Si es repeteix el DELETE, no es torna a difondre.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: messageId, in: path, required: true, schema: { type: string } }
+      responses:
+        '204':
+          description: Missatge esborrat
+        '401':
+          description: Cal una sessió vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: El missatge l'ha escrit una altra persona (`code` `NOT_MESSAGE_OWNER`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Missatge no trobat en el xat d'aquest esdeveniment
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /events/{id}/mobility:
     get:
       summary: Com arribar-hi de manera sostenible (estacions de bici i carregadors propers)
@@ -877,8 +1924,15 @@ paths:
         - Si l'esdeveniment no és de Barcelona, no té coordenades o WayGo no respon, la resposta és
           `{ "available": false }` (200) i l'app no mostra la secció.
         - La clau de WayGo només es fa servir al servidor: mai arriba a l'app.
+        - Cada punt porta `lat`/`lng` (null si WayGo no en dona) i `origin` és l'esdeveniment, per al mini-mapa.
+        - `points` conté els `limit` punts més propers; `total` i `summary` compten tots els que ha retornat WayGo.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
+        - name: limit
+          in: query
+          required: false
+          description: Nombre màxim de punts a `points` (per defecte 10)
+          schema: { type: integer, minimum: 1, maximum: 30, default: 10 }
       responses:
         '200':
           description: Mobilitat propera (o no disponible)
@@ -887,10 +1941,17 @@ paths:
               schema: { $ref: '#/components/schemas/Mobility' }
               example:
                 available: true
+                origin: { lat: 41.387, lng: 2.1701 }
                 summary: { bikeStations: 3, freeSlots: 42, chargingPoints: 2, withinMeters: 500 }
+                total: 5
                 points:
-                  - { type: bike_station, name: "PL. CATALUNYA, 20", address: "PL. CATALUNYA, 20", distanceMeters: 72, mapsUrl: "https://www.google.com/maps/dir/?api=1&destination=41.3864,2.1705", system: Bicing, electricBikes: 11, mechanicalBikes: 0, freeSlots: 19 }
-                  - { type: charging_point, name: "62126022680001", address: "Plaça de Catalunya, 08002 Barcelona", distanceMeters: 5, mapsUrl: "https://www.google.com/maps/dir/?api=1&destination=41.387,2.17", chargers: 3, status: OPEN, speed: Fast, current: "AC/DC" }
+                  - { id: "ev_62126022680001", type: charging_point, name: "62126022680001", address: "Plaça de Catalunya, 08002 Barcelona", distanceMeters: 5, mapsUrl: "https://www.google.com/maps/dir/?api=1&destination=41.387,2.17", lat: 41.387, lng: 2.17, chargers: 3, availableChargers: 2, status: OPEN, speed: Fast, current: "AC/DC" }
+                  - { id: "bicing_1", type: bike_station, name: "PL. CATALUNYA, 20", address: "PL. CATALUNYA, 20", distanceMeters: 72, mapsUrl: "https://www.google.com/maps/dir/?api=1&destination=41.3864,2.1705", lat: 41.3864, lng: 2.1705, system: Bicing, electricBikes: 11, mechanicalBikes: 0, freeSlots: 19 }
+        '400':
+          description: Paràmetre "limit" invàlid
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '404':
           description: No trobat
           content:
@@ -900,8 +1961,12 @@ paths:
   /users/me/attended:
     get:
       summary: Consulta els esdeveniments acabats als quals ha assistit l'usuari autenticat
+      description: Localitza title, description i schedule amb lang o Accept-Language.
       security:
         - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/EventLanguage' }
+        - { $ref: '#/components/parameters/EventAcceptLanguage' }
       responses:
         '200':
           description: Llista del més recent al més antic segons la data de finalització. Pot ser buida.
@@ -928,8 +1993,12 @@ paths:
   /users/me/activity:
     get:
       summary: Consulta les assistències de l'usuari autenticat
+      description: Localitza title, description i schedule de l'esdeveniment amb lang o Accept-Language.
       security:
         - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/EventLanguage' }
+        - { $ref: '#/components/parameters/EventAcceptLanguage' }
       responses:
         '200':
           description: Llista del més recent al més antic. Pot ser buida.
@@ -962,8 +2031,12 @@ paths:
   /users/me/favorites:
     get:
       summary: Consulta els preferits de l'usuari autenticat
+      description: Localitza title, description i schedule amb lang o Accept-Language.
       security:
         - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/EventLanguage' }
+        - { $ref: '#/components/parameters/EventAcceptLanguage' }
       responses:
         '200':
           description: Llista del més recent al més antic. Pot ser buida.
@@ -1180,6 +2253,322 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /share-links:
+    post:
+      summary: Crea un enllaç compartit amb una llista d'esdeveniments
+      description: |
+        Exportar esdeveniments en un enllaç compartible (#341, HU 238). L'app envia els esdeveniments triats i rep
+        un únic enllaç públic per compartir-los.
+        - `eventIds`: d'1 a 50 identificadors d'esdeveniment, sense repetir (sense distingir majúscules).
+        - Els esdeveniments que no existeixen es descarten; `eventIds` de la resposta són els desats, en l'ordre
+          demanat. Si no n'existeix cap, 404.
+        - `code` és aleatori (10 caràcters `A-Z a-z 0-9 - _`) i `url` és `<PUBLIC_SHARE_BASE_URL>/s/<code>` (si
+          no està definida, la URL pública de l'API).
+        - Es desa qui l'ha creat només per control d'abusos: no es retorna mai ni surt a la consulta pública (RNF-12).
+        - Màxim 10 enllaços per minut i usuari (`RATE_LIMITED`).
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [eventIds]
+              properties:
+                eventIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  uniqueItems: true
+                  items: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
+            example: { eventIds: ["6710f1c2a1b2c3d4e5f60718", "6710f1c2a1b2c3d4e5f60740"] }
+      responses:
+        '201':
+          description: Enllaç creat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShareLink' }
+        '400':
+          description: Cos no vàlid. Amb `code` `INVALID_EVENT_IDS`, la llista és buida, té més de 50 elements, repetits o identificadors no vàlids.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Cal una sessió vàlida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Cap dels esdeveniments existeix (`code` `EVENTS_NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Massa enllaços en poc temps (`code` `RATE_LIMITED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: No s'ha trobat cap codi lliure; es pot tornar a provar (`code` `SHARE_CODE_UNAVAILABLE`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /share-links/{code}:
+    get:
+      summary: Consulta pública d'un enllaç compartit
+      description: |
+        Consulta pública d'un enllaç compartit (#342, HU 238), sense sessió. La fan servir la pàgina pública
+        `/s/{code}` (#344) i l'app en obrir l'enllaç (#346).
+        - Els esdeveniments van en l'ordre de l'enllaç, amb dades públiques: no surt qui ha creat l'enllaç ni cap
+          dada de contacte de l'esdeveniment (RNF-12).
+        - `status`: `upcoming` si encara no ha acabat; `past` si ja ha acabat (segons la data de fi); `missing` si
+          s'ha esborrat (llavors només porta `id` i `status`).
+        - `address`, `officialUrl` (enllaç oficial de l'agenda) i `imageUrl` (primera imatge) només hi són si
+          l'esdeveniment en té.
+        - El títol es tradueix amb `lang` o `Accept-Language` si hi ha traducció vigent, com a `GET /events/{id}`.
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]{10}$' }
+        - $ref: '#/components/parameters/EventLanguage'
+        - $ref: '#/components/parameters/EventAcceptLanguage'
+      responses:
+        '200':
+          description: Enllaç amb els seus esdeveniments
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicShareLink' }
+        '400':
+          description: Paràmetre `lang` no vàlid
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: L'enllaç no existeix (`code` `SHARE_LINK_NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /s/{code}:
+    get:
+      summary: Pàgina web pública d'un enllaç compartit
+      description: |
+        Pàgina HTML que s'obre amb l'enllaç compartit (#344, HU 238), sense sessió i sense JavaScript. Mostra el títol,
+        la data, la ubicació i l'enllaç oficial de cada esdeveniment, i indica els que ja han passat o ja no existeixen.
+        No surt cap dada de qui l'ha compartit (RNF-12). L'idioma és el de `lang` o `Accept-Language` (`ca`, `es` o
+        `en`); si no n'hi ha cap d'admès, català. Les mateixes dades en JSON: `GET /share-links/{code}`.
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]{10}$' }
+        - $ref: '#/components/parameters/EventLanguage'
+        - $ref: '#/components/parameters/EventAcceptLanguage'
+      responses:
+        '200':
+          description: Pàgina amb els esdeveniments
+          content: { text/html: { schema: { type: string } } }
+        '404':
+          description: Pàgina que explica que l'enllaç no existeix
+          content: { text/html: { schema: { type: string } } }
+        '500':
+          description: Pàgina que demana tornar-ho a provar més tard
+          content: { text/html: { schema: { type: string } } }
+  /admin/stats:
+    get:
+      summary: Resum del panell d'administració
+      description: |
+        Només administradors (#334, HU #237). Nombre d'usuaris (total, administradors i bloquejats), esdeveniments
+        al catàleg (els que mostra GET /events, és a dir, no arxivats) i arxivats, i la data i el resultat de
+        l'última sincronització de l'Agenda Cultural, llegits de `estatSincronitzacio`.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Resum
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminStats' }
+        '401': { description: Sessió no vàlida }
+        '403':
+          description: Cal ser administrador
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Cal ser administrador, code: ADMIN_REQUIRED }
+  /admin/users:
+    get:
+      summary: Llistat i cerca d'usuaris (panell d'administració)
+      description: |
+        Només administradors (#332, HU #237). Usuaris dels més nous als més antics, amb l'estat de cadascun
+        (actiu o bloquejat). Inclou el correu perquè el panell el pugui cercar i mostrar; mai cap credencial.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: q, schema: { type: string, minLength: 1, maxLength: 254 }, description: "Coincidència parcial al username o al correu, sense distingir majúscules" }
+        - { in: query, name: status, schema: { type: string, enum: [active, blocked] } }
+        - { in: query, name: role, schema: { type: string, enum: [user, admin] } }
+        - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 50, default: 20 }, description: Els valors més grans de 50 es limiten a 50 }
+      responses:
+        '200':
+          description: Pàgina del llistat
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, limit, total]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/AdminUser' } }
+                  page: { type: integer }
+                  limit: { type: integer }
+                  total: { type: integer }
+        '400': { description: Paràmetres desconeguts o invàlids }
+        '401': { description: Sessió no vàlida }
+        '403':
+          description: Cal ser administrador
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Cal ser administrador, code: ADMIN_REQUIRED }
+  /admin/users/{id}/block:
+    post:
+      summary: Bloqueja un usuari
+      description: |
+        Només administradors (#322). Bloqueja el compte amb el motiu indicat i tanca totes les seves sessions:
+        els tokens emesos deixen de ser vàlids a l'instant, s'esborren els dispositius de notificacions push i es
+        tanquen els seus WebSockets amb el codi 4005. Mentre estigui bloquejat, el login respon 403 amb el codi
+        ACCOUNT_BLOCKED. L'acció queda al registre de moderació (#324).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string }, example: "6710f1c2a1b2c3d4e5f60718" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ModerationReason' }
+      responses:
+        '200':
+          description: Estat de l'usuari després de l'acció
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ModeratedUser' }
+        '400': { description: Id invàlid, camps desconeguts o motiu buit o massa llarg }
+        '401': { description: Sessió no vàlida }
+        '403':
+          description: Cal ser administrador
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Cal ser administrador, code: ADMIN_REQUIRED }
+        '404': { description: Usuari no trobat (codi USER_NOT_FOUND) }
+        '409': { description: "Ja estava bloquejat (USER_ALREADY_BLOCKED) o és un administrador, també un mateix (CANNOT_BLOCK_ADMIN)" }
+  /admin/users/{id}/unblock:
+    post:
+      summary: Desbloqueja un usuari
+      description: |
+        Només administradors (#322). Treu el bloqueig: l'usuari pot tornar a iniciar sessió. Les sessions
+        tancades en bloquejar-lo no es recuperen. L'acció i el motiu queden al registre de moderació (#324).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string }, example: "6710f1c2a1b2c3d4e5f60718" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ModerationReason' }
+      responses:
+        '200':
+          description: Estat de l'usuari després de l'acció
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ModeratedUser' }
+        '400': { description: Id invàlid, camps desconeguts o motiu buit o massa llarg }
+        '401': { description: Sessió no vàlida }
+        '403':
+          description: Cal ser administrador
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Cal ser administrador, code: ADMIN_REQUIRED }
+        '404': { description: Usuari no trobat (codi USER_NOT_FOUND) }
+        '409': { description: "No estava bloquejat (USER_NOT_BLOCKED)" }
+  /admin/moderation-actions:
+    get:
+      summary: Registre d'accions de moderació
+      description: |
+        Només administradors (#324). Cada bloqueig, desbloqueig i avís (#323) queda registrat amb qui l'ha fet
+        (admin), a qui (user), quan (at) i el motiu (en un avís, el text). Només hi consten les accions que s'han
+        aplicat (un 404 o un 409 no hi deixa res). Del més recent al més antic. El registre es conserva encara que el compte s'esborri (username null).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: userId, schema: { type: string }, description: Només les accions sobre aquest usuari }
+        - { in: query, name: adminId, schema: { type: string }, description: "Només les accions d'aquest administrador (#333)" }
+        - { in: query, name: action, schema: { type: string, enum: [block, unblock, warning] } }
+        - { in: query, name: from, schema: { type: string }, description: "Des d'aquesta data (#333). ISO 8601: 2026-12-01 o 2026-12-01T10:00:00Z" }
+        - { in: query, name: to, schema: { type: string }, description: "Fins a aquesta data (#333), inclosa. Amb només la data, inclou tot el dia (UTC)" }
+        - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 50, default: 20 }, description: Els valors més grans de 50 es limiten a 50 }
+      responses:
+        '200':
+          description: Pàgina del registre
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, limit, total]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ModerationAction' } }
+                  page: { type: integer }
+                  limit: { type: integer }
+                  total: { type: integer }
+        '400': { description: "Paràmetres desconeguts o invàlids, o from posterior a to" }
+        '401': { description: Sessió no vàlida }
+        '403':
+          description: Cal ser administrador
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Cal ser administrador, code: ADMIN_REQUIRED }
+  /admin/users/{id}/moderation-actions:
+    get:
+      summary: Historial de moderació d'un usuari
+      description: |
+        Només administradors (#333, HU #237). Estat actual de l'usuari i el seu historial de moderació (bloquejos,
+        desbloquejos i avisos), del més recent al més antic, per a la fitxa de l'usuari al panell. Si el compte ja
+        no existeix, `user` és null però l'historial es conserva.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string }, example: "6710f1c2a1b2c3d4e5f60718" }
+        - { in: query, name: adminId, schema: { type: string }, description: "Només les accions d'aquest administrador (#333)" }
+        - { in: query, name: action, schema: { type: string, enum: [block, unblock, warning] } }
+        - { in: query, name: from, schema: { type: string }, description: "Des d'aquesta data (#333). ISO 8601: 2026-12-01 o 2026-12-01T10:00:00Z" }
+        - { in: query, name: to, schema: { type: string }, description: "Fins a aquesta data (#333), inclosa. Amb només la data, inclou tot el dia (UTC)" }
+        - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        '200':
+          description: Estat i pàgina de l'historial
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user, items, page, limit, total]
+                properties:
+                  user:
+                    allOf: [{ $ref: '#/components/schemas/AdminUser' }]
+                    nullable: true
+                  items: { type: array, items: { $ref: '#/components/schemas/ModerationAction' } }
+                  page: { type: integer }
+                  limit: { type: integer }
+                  total: { type: integer }
+        '400': { description: "Id invàlid, paràmetres desconeguts (també userId) o invàlids, o from posterior a to" }
+        '401': { description: Sessió no vàlida }
+        '403':
+          description: Cal ser administrador
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Cal ser administrador, code: ADMIN_REQUIRED }
 components:
   securitySchemes:
     bearerAuth:
@@ -1191,11 +2580,233 @@ components:
       in: header
       name: X-API-Key
       description: Clau pròpia de cada client extern (altres equips de PES). La facilita l'equip de Caliu.
+  parameters:
+    EventLanguage:
+      name: lang
+      in: query
+      description: Idioma de resposta; prioritari respecte d'Accept-Language. Un valor invàlid dona 400.
+      schema: { type: string, enum: [ca, es, en] }
+    EventAcceptLanguage:
+      name: Accept-Language
+      in: header
+      description: Preferències ca/es/en amb variants regionals i pesos q; sense coincidència es retorna l'original.
+      schema: { type: string, example: 'en-GB,es;q=0.8,ca;q=0.5' }
   schemas:
+    AdminStats:
+      type: object
+      description: Resum del panell d'administració (#334).
+      required: [users, events, lastSync, generatedAt]
+      properties:
+        users:
+          type: object
+          required: [total, admins, blocked]
+          properties:
+            total: { type: integer }
+            admins: { type: integer }
+            blocked: { type: integer }
+        events:
+          type: object
+          required: [catalog, archived]
+          properties:
+            catalog: { type: integer, description: Esdeveniments no arxivats (els que mostra l'app) }
+            archived: { type: integer }
+        lastSync:
+          type: object
+          nullable: true
+          description: null si la sincronització no s'ha executat mai
+          properties:
+            status:
+              type: string
+              nullable: true
+              description: "success, retry_scheduled (es tornarà a provar a nextRetryAt), failed o gave_up"
+            at: { type: string, format: date-time, nullable: true, description: Data de l'últim intent }
+            day: { type: string, nullable: true, example: "2026-12-09" }
+            attempts: { type: integer, nullable: true, description: Intents fets aquell dia }
+            nextRetryAt: { type: string, format: date-time, nullable: true }
+            error: { type: string, nullable: true, description: Error de l'últim intent, si n'hi ha hagut }
+            summary:
+              type: object
+              nullable: true
+              description: "Xifres de l'última execució (registre de la ingesta, #280). null si el trigger encara no les desa."
+              properties:
+                start: { type: string, format: date-time, nullable: true }
+                end: { type: string, format: date-time, nullable: true }
+                durationMs: { type: integer, nullable: true }
+                requests: { type: integer, nullable: true }
+                retries: { type: integer, nullable: true }
+                read: { type: integer, nullable: true }
+                inserted: { type: integer, nullable: true }
+                updated: { type: integer, nullable: true }
+                errors: { type: integer, nullable: true }
+        generatedAt: { type: string, format: date-time }
+    AdminUser:
+      type: object
+      description: Un usuari al panell d'administració (#332). Només el veuen administradors.
+      required: [id, username, email, role, status, block, createdAt]
+      properties:
+        id: { type: string }
+        username: { type: string, nullable: true }
+        email: { type: string }
+        role: { type: string, enum: [user, admin] }
+        status: { type: string, enum: [active, blocked] }
+        block:
+          type: object
+          nullable: true
+          description: null si està actiu
+          properties:
+            reason: { type: string }
+            at: { type: string, format: date-time }
+            by: { type: string, description: Id de l'administrador que l'ha bloquejat }
+        createdAt: { type: string, format: date-time, nullable: true, description: null en comptes molt antics }
+    ModerationReason:
+      type: object
+      required: [reason]
+      additionalProperties: false
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500, description: Motiu (sense espais als extrems), example: Insults reiterats al xat }
+    ModerationAction:
+      type: object
+      description: Una entrada del registre de moderació (#324). Mai inclou el correu. En un avís (warning), reason és el text de l'avís. Quan es dona de baixa un participant, el seu identificador se substitueix per 24 zeros i el motiu per «Motiu retirat». Es conserven l’acció i la data.
+      required: [id, action, reason, at, admin, user]
+      properties:
+        id: { type: string }
+        action: { type: string, enum: [block, unblock, warning] }
+        reason: { type: string }
+        at: { type: string, format: date-time }
+        admin: { $ref: '#/components/schemas/ModerationPerson' }
+        user: { $ref: '#/components/schemas/ModerationPerson' }
+    ModerationPerson:
+      type: object
+      required: [id, username]
+      properties:
+        id: { type: string }
+        username: { type: string, nullable: true, description: null si el compte ja no existeix }
+    ModeratedUser:
+      type: object
+      description: Vista d'un usuari per als administradors (#322), sense el correu.
+      required: [id, username, role, blocked, block]
+      properties:
+        id: { type: string }
+        username: { type: string, nullable: true }
+        role: { type: string, enum: [user, admin] }
+        blocked: { type: boolean }
+        block:
+          type: object
+          nullable: true
+          description: null si no està bloquejat
+          properties:
+            reason: { type: string }
+            at: { type: string, format: date-time }
+            by: { type: string, description: Id de l'administrador que l'ha bloquejat }
     Error:
       type: object
       properties:
         error: { type: string }
+        code: { type: string, description: "Codi estable per a l'app, quan l'error en té (p. ex. ADMIN_REQUIRED, ACCOUNT_BLOCKED)" }
+    ShareLink:
+      type: object
+      description: Enllaç compartit acabat de crear (#341).
+      required: [code, url, eventIds, createdAt]
+      properties:
+        code: { type: string, pattern: '^[A-Za-z0-9_-]{10}$' }
+        url: { type: string, format: uri, description: "URL per compartir: <PUBLIC_SHARE_BASE_URL>/s/<code>" }
+        eventIds: { type: array, items: { type: string }, description: Esdeveniments desats, en l'ordre demanat }
+        createdAt: { type: string, format: date-time }
+      example:
+        code: "k3Z9_qWm-A"
+        url: "https://caliu-api.onrender.com/s/k3Z9_qWm-A"
+        eventIds: ["6710f1c2a1b2c3d4e5f60718", "6710f1c2a1b2c3d4e5f60740"]
+        createdAt: "2026-12-07T10:00:00.000Z"
+    PublicShareLink:
+      type: object
+      description: Enllaç compartit tal com es veu públicament (#342). Sense dades personals.
+      required: [code, createdAt, events]
+      properties:
+        code: { type: string }
+        createdAt: { type: string, format: date-time }
+        events:
+          type: array
+          items: { $ref: '#/components/schemas/PublicShareEvent' }
+      example:
+        code: "k3Z9_qWm-A"
+        createdAt: "2026-12-07T10:00:00.000Z"
+        events:
+          - id: "6710f1c2a1b2c3d4e5f60718"
+            title: "Concert de Sant Esteve"
+            startDate: "2026-12-26T18:00:00.000Z"
+            endDate: "2026-12-26T20:00:00.000Z"
+            municipality: "Girona"
+            address: "Plaça del Vi, 1"
+            officialUrl: "https://agenda.cultura.gencat.cat/..."
+            imageUrl: "https://agenda.cultura.gencat.cat/.../imatge.jpg"
+            status: upcoming
+          - { id: "6710f1c2a1b2c3d4e5f60740", status: missing }
+    PublicShareEvent:
+      type: object
+      description: Esdeveniment d'un enllaç compartit. Si `status` és `missing`, només porta `id` i `status`.
+      required: [id, status]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        startDate: { type: string, format: date-time }
+        endDate: { type: string, format: date-time }
+        municipality: { type: string }
+        address: { type: string }
+        officialUrl: { type: string }
+        imageUrl: { type: string }
+        status: { type: string, enum: [upcoming, past, missing] }
+    EventChat:
+      type: object
+      description: Sala de xat d'un esdeveniment (#253).
+      required: [id, eventId, memberCount]
+      properties:
+        id: { type: string }
+        eventId: { type: string }
+        memberCount: { type: integer, minimum: 1, description: "Persones que han marcat «Hi aniré» o hi han fet check-in" }
+      example: { id: "6810f1c2a1b2c3d4e5f60820", eventId: "6710f1c2a1b2c3d4e5f60740", memberCount: 12 }
+    EventMessagePage:
+      type: object
+      description: Pàgina de l'historial del xat d'un esdeveniment (#257), en ordre cronològic.
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/EventMessage' }
+        nextCursor:
+          type: string
+          nullable: true
+          description: Valor de `before` per demanar els missatges anteriors; null si ja no n'hi ha.
+    EventMessage:
+      type: object
+      description: Missatge del xat d'un esdeveniment (#256). El remitent només porta el perfil públic, mai el correu.
+      required: [id, eventId, sender, text, createdAt, deletedAt]
+      properties:
+        id: { type: string }
+        eventId: { type: string }
+        sender:
+          type: object
+          required: [id, username, avatarUrl]
+          properties:
+            id: { type: string }
+            username: { type: string, nullable: true }
+            avatarUrl: { type: string, format: uri, nullable: true }
+        text:
+          type: string
+          nullable: true
+          description: null si l'autor l'ha esborrat (#266); l'app mostra «Missatge eliminat».
+        createdAt: { type: string, format: date-time }
+        deletedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Hora en què l'autor l'ha esborrat (#266), o null si no està esborrat.
+      example:
+        id: "6820f1c2a1b2c3d4e5f60901"
+        eventId: "6710f1c2a1b2c3d4e5f60740"
+        sender: { id: "64b7f0c2a1b2c3d4e5f60701", username: "anna", avatarUrl: null }
+        text: "Ens veiem a l'entrada!"
+        createdAt: "2026-12-04T18:05:00.000Z"
+        deletedAt: null
     ChatSession:
       type: object
       description: Sessió de conversa amb el xatbot (#163).
@@ -1218,11 +2829,79 @@ components:
           type: array
           items:
             type: object
-            required: [id, username]
+            required: [id, username, avatarUrl]
             properties:
               id: { type: string }
               username: { type: string }
+              avatarUrl: { type: string, nullable: true, description: "URL de l'avatar (#370); null si no en té" }
         total: { type: integer, minimum: 0, description: "Nombre d'elements de `items`" }
+    UserSearchPage:
+      type: object
+      description: Pàgina de resultats de la cerca d'usuaris (#355).
+      required: [items, page, limit, total]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, username, avatarUrl]
+            properties:
+              id: { type: string }
+              username: { type: string }
+              avatarUrl: { type: string, nullable: true }
+        page: { type: integer, minimum: 1 }
+        limit: { type: integer, minimum: 1, maximum: 50 }
+        total: { type: integer, minimum: 0, description: "Total d'usuaris que coincideixen amb la cerca" }
+    ChatFilters:
+      type: object
+      nullable: true
+      description: |
+        Filtres que el xatbot ha interpretat del missatge, perquè l'app els mostri.
+        null si no n'ha interpretat cap o si l'extracció ha fallat. Demanar un itinerari
+        no compta com a filtre: "fes-me un itinerari" sense data, lloc ni cap altre criteri
+        dona null. Si hi ha altres filtres, `itinerary` és true quan s'ha demanat un itinerari.
+      properties:
+        from: { type: string, format: date-time, nullable: true }
+        to: { type: string, format: date-time, nullable: true }
+        timeOfDay: { type: string, nullable: true, example: tarda }
+        categories: { type: array, items: { type: string } }
+        audience: { type: string, nullable: true, example: infantil }
+        maxPrice: { type: number, nullable: true, description: "0 = només gratuïts" }
+        municipality: { type: string }
+        comarca: { type: string }
+        datePassed: { type: boolean }
+        itinerary: { type: boolean, description: "L'usuari ha demanat un itinerari" }
+    ChatPlan:
+      type: object
+      description: Només quan `type` és `plan`. Itinerari d'un sol dia.
+      required: [date, steps]
+      properties:
+        date: { type: string, format: date, example: "2026-11-21" }
+        steps:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [order, id, title, start, end, venue, address, municipality, coordinates, distanceKm, travelMinutes, url]
+            properties:
+              order: { type: integer, minimum: 1 }
+              id: { type: string, nullable: true, description: "Identificador de l'esdeveniment (GET /events/{id})" }
+              title: { type: string }
+              start: { type: string, format: date-time, description: "Inici del pas (hora local)" }
+              end: { type: string, format: date-time, description: "Final del pas. En exposicions i fires, una visita d'1,5 h." }
+              venue: { type: string }
+              address: { type: string }
+              municipality: { type: string }
+              coordinates:
+                type: array
+                nullable: true
+                items: { type: number }
+                minItems: 2
+                maxItems: 2
+                description: "[longitud, latitud]; null si l'esdeveniment no en té"
+              distanceKm: { type: number, nullable: true, description: "Distància des del pas anterior; null al primer pas o sense coordenades" }
+              travelMinutes: { type: integer, nullable: true, description: "Desplaçament estimat des del pas anterior" }
+              url: { type: string }
     ChatError:
       type: object
       description: |
@@ -1254,17 +2933,22 @@ components:
     User:
       type: object
       description: Usuari autenticat retornat per GET /users/me i al camp user del registre i del login.
-      required: [id, email, username, preferences]
+      required: [id, email, username, preferences, role]
       properties:
         id: { type: string }
         email: { type: string }
         username: { type: string, nullable: true }
         preferences: { type: array, items: { type: string } }
+        role:
+          type: string
+          enum: [user, admin]
+          description: "Rol del compte (#321). Només els admin poden fer servir els endpoints de moderació (/admin i POST /users/{id}/warnings); la resta reben 403 amb el codi ADMIN_REQUIRED. No es pot canviar per l'API: s'assigna amb npm run users:role."
         avatarUrl: { type: string, format: uri, description: Present quan té foto }
     Preferences:
       type: object
-      required: [preferences, proximitatKm]
+      required: [preferences, proximitatKm, tags]
       properties:
+        tags: { type: array, items: { type: string } }
         preferences:
           type: array
           items: { type: string }
@@ -1309,6 +2993,10 @@ components:
         email: { type: string }
         phone: { type: string }
         source: { type: string, description: "ingest = dades reals, seed = dades de prova" }
+        archivedAt:
+          type: string
+          format: date-time
+          description: "Quan la tasca diària l'ha arxivat (#285). Només als esdeveniments arxivats, que no surten als llistats però sí al detall i a l'historial."
         isFavorite:
           type: boolean
           description: Indica si l'usuari autenticat ha desat l'esdeveniment. Es retorna a GET /events i GET /events/{id} amb sessió vàlida, i a GET /users/me/favorites és sempre true.
@@ -1339,12 +3027,29 @@ components:
               example: [2.82, 41.98]
         tags: { type: array, items: { type: string }, example: ["música", "nadal"] }
         url: { type: string, description: "Enllaç a la pàgina oficial; buit si no n'hi ha" }
+    CheckIn:
+      type: object
+      description: Assistència verificada amb geolocalització (#244).
+      required: [eventId, checkedInAt, distanceMeters, alreadyCheckedIn]
+      properties:
+        eventId: { type: string }
+        checkedInAt: { type: string, format: date-time, description: "Hora del primer check-in" }
+        distanceMeters: { type: integer, minimum: 0, description: "Distància a l'esdeveniment en aquest check-in" }
+        alreadyCheckedIn: { type: boolean, description: "true si ja s'havia fet abans (resposta 200)" }
     Mobility:
       type: object
-      description: "Com arribar-hi (dades de WayGo, només Barcelona). Si available és false, summary és null i points buit."
-      required: [available, summary, points]
+      description: "Com arribar-hi (dades de WayGo, només Barcelona). Si available és false, origin i summary són null, total és 0 i points buit."
+      required: [available, origin, summary, total, points]
       properties:
         available: { type: boolean }
+        origin:
+          type: object
+          nullable: true
+          description: "Coordenades de l'esdeveniment (centre del mini-mapa)"
+          properties:
+            lat: { type: number }
+            lng: { type: number }
+        total: { type: integer, description: "Punts vàlids retornats per WayGo (abans d'aplicar limit)" }
         summary:
           type: object
           nullable: true
@@ -1358,18 +3063,22 @@ components:
           type: array
           items:
             type: object
-            required: [type, name, address, distanceMeters, mapsUrl]
+            required: [id, type, name, address, distanceMeters, mapsUrl, lat, lng]
             properties:
+              id: { type: string, description: "Identificador del punt a WayGo" }
               type: { type: string, enum: [bike_station, charging_point] }
               name: { type: string }
               address: { type: string }
               distanceMeters: { type: integer }
               mapsUrl: { type: string, description: "Ruta a Google Maps (només https; buit si no n'hi ha)" }
+              lat: { type: number, nullable: true, description: "Per al mini-mapa; null si no se'n coneixen les coordenades" }
+              lng: { type: number, nullable: true }
               system: { type: string, description: "Només estacions: Bicing o AMBici" }
               electricBikes: { type: integer, description: "Només estacions" }
               mechanicalBikes: { type: integer, description: "Només estacions" }
               freeSlots: { type: integer, description: "Només estacions: ancoratges lliures" }
               chargers: { type: integer, description: "Només carregadors" }
+              availableChargers: { type: integer, description: "Només carregadors: connectors disponibles ara" }
               status: { type: string, description: "Només carregadors: OPEN o CLOSE" }
               speed: { type: string, description: "Només carregadors" }
               current: { type: string, description: "Només carregadors" }

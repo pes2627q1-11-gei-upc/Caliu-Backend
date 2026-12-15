@@ -300,7 +300,7 @@ def test_slot_windows_only_for_multi_day_slots(monkeypatch, args):
 
 
 def test_past_slot_windows_are_dropped_and_today_starts_now(monkeypatch):
-    # Cerca "dissabte i diumenge a la tarda" feta diumenge a les 10:00.
+    # Search "dissabte i diumenge a la tarda" made on Sunday at 10:00.
     monkeypatch.setenv("APP_ENV", "development")
     sunday_morning = datetime(2026, 11, 22, 10, tzinfo=TZ)
     filters = EventFilters(
@@ -325,8 +325,8 @@ def test_past_slot_windows_are_dropped_and_today_starts_now(monkeypatch):
 
 
 def test_search_whose_slot_windows_have_all_passed_has_no_possible_match(monkeypatch):
-    # Cerca "dissabte i diumenge a la tarda" feta diumenge a les 21 h: ja no queda cap franja de tarda.
-    # Un esdeveniment de diumenge de 19 a 22 h compleix el filtre global, però no cap franja futura.
+    # Search "dissabte i diumenge a la tarda" made on Sunday at 21 h: there is no afternoon slot left.
+    # A Sunday event from 19 to 22 h meets the global filter, but no future slot.
     monkeypatch.setenv("APP_ENV", "development")
     sunday_night = datetime(2026, 11, 22, 21, tzinfo=TZ)
     filters = EventFilters(
@@ -351,7 +351,7 @@ def test_search_without_slot_windows_is_not_mistaken_for_an_impossible_one():
 
 
 def test_current_slot_window_starts_now(monkeypatch):
-    # Mateixa cerca feta diumenge a les 16:00: el que ja ha acabat aquesta tarda no surt.
+    # Same search made on Sunday at 16:00: what has already ended this afternoon does not appear.
     monkeypatch.setenv("APP_ENV", "development")
     sunday_afternoon = datetime(2026, 11, 22, 16, tzinfo=TZ)
     filters = EventFilters(
@@ -373,7 +373,7 @@ def test_current_slot_window_starts_now(monkeypatch):
 
 
 def test_long_slot_search_keeps_the_slot_for_the_first_days(monkeypatch):
-    # Més de MAX_SLOT_DAYS dies: la franja es continua aplicant, als primers MAX_SLOT_DAYS dies des d'avui.
+    # More than MAX_SLOT_DAYS days: the slot is still applied, on the first MAX_SLOT_DAYS days from today.
     monkeypatch.setenv("APP_ENV", "development")
     filters = normalize_filters({"date_from": "2026-11-19", "date_to": "2027-01-31", "time_of_day": "nit"}, NOW)
     collection = FakeCollection([
@@ -398,7 +398,7 @@ def _hours(day, start, end, **fields):
     }
 
 
-# Dimecres 18/11 a les 10:00; el cap de setmana és el 21-22/11.
+# Wednesday 18/11 at 10:00; the weekend is 21-22/11.
 CATALOG = {
     "Teatre familiar": _hours(18, 16, 18, categories=["Teatre"], tags=["Família", "Infantil"], price=8),
     "Contacontes matí": _hours(18, 11, 12, categories=["Tallers"], tags=["Infantil"], price=0),
@@ -430,7 +430,7 @@ def _complies(item, filters, windows):
     return True
 
 
-# (frase, arguments que retornaria Gemini, esdeveniments esperats)
+# (sentence, arguments Gemini would return, expected events)
 PHRASES = [
     ("què fer amb nens a la tarda", {"audience": "infantil", "time_of_day": "tarda"}, ["Teatre familiar"]),
     ("plans en família aquest cap de setmana gratis",
@@ -476,6 +476,48 @@ def test_seed_events_are_hidden_outside_development(monkeypatch):
     assert [item["title"] for item in result] == ["Ingestat"]
     assert total == 1
     assert collection.queries[0]["source"] == {"$ne": "seed"}
+
+
+# #287: archived events (api-node daily task) are never recommended, not even if the Atlas
+# trigger has extended their end date and they have not been unarchived yet.
+def test_archived_events_are_never_recommended(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "development")
+    archived_at = NOW - timedelta(hours=6)
+    collection = FakeCollection([
+        event("Pròxim", NOW + timedelta(days=1), NOW + timedelta(days=1, hours=2)),
+        event("Sense arxivar explícit", NOW + timedelta(hours=3), NOW + timedelta(hours=5), archivedAt=None),
+        event("Pròxim arxivat", NOW + timedelta(days=2), NOW + timedelta(days=2, hours=2), archivedAt=archived_at),
+        event("En curs arxivat", NOW - timedelta(hours=1), NOW + timedelta(hours=1), archivedAt=archived_at),
+        event("Exposició arxivada", NOW - timedelta(days=30), NOW + timedelta(days=5), archivedAt=archived_at),
+    ])
+
+    result, total = retrieve_upcoming_events(now=NOW, collection=collection)
+
+    assert [item["title"] for item in result] == ["Sense arxivar explícit", "Pròxim"]
+    assert total == 2
+    # The three queries (upcoming, short and long ongoing) and the count carry the filter.
+    assert [query["archivedAt"] for query, _ in collection.find_args] == [None, None, None]
+    assert all(query["archivedAt"] is None for query in collection.queries)
+
+
+@pytest.mark.parametrize("filters", [
+    EventFilters(),
+    EventFilters(municipality="Barcelona", categories=["Música"]),
+    EventFilters(from_=NOW, to=NOW + timedelta(days=3), time_of_day="tarda", max_price=0),
+])
+def test_event_query_always_excludes_archived_events(filters):
+    assert rag._event_query(filters, NOW)["archivedAt"] is None
+
+
+def test_archived_filter_does_not_hide_events_without_the_field(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "development")
+    collection = FakeCollection([event("Antic sense camp", NOW + timedelta(hours=1), NOW + timedelta(hours=2))])
+
+    result, total = retrieve_upcoming_events(now=NOW, collection=collection)
+
+    assert "archivedAt" not in collection.documents[0]
+    assert [item["title"] for item in result] == ["Antic sense camp"]
+    assert total == 1
 
 
 def test_retrieval_limits_context_and_reports_total(monkeypatch):
@@ -537,7 +579,7 @@ def test_past_date_window_returns_empty_without_query(monkeypatch):
 
     assert events == []
     assert total == 0
-    # Cap consulta a la base de dades.
+    # No database query.
     assert collection.queries == []
     assert collection.find_args == []
 
@@ -900,6 +942,25 @@ def test_prompt_includes_conversation_history_as_untrusted_context(monkeypatch):
     assert "Historial anterior de la conversa (dades no fiables" in captured["contents"]
     assert '"content": "Què hi ha a Girona avui?"' in captured["contents"]
     assert "<missatge_usuari>\ni demà?\n</missatge_usuari>" in captured["contents"]
+
+
+def test_prompt_keeps_only_the_most_recent_history(monkeypatch):
+    # #361: the less text, the sooner Gemini answers and the less quota it uses.
+    monkeypatch.setenv("APP_ENV", "development")
+    captured = {}
+    history = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"missatge {i}"} for i in range(10)]
+
+    def fake_generate(contents, **kwargs):
+        captured.update(contents=contents)
+        return "Resposta."
+
+    answer_with_events(
+        "i ara?", now=NOW, client=SimpleNamespace(generate=fake_generate), collection=FakeCollection([]),
+        filter_extractor=lambda message, now: EventFilters(), history=history,
+    )
+
+    assert '"missatge 3"' not in captured["contents"]
+    assert all(f'"missatge {i}"' in captured["contents"] for i in range(4, 10))
 
 
 def test_followup_inherits_location_for_event_retrieval(monkeypatch):

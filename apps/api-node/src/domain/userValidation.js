@@ -1,6 +1,6 @@
 import { EVENT_CATEGORIES } from './eventCategories.js';
 
-// Validació estricta abans de construir qualsevol consulta MongoDB.
+// Strict validation before building any MongoDB query.
 export function invalid(message) {
   return Object.assign(new Error(message), { status: 400 });
 }
@@ -27,13 +27,28 @@ export function normalizeEmail(value) {
 }
 
 export function validateCredentials(body, registration = false) {
-  validateFields(body, registration ? ['username', 'email', 'password'] : ['email', 'password']);
-  const email = normalizeEmail(body.email);
-  return { email, password: validatePassword(body.password) };
+  validateFields(body, registration ? ['username', 'email', 'password', 'acceptedTermsVersion'] : ['email', 'identifier', 'password']);
+  let identity;
+  if (registration) {
+    identity = { email: normalizeEmail(body.email) };
+  } else {
+    const hasEmail = Object.hasOwn(body, 'email');
+    const hasIdentifier = Object.hasOwn(body, 'identifier');
+    if (hasEmail === hasIdentifier) throw invalid('Cal enviar exactament un camp: email o identifier');
+    if (hasEmail) {
+      identity = { email: normalizeEmail(body.email) };
+    } else {
+      if (typeof body.identifier !== 'string') throw invalid('identifier no vàlid');
+      identity = body.identifier.includes('@')
+        ? { email: normalizeEmail(body.identifier) }
+        : { username: normalizeUsername(body.identifier) };
+    }
+  }
+  return { ...identity, password: validatePassword(body.password) };
 }
 
 export function validatePassword(password) {
-  // bcrypt limita l'entrada a 72 bytes: rebutgem, mai truncem silenciosament.
+  // bcrypt limits the input to 72 bytes: we reject, never silently truncate.
   if (typeof password !== 'string' || [...password].length < 8
     || Buffer.byteLength(password, 'utf8') > 72 || !password.trim()
     || /\p{Cc}/u.test(password)) {
@@ -51,16 +66,33 @@ export function normalizeUsername(value) {
   return username;
 }
 
+// Fixed segments of GET /users/<segment>: the public profile of a user with this name would be unreachable.
+// Express routes are case-insensitive, so the comparison is too. "me" is already excluded by
+// minimum length, but it is kept in case that changes.
+export const RESERVED_USERNAMES = Object.freeze(['me', 'search']);
+
+export function isReservedUsername(username) {
+  return RESERVED_USERNAMES.includes(username.toLocaleLowerCase('ca'));
+}
+
+// For new names (sign-up and rename). Not checked in normalizeUsername because it also validates
+// existing accounts (model and startup audit); those are reviewed with `npm run users:audit`.
+export function normalizeNewUsername(value) {
+  const username = normalizeUsername(value);
+  if (isReservedUsername(username)) throw invalid('Aquest username està reservat; tria’n un altre');
+  return username;
+}
+
 export function validateUsername(body) {
   validateFields(body, ['username']);
-  return normalizeUsername(body.username);
+  return normalizeNewUsername(body.username);
 }
 
 const categoryKey = (value) => value.trim().normalize('NFC').toLocaleLowerCase('ca');
 const categories = new Map(EVENT_CATEGORIES.map((value) => [categoryKey(value), value]));
 
 export function validatePreferences(body) {
-  validateFields(body, ['preferences', 'proximitatKm']);
+  validateFields(body, ['preferences', 'proximitatKm', 'tags']);
   if (!Array.isArray(body.preferences) || body.preferences.length > 30) {
     throw invalid('preferences ha de ser una llista de com a màxim 30 elements');
   }
@@ -82,11 +114,22 @@ export function validatePreferences(body) {
   }, []);
 }
 
-// Radi d'activitat (#123): mateixos límits que radiusKm de GET /events. null l'esborra.
+// Activity radius (#123): same limits as radiusKm of GET /events. null clears it.
 export function validateProximitatKm(value) {
   if (value === null) return null;
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0.1 || value > 500) {
     throw invalid('proximitatKm ha de ser un número entre 0.1 i 500, o null');
   }
   return value;
+}
+
+export function validateTags(tags) {
+  if (!Array.isArray(tags) || tags.length > 30) throw invalid('Llista d’etiquetes no vàlida');
+  const normalized = tags.map(tag => {
+    if (typeof tag !== 'string') throw invalid('Etiqueta no vàlida');
+    const value = categoryKey(tag);
+    if (!value || [...value].length > 50 || /[\p{Cc}\p{Cf}]/u.test(value)) throw invalid('Etiqueta no vàlida');
+    return value;
+  });
+  return [...new Set(normalized)];
 }

@@ -163,7 +163,7 @@ describe('proxy Node → Python', () => {
       status: 503,
       message: 'El servei de xatbot no està disponible',
       errorCode: 'CHATBOT_UNAVAILABLE',
-      cause: expect.objectContaining({ message: 'connection refused' }), // només als logs
+      cause: expect.objectContaining({ message: 'connection refused' }), // only in the logs
     });
 
     fetchMock.mockRejectedValue(new DOMException('Timed out', 'TimeoutError'));
@@ -207,7 +207,7 @@ describe('proxy Node → Python', () => {
       text: async () => JSON.stringify({ detail: 'internal detail', code: 'ALTRE_CODI' }),
     });
 
-    // Un codi desconegut de Python no s'accepta: es tracta com un error genèric.
+    // An unknown Python code is not accepted: it is treated as a generic error.
     await expect(proxyToPython({ path: '/chat/internal', token: token() })).rejects.toMatchObject({
       status: 502,
       message: 'El servei de xatbot ha fallat',
@@ -227,8 +227,8 @@ describe('proxy Node → Python', () => {
     expect(error.errorCode).toBeUndefined();
   });
 
-  // Revisió del #50: un error inesperat de Python no pot arribar a l'app amb un estat que l'OpenAPI
-  // reserva per a un altre codi (p. ex. 404 és SESSION_NOT_FOUND).
+  // Review of #50: an unexpected Python error cannot reach the app with a status that the OpenAPI
+  // reserves for another code (e.g. 404 is SESSION_NOT_FOUND).
   it.each([400, 403, 404, 409, 422, 500])('normalitza un %i inesperat de Python a 502 CHATBOT_ERROR', async (status) => {
     jest.spyOn(global, 'fetch').mockResolvedValue({
       ok: false,
@@ -240,7 +240,7 @@ describe('proxy Node → Python', () => {
       status: 502,
       message: 'El servei de xatbot ha fallat',
       errorCode: 'CHATBOT_ERROR',
-      cause: { pythonStatus: status }, // l'estat de Python queda als logs; el cos, enlloc
+      cause: { pythonStatus: status }, // the Python status stays in the logs; the body, nowhere
     });
   });
 });
